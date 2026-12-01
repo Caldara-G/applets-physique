@@ -1,0 +1,643 @@
+<!doctype html>
+<html lang="fr" data-domaine="ondes">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ondes progressives unidimensionnelles — MP* Malherbe</title>
+<style>
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body {
+  font-family: system-ui, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  font-size: 13px; color: #222; background: #eef0f3;
+}
+#app { display: flex; height: 100vh; }
+#principal { position: relative; flex: 1; display: flex; flex-direction: column; min-width: 0;
+  padding: 8px; gap: 8px; }
+.ligne-zones { display: flex; gap: 8px; min-height: 0; }
+.zone { position: relative; flex: 1; min-height: 0; min-width: 0; background: #fff;
+  border: 1px solid #d5d9df; border-radius: 6px; overflow: hidden; }
+.zone canvas { position: absolute; left: 0; top: 0; touch-action: none; }
+#panneau { width: 340px; flex: none; overflow-y: auto; background: #fff;
+  border-left: 1px solid #d5d9df; padding: 10px 14px 20px; }
+#panneau h1 { font-size: 16px; margin: 4px 0 2px; }
+.retour { font-size: 12px; color: #4a6fa5; text-decoration: none; }
+.retour:hover { text-decoration: underline; }
+.section { margin: 8px 0; padding-bottom: 8px; border-bottom: 1px solid #eceef1; }
+.section:last-child { border-bottom: none; }
+.titre { font-weight: 600; margin-bottom: 4px; color: #333; }
+.choix { display: flex; align-items: center; gap: 6px; padding: 1px 0; cursor: pointer;
+  user-select: none; }
+.choix input { margin: 0 2px 0 0; }
+.choix.off { color: #aaa; cursor: default; }
+.curseur { margin: 7px 0; }
+.curseur .tete { display: flex; justify-content: space-between; align-items: center;
+  gap: 6px; }
+.curseur .valeur { display: flex; align-items: center; gap: 2px; flex: none; }
+.saisie { width: 66px; text-align: right; font: inherit; padding: 1px 4px;
+  border: 1px solid #c9cdd3; border-radius: 3px; }
+.pm { width: 20px; height: 20px; padding: 0; border: 1px solid #c9cdd3;
+  background: #f5f6f8; border-radius: 3px; cursor: pointer; line-height: 1; }
+.pm:hover { background: #e6e9ee; }
+input[type=range] { width: 100%; margin: 3px 0 0; accent-color: #3b6fb6; }
+.boutons { display: flex; gap: 6px; flex-wrap: wrap; margin: 8px 0; }
+button.b { padding: 5px 10px; border: 1px solid #b8bec8; background: #f3f4f6;
+  border-radius: 4px; cursor: pointer; font: inherit; }
+button.b:hover { background: #e4e7ec; }
+button.b.actif { background: #dce7f7; border-color: #7f9fcf; }
+.info { background: #f6f8fa; border: 1px solid #e1e4e8; border-radius: 4px;
+  padding: 6px 8px; line-height: 1.5; }
+.note { font-size: 11.5px; color: #666; font-style: italic; line-height: 1.4; }
+.dialogue { position: fixed; inset: 0; background: rgba(0,0,0,0.3); display: none;
+  align-items: center; justify-content: center; z-index: 10; }
+.dialogue .boite { background: #fff; border-radius: 8px; padding: 16px 20px;
+  min-width: 340px; box-shadow: 0 6px 30px rgba(0,0,0,0.25); }
+.dialogue table td { padding: 3px 6px; }
+.dialogue input[type=text] { width: 80px; font: inherit; padding: 2px 4px; }
+.erreur { color: #c62828; }
+@media (max-width: 900px) {
+  #app { flex-direction: column; height: auto; }
+  #principal { height: 75vh; }
+  #panneau { width: 100%; border-left: none; border-top: 1px solid #d5d9df; }
+}
+.haut { display: flex; justify-content: space-between; align-items: center; }
+.etiquette { font-size: 11.5px; font-weight: 600; color: #fff; background: #3b5f96;
+  border-radius: 10px; padding: 2px 9px; letter-spacing: 0.02em; }
+.filigrane { position: absolute; right: 16px; bottom: 14px; z-index: 5; pointer-events: none;
+  font-size: 13px; font-weight: 700; color: #3b5f96; background: rgba(255,255,255,0.82);
+  border: 1px solid rgba(59,95,150,0.35); border-radius: 12px; padding: 3px 11px; }
+.etapes { display: flex; flex-direction: column; gap: 3px; margin-bottom: 4px; }
+button.b.etape { text-align: left; padding: 4px 8px; }
+button.b:disabled { opacity: 0.45; cursor: default; }
+.explication { line-height: 1.55; }
+#ovl { position: absolute; left: 0; top: 0; right: 0; padding: 14px 24px 4px; pointer-events: none; z-index: 2;
+  font-family: "Times New Roman", Georgia, serif; font-size: 21px; color: #111; text-align: center; }
+#ovl .gros { font-size: 30px; }
+#ovl .leg { font-family: system-ui, sans-serif; font-size: 13px; color: #666; margin-top: 4px; }
+#ovl .deriv { display: flex; flex-direction: column; gap: 6px; align-items: center; }
+#ovl .deriv>div { opacity: 0; transition: opacity 0.4s; }
+#ovl .cadre { border: 2px solid #0e7490; border-radius: 6px; padding: 2px 12px; background: #ecfeff; }
+.fr { display: inline-flex; flex-direction: column; vertical-align: middle; text-align: center; margin: 0 3px; }
+.fr>span:first-child { border-bottom: 1.3px solid currentColor; padding: 0 3px; }
+@media (max-width: 700px) { #ovl { font-size: 16px; padding: 8px; } #ovl .gros { font-size: 22px; } }
+</style>
+<link rel="stylesheet" href="domaines.css">
+</head>
+<body>
+<div id="app">
+  <div id="principal">
+    <div class="zone" id="z_vue" data-mt-nom="Onde" style="flex: 1"><div id="ovl"></div></div>
+  </div>
+  <div id="panneau"></div>
+</div>
+<script>
+"use strict";
+/* ======================================================================
+   Bibliothèque commune aux applets (aucune dépendance externe)
+   - interface: sections, curseurs (−/+, saisie, molette), boutons radio,
+     cases à cocher, boutons
+   - canvas: adaptation à la taille et à la résolution de l'écran,
+     repères gradués, courbes, flèches, légendes
+   - 3D: projection en perspective, rotation à la souris, tri en profondeur
+   ====================================================================== */
+
+// ---------------------------------------------------------------- DOM
+function el(tag, attrs, parent) {
+  const e = document.createElement(tag);
+  if (attrs) {
+    for (const k in attrs) {
+      const v = attrs[k];
+      if (k === "text") e.textContent = v;
+      else if (k === "html") e.innerHTML = v;
+      else if (k === "class") e.className = v;
+      else if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
+      else e.setAttribute(k, v);
+    }
+  }
+  if (parent) parent.appendChild(e);
+  return e;
+}
+
+/** Nombre écrit avec une virgule décimale. */
+function fmt(v, d) {
+  if (v === Infinity) return "∞";
+  if (v === -Infinity) return "−∞";
+  if (!isFinite(v)) return "—";
+  let s = v.toFixed(d);
+  if (/^-0(\.0*)?$/.test(s)) s = s.slice(1);
+  return s.replace(".", ",").replace("-", "−");
+}
+
+function section(parent, titre) {
+  const s = el("div", { class: "section" }, parent);
+  if (titre) el("div", { class: "titre", html: titre }, s);
+  return s;
+}
+
+/** Curseur avec boutons −/+, saisie au clavier et molette.
+    o = {label, min, max, val, pas, dec, onchange} */
+function curseur(parent, o) {
+  const ligne = el("div", { class: "curseur" }, parent);
+  const tete = el("div", { class: "tete" }, ligne);
+  el("span", { html: o.label }, tete);
+  const zone = el("span", { class: "valeur" }, tete);
+  const moins = el("button", { class: "pm", text: "−", title: "diminuer" }, zone);
+  const saisie = el("input", { type: "text", class: "saisie" }, zone);
+  const plus = el("button", { class: "pm", text: "+", title: "augmenter" }, zone);
+  const r = el("input", { type: "range", min: o.min, max: o.max, step: "any" }, ligne);
+  const dec = o.dec !== undefined ? o.dec
+    : Math.max(0, -Math.floor(Math.log10(o.pas) + 1e-9));
+  let v = o.val;
+  function borne(x) {
+    x = Math.min(Math.max(x, o.min), o.max);
+    return +(o.min + Math.round((x - o.min) / o.pas) * o.pas).toFixed(10);
+  }
+  function afficher() { r.value = v; saisie.value = fmt(v, dec); }
+  function regler(x, silencieux) {
+    x = borne(x);
+    const change = Math.abs(x - v) > 1e-12;
+    v = x;
+    afficher();
+    if (change && !silencieux && o.onchange) o.onchange(v);
+  }
+  r.addEventListener("input", () => regler(parseFloat(r.value)));
+  saisie.addEventListener("change", () => {
+    const x = parseFloat(saisie.value.replace(",", ".").replace("−", "-"));
+    if (isFinite(x)) regler(x); else afficher();
+  });
+  saisie.addEventListener("keydown", (e) => { if (e.key === "Enter") saisie.blur(); });
+  moins.addEventListener("click", () => regler(v - o.pas));
+  plus.addEventListener("click", () => regler(v + o.pas));
+  r.addEventListener("keydown", (e) => {
+    const sauts = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1,
+                    PageUp: 10, PageDown: -10 };
+    if (e.key in sauts) { e.preventDefault(); regler(v + sauts[e.key] * o.pas); }
+  });
+  ligne.addEventListener("wheel", (e) => {
+    e.preventDefault();
+    regler(v + (e.deltaY < 0 ? 1 : -1) * o.pas * (e.shiftKey ? 10 : 1));
+  }, { passive: false });
+  afficher();
+  return {
+    get: () => v,
+    set: (x, silencieux) => regler(x, silencieux),
+    ligne,
+    montrer: (b) => { ligne.style.display = b ? "" : "none"; },
+  };
+}
+
+/** Groupe de boutons radio. onchange(valeur, indice). */
+function radios(parent, titre, options, actif, onchange) {
+  const s = section(parent, titre);
+  const nom = "r" + Math.random().toString(36).slice(2);
+  const items = options.map((opt, i) => {
+    const lab = el("label", { class: "choix" }, s);
+    const inp = el("input", { type: "radio", name: nom }, lab);
+    el("span", { html: opt }, lab);
+    if (i === actif) inp.checked = true;
+    inp.addEventListener("change", () => {
+      if (inp.checked && onchange) onchange(opt, i);
+    });
+    return { inp, lab };
+  });
+  return {
+    indice: () => items.findIndex((o) => o.inp.checked),
+    valeur: () => options[items.findIndex((o) => o.inp.checked)],
+    set: (i, silencieux) => {
+      items[i].inp.checked = true;
+      if (!silencieux && onchange) onchange(options[i], i);
+    },
+    desactiver: (i, b) => {
+      items[i].inp.disabled = b;
+      items[i].lab.classList.toggle("off", b);
+    },
+    section: s,
+  };
+}
+
+/** Cases à cocher. options = [[libellé, coché], ...]. onchange(indice, état). */
+function cases(parent, titre, options, onchange) {
+  const s = section(parent, titre);
+  const items = options.map(([texte, coche], i) => {
+    const lab = el("label", { class: "choix" }, s);
+    const inp = el("input", { type: "checkbox" }, lab);
+    inp.checked = coche;
+    el("span", { html: texte }, lab);
+    inp.addEventListener("change", () => onchange && onchange(i, inp.checked));
+    return inp;
+  });
+  return {
+    get: (i) => items[i].checked,
+    set: (i, b, silencieux) => {
+      items[i].checked = b;
+      if (!silencieux && onchange) onchange(i, b);
+    },
+    section: s,
+  };
+}
+
+function boutons(parent) { return el("div", { class: "boutons" }, parent); }
+function bouton(parent, texte, onclick) {
+  return el("button", { class: "b", html: texte, onclick }, parent);
+}
+
+/** En-tête du panneau de commandes. */
+function entete(panneau, titre) {
+  const haut = el("div", { class: "haut" }, panneau);
+  el("a", { class: "retour", href: "animations.html", text: "← Animations" }, haut);
+  el("span", { class: "etiquette", text: "MP* Malherbe" }, haut);
+  // filigrane visible en permanence sur la zone de simulation
+  const principal = document.getElementById("principal");
+  if (principal) el("div", { class: "filigrane", text: "MP* Malherbe" }, principal);
+  el("h1", { html: titre }, panneau);
+}
+
+// ---------------------------------------------------------------- canvas
+/** Canvas qui remplit son conteneur et se redessine quand il change de taille. */
+function canevas(conteneur, dessiner) {
+  const cv = el("canvas", null, conteneur);
+  const ctx = cv.getContext("2d");
+  const obj = { cv, ctx, w: 1, h: 1, dessiner };
+  function taille() {
+    const r = conteneur.getBoundingClientRect();
+    const dpr = window.devicePixelRatio || 1;
+    obj.w = Math.max(10, Math.floor(r.width));
+    obj.h = Math.max(10, Math.floor(r.height));
+    cv.width = Math.round(obj.w * dpr);
+    cv.height = Math.round(obj.h * dpr);
+    cv.style.width = obj.w + "px";
+    cv.style.height = obj.h + "px";
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    if (obj.dessiner) obj.dessiner(obj);
+  }
+  obj.effacer = (fond) => {
+    ctx.fillStyle = fond || "#fff";
+    ctx.fillRect(0, 0, obj.w, obj.h);
+  };
+  new ResizeObserver(taille).observe(conteneur);
+  taille();
+  return obj;
+}
+
+function boucle(pas) {
+  let t0 = null;
+  function image(t) {
+    const dt = t0 === null ? 0 : Math.min(0.1, (t - t0) / 1000);
+    t0 = t;
+    pas(dt);
+    requestAnimationFrame(image);
+  }
+  requestAnimationFrame(image);
+}
+// ---------------------------------------------------------------- outils communs de dessin
+function texteIndices(ctx, x, y, t, police, aligne) {
+  const morceaux = []; let i = 0;
+  while (i < t.length) {
+    if (t[i] === "_") { if (t[i + 1] === "{") { const j = t.indexOf("}", i); morceaux.push([t.slice(i + 2, j), 1]); i = j + 1; }
+      else { morceaux.push([t[i + 1], 1]); i += 2; } }
+    else { let j = i; while (j < t.length && t[j] !== "_") j++; morceaux.push([t.slice(i, j), 0]); i = j; }
+  }
+  const taille = parseInt((police.match(/(\d+)px/) || [0, 14])[1]), petite = police.replace(/\d+px/, Math.round(taille * 0.7) + "px");
+  let L = 0; morceaux.forEach(([m, ind]) => { ctx.font = ind ? petite : police; L += ctx.measureText(m).width; });
+  let xx = aligne === "g" ? x : aligne === "d" ? x - L : x - L / 2; ctx.textAlign = "left";
+  morceaux.forEach(([m, ind]) => { ctx.font = ind ? petite : police; ctx.fillText(m, xx, y + (ind ? taille * 0.3 : 0)); xx += ctx.measureText(m).width; });
+}
+function txt(ctx, x, y, t, coul, police, aligne) { ctx.save(); ctx.fillStyle = coul; texteIndices(ctx, x, y, t, police || "bold 14px system-ui", aligne); ctx.restore(); }
+function fleche(ctx, x1, y1, x2, y2, coul, larg) {
+  const a = Math.atan2(y2 - y1, x2 - x1), L = Math.hypot(x2 - x1, y2 - y1);
+  if (L < 2) return;
+  const t = Math.min(12, L * 0.6);
+  ctx.save(); ctx.strokeStyle = coul; ctx.fillStyle = coul; ctx.lineWidth = larg || 2;
+  ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2 - 0.7 * t * Math.cos(a), y2 - 0.7 * t * Math.sin(a)); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(x2, y2); ctx.lineTo(x2 - t * Math.cos(a - 0.4), y2 - t * Math.sin(a - 0.4));
+  ctx.lineTo(x2 - t * Math.cos(a + 0.4), y2 - t * Math.sin(a + 0.4)); ctx.closePath(); ctx.fill(); ctx.restore();
+}
+function trace(ctx, pts, coul, larg, tirets) {
+  if (pts.length < 2) return;
+  ctx.save(); ctx.strokeStyle = coul; ctx.lineWidth = larg; ctx.setLineDash(tirets || []); ctx.beginPath();
+  pts.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); ctx.stroke(); ctx.restore();
+}
+function seg(ctx, A, B, coul, larg, tirets) { trace(ctx, [A, B], coul, larg, tirets); }
+function point(ctx, P, n, coul, dx, dy, r) {
+  ctx.save(); ctx.fillStyle = coul; ctx.beginPath(); ctx.arc(P[0], P[1], r || 4, 0, 2 * Math.PI); ctx.fill(); ctx.restore();
+  if (n) txt(ctx, P[0] + (dx || 0), P[1] + (dy || 0), n, coul, "bold 14px system-ui");
+}
+/** Glissière sans affichage de valeur numérique. */
+function glissiere(parent, label, min, max, val, onchange) {
+  const l = el("div", { class: "curseur" }, parent);
+  el("div", { html: label }, l);
+  const r = el("input", { type: "range", min, max, step: (max - min) / 500, value: val }, l);
+  r.style.width = "100%"; r.addEventListener("input", () => onchange(parseFloat(r.value)));
+  return { r, l };
+}
+const fr = (u, a, b) => Math.max(0, Math.min(1, (u - a) / (b - a)));
+/** Interface standard des étapes. */
+function interfaceEtapes(titre) {
+  const panneau = document.getElementById("panneau");
+  entete(panneau, titre);
+  const sEt = section(panneau, "Étapes");
+  const liste = el("div", { class: "etapes" }, sEt);
+  const boutonsEt = ETAPES.map((e, k) => el("button", { class: "b etape", html: (k + 1) + ". " + e.titre, onclick: () => aller(k) }, liste));
+  const bt = boutons(sEt);
+  const bPrec = bouton(bt, "◀ Précédente", () => aller(p.etape - 1));
+  bouton(bt, "⟲ Rejouer", () => aller(p.etape));
+  const bSuiv = bouton(bt, "Suivante ▶", () => aller(p.etape + 1));
+  const explication = el("div", { class: "info explication" }, section(panneau, "Raisonnement"));
+  const maj = () => {
+    boutonsEt.forEach((b, k) => b.classList.toggle("actif", k === p.etape));
+    bPrec.disabled = p.etape === 0; bSuiv.disabled = p.etape === ETAPES.length - 1;
+    explication.innerHTML = "<b>" + (p.etape + 1) + ". " + ETAPES[p.etape].titre + "</b><br>" + ETAPES[p.etape].texte;
+  };
+  return { panneau, sEt, bt, explication, maj };
+}
+// ====================================================================== applet
+/* Ondes progressives unidimensionnelles: équation de d'Alembert, s = f(x − ct) translation du profil,
+   retard, dérivées (pourquoi c'est solution), vitesse ∝ −pente, accélération ∝ courbure,
+   onde régressive et superposition, OPPH et relation ω = kc, deux OPPH de sens opposés. */
+
+const COUL = { f: "#c62828", g: "#1565c0", s: "#111", v: "#2e7d32", a: "#7b2d8e", gris: "#999" };
+const p = { etape: 0, tau: 0, t: 0, vitesse: 1, c: 1.6, profil: 0, k: 1 };
+
+// profils f(u) (u = x − ct), dérivées numériques
+const PROFILS = [
+  ["impulsion gaussienne", (u) => Math.exp(-u * u / 0.5)],
+  ["impulsion dissymétrique", (u) => u < 0 ? Math.exp(-u * u / 1.3) : Math.exp(-u * u / 0.12)],
+  ["double bosse", (u) => Math.exp(-((u + 0.6) ** 2) / 0.22) - 0.75 * Math.exp(-((u - 0.6) ** 2) / 0.22)],
+  ["créneau adouci", (u) => 0.5 * (Math.tanh((u + 1) / 0.22) - Math.tanh((u - 1) / 0.22))],
+];
+const f = (u) => PROFILS[p.profil][1](u);
+const d1 = (u) => (f(u + 1e-3) - f(u - 1e-3)) / 2e-3;
+const d2 = (u) => (f(u + 1e-3) - 2 * f(u) + f(u - 1e-3)) / 1e-6;
+const g = (u) => 0.8 * Math.exp(-u * u / 0.35);                 // profil de l'onde régressive
+
+const V = (x) => "<i>" + x + "</i>";
+const FR = (a, b) => "<span class='fr'><span>" + a + "</span><span>" + b + "</span></span>";
+const DA = FR("∂²s", "∂t²") + " = c² " + FR("∂²s", "∂x²");
+
+const ETAPES = [
+  { titre: "L'équation de d'Alembert", texte:
+    "La grandeur s(x, t) (déplacement d'une corde, tension le long d'un câble, surpression dans un tuyau…) obéit à l'<b>équation de d'Alembert</b> unidimensionnelle.<br>" +
+    "c est une constante positive, homogène à une vitesse: la <b>célérité</b>.<br>" +
+    "Lecture: l'<b>accélération</b> ∂²s/∂t² de chaque point est proportionnelle à la <b>courbure</b> ∂²s/∂x² du profil en ce point.",
+    ovl: "<div class='eq gros'>" + DA + "</div><div class='leg'>exemple: corde tendue, s(x, t) = déplacement vertical du point d'abscisse x</div>" },
+  { titre: "s = f(x − ct): un profil qui se translate", texte:
+    "Soit une fonction f quelconque et <b>s(x, t) = f(x − ct)</b>.<br>" +
+    "À t = 0 le profil est f(x). À l'instant t, s(x, t) = f(x − ct): c'est le même profil <b>translaté de ct</b> vers les x croissants, <b>sans déformation</b>.<br>" +
+    "Un point du profil (même valeur de s) correspond à x − ct = constante: il avance à la vitesse c. C'est une <b>onde progressive</b> vers les x croissants.",
+    ovl: "<div class='eq'>s(x, t) = f(x − ct) &nbsp;&nbsp; ⟹ &nbsp;&nbsp; s(x + cΔt, t + Δt) = s(x, t)</div>" },
+  { titre: "Vision temporelle: le retard", texte:
+    "En un point fixe x<sub>1</sub>, on enregistre le signal s(x<sub>1</sub>, t). En x<sub>2</sub> > x<sub>1</sub>, on enregistre <b>le même signal, retardé</b> de la durée de propagation:<br>" +
+    "<b>s(x<sub>2</sub>, t) = s(x<sub>1</sub>, t − τ)</b> avec <b>τ = (x<sub>2</sub> − x<sub>1</sub>)/c</b>.<br>" +
+    "Attention: le graphe temporel est le profil spatial « retourné » (le front de l'onde arrive en premier).",
+    ovl: "<div class='eq'>s(x<sub>2</sub>, t) = s(x<sub>1</sub>, t − τ) &nbsp;&nbsp; avec &nbsp;&nbsp; τ = " + FR("x<sub>2</sub> − x<sub>1</sub>", "c") + "</div>" },
+  { titre: "Pourquoi f(x − ct) est solution", texte:
+    "On pose <b>u = x − ct</b>, de sorte que ∂u/∂x = 1 et ∂u/∂t = −c. La dérivation d'une fonction composée donne:<br>" +
+    "∂s/∂x = f′(u) et ∂²s/∂x² = f″(u);<br>∂s/∂t = −c f′(u) et ∂²s/∂t² = c² f″(u).<br>" +
+    "Donc <b>∂²s/∂t² = c² ∂²s/∂x²</b>: f(x − ct) est solution <b>quelle que soit la fonction f</b> (deux fois dérivable). " +
+    "Les courbes: le profil s et sa courbure ∂²s/∂x² = f″ se déplacent ensemble.",
+    ovl: "<div class='deriv'>" +
+      "<div>u = x − ct &nbsp;&nbsp; " + FR("∂u", "∂x") + " = 1 &nbsp;&nbsp; " + FR("∂u", "∂t") + " = −c</div>" +
+      "<div>" + FR("∂s", "∂x") + " = f′(u) &nbsp;&nbsp;&nbsp; " + FR("∂²s", "∂x²") + " = f″(u)</div>" +
+      "<div>" + FR("∂s", "∂t") + " = −c f′(u) &nbsp;&nbsp;&nbsp; " + FR("∂²s", "∂t²") + " = c² f″(u)</div>" +
+      "<div class='cadre'>" + FR("∂²s", "∂t²") + " = c² " + FR("∂²s", "∂x²") + " &nbsp; ✔</div></div>" },
+  { titre: "Vitesse des points: ∂s/∂t = −c ∂s/∂x", texte:
+    "Chaque point du milieu se déplace verticalement (selon s), pas horizontalement: c'est le <b>profil</b> qui avance.<br>" +
+    "D'après l'étape précédente, la <span style='color:" + COUL.v + "'><b>vitesse</b></span> d'un point est <b>∂s/∂t = −c ∂s/∂x</b>.<br>" +
+    "À l'avant de l'impulsion (pente négative) les points <b>montent</b>; à l'arrière (pente positive) ils <b>redescendent</b>. Là où la pente est nulle (sommet), la vitesse est nulle.",
+    ovl: "<div class='eq'>" + FR("∂s", "∂t") + " = −c " + FR("∂s", "∂x") + "</div><div class='leg'>flèches vertes: vitesse de chaque point</div>" },
+  { titre: "Accélération ∝ courbure", texte:
+    "L'équation de d'Alembert dit: <span style='color:" + COUL.a + "'><b>accélération</b></span> = c² × <b>courbure</b>.<br>" +
+    "Là où le profil est <b>convexe</b> (∂²s/∂x² > 0, « creux »), les points accélèrent vers le haut; là où il est <b>concave</b> (« bosse »), vers le bas.<br>" +
+    "Pour une corde, c'est la tension qui produit cet effet: un élément courbé subit une force résultante dirigée vers l'intérieur de la courbure. " +
+    "Si le profil translaté vérifie cette relation en tout point, il se propage sans se déformer.",
+    ovl: "<div class='eq'>" + FR("∂²s", "∂t²") + " = c² " + FR("∂²s", "∂x²") + "</div><div class='leg'>flèches violettes: accélération des points; en bas, la courbure ∂²s/∂x²</div>" },
+  { titre: "Onde régressive et superposition", texte:
+    "De même, avec v = x + ct, <span style='color:" + COUL.g + "'><b>g(x + ct)</b></span> est solution: c'est une onde progressive vers les x <b>décroissants</b> (∂s/∂t = +c ∂s/∂x).<br>" +
+    "L'équation étant <b>linéaire</b>, toute somme de solutions est solution: <b>s = f(x − ct) + g(x + ct)</b>. " +
+    "Les deux impulsions se croisent, s'additionnent pendant le croisement, puis repartent <b>inchangées</b>.<br>" +
+    "On admet que toute solution de l'équation de d'Alembert peut s'écrire sous cette forme.",
+    ovl: "<div class='eq'>s(x, t) = <span style='color:" + COUL.f + "'>f(x − ct)</span> + <span style='color:" + COUL.g + "'>g(x + ct)</span></div>" },
+  { titre: "Onde plane progressive harmonique", texte:
+    "Cas particulier: f sinusoïdale, <b>s = A cos(ωt − kx + φ)</b> = A cos(−k(x − ct) + φ) si <b>ω = kc</b>.<br>" +
+    "En reportant dans l'équation: −ω² s = −c²k² s, d'où la <b>relation de dispersion</b> <b>ω = kc</b> (k > 0, propagation vers les x croissants).<br>" +
+    "Double périodicité: <b>λ = 2π/k</b> dans l'espace, <b>T = 2π/ω</b> dans le temps, et <b>λ = cT</b>: l'onde avance d'une longueur d'onde en une période. " +
+    "Le point de phase constante (marqueur) avance à la <b>vitesse de phase</b> ω/k = c.",
+    ovl: "<div class='eq'>s = A cos(ωt − kx + φ) &nbsp;&nbsp; ⟹ &nbsp;&nbsp; −ω² = −c²k² &nbsp;&nbsp; ⟹ &nbsp;&nbsp; <b>ω = kc</b> &nbsp;&nbsp; λ = cT</div>" },
+  { titre: "Deux OPPH de sens opposés", texte:
+    "Superposons <span style='color:" + COUL.f + "'>A cos(ωt − kx)</span> (vers les x croissants) et <span style='color:" + COUL.g + "'>A cos(ωt + kx)</span> (vers les x décroissants), toutes deux solutions.<br>" +
+    "La somme vaut <b>s = 2A cos(kx) cos(ωt)</b>: variables d'espace et de temps <b>séparées</b>, le profil ne se translate plus. C'est une <b>onde stationnaire</b>, avec des <b>nœuds</b> fixes distants de λ/2.<br>" +
+    "Elle est encore solution de l'équation de d'Alembert, mais ce n'est plus une onde progressive.",
+    ovl: "<div class='eq'><span style='color:" + COUL.f + "'>A cos(ωt − kx)</span> + <span style='color:" + COUL.g + "'>A cos(ωt + kx)</span> = 2A cos(kx) cos(ωt)</div>" },
+];
+
+// ---------------------------------------------------------------- interface
+const { panneau, sEt, bt, explication, maj } = interfaceEtapes("Ondes progressives unidimensionnelles");
+const sReg = section(panneau, "Réglages");
+const rProfil = radios(sReg, "Profil f", PROFILS.map((q) => q[0]), 0, (v, i) => { p.profil = i; });
+glissiere(sReg, "Célérité <b>c</b>", 0.8, 2.6, p.c, (v) => { p.c = v; });
+const gK = glissiere(sReg, "Nombre d'onde <b>k</b> (OPPH)", 0.6, 2, p.k, (v) => { p.k = v; });
+curseur(sReg, { label: "Vitesse de l'animation", min: 0.2, max: 2, val: 1, pas: 0.1, onchange: (v) => { p.vitesse = v; } });
+const ovl = document.getElementById("ovl");
+function aller(k) {
+  if (k < 0 || k >= ETAPES.length) return;
+  p.etape = k; p.tau = 0; p.t = 0; maj();
+  ovl.innerHTML = ETAPES[k].ovl || "";
+  rProfil.desactiver && PROFILS.forEach((q, i) => rProfil.desactiver(i, k >= 7));
+  gK.l.style.display = k >= 7 ? "" : "none";
+}
+
+// ---------------------------------------------------------------- outils de tracé
+const cv = canevas(document.getElementById("z_vue"), () => {});
+const XMAX = 10;
+/** Repère: zone (x0, y0, w, h), x ∈ [0, XMAX], s ∈ [−smax, smax]. */
+function repere(x0, y0, w, h, smax, nomS, nomX) {
+  const R = { x0, y0, w, h, smax: smax || 1.3, X: (x) => x0 + w * x / XMAX, Y: (s) => y0 + h / 2 - s / (smax || 1.3) * h / 2 };
+  fleche(cv.ctx, x0 - 4, R.Y(0), x0 + w + 14, R.Y(0), "#777", 1.2);
+  fleche(cv.ctx, x0, y0 + h, x0, y0 - 4, "#777", 1.2);
+  txt(cv.ctx, x0 + w + 10, R.Y(0) + 18, nomX || "x", "#555", "italic 15px 'Times New Roman', serif");
+  txt(cv.ctx, x0 + 8, y0 + 6, nomS || "s", "#555", "italic 15px 'Times New Roman', serif", "g");
+  return R;
+}
+function courbe(R, fn, coul, larg, tirets, xa, xb) {
+  const pts = [], a = xa === undefined ? 0 : xa, b = xb === undefined ? XMAX : xb;
+  for (let i = 0; i <= 500; i++) { const x = a + (b - a) * i / 500; pts.push([R.X(x), R.Y(Math.max(-R.smax * 1.05, Math.min(R.smax * 1.05, fn(x))))]); }
+  trace(cv.ctx, pts, coul, larg || 2.5, tirets);
+}
+/** Zone de tracé sous l'encart des équations. */
+function zone() {
+  const haut = ovl.innerHTML ? ovl.offsetHeight + 14 : 16;
+  return { x0: 46, y0: haut, w: cv.w - 92, h: cv.h - haut - 20 };
+}
+/** Position du centre d'une impulsion qui traverse le domaine en boucle. */
+function centre(depart, pause) {
+  const D = (XMAX + 4) / p.c, P = D + (pause || 0.8), tt = p.t % P;
+  return depart + p.c * Math.min(tt, D);
+}
+
+// ---------------------------------------------------------------- étapes
+function e0() {
+  const Z = zone(), xc = centre(-2), R = repere(Z.x0, Z.y0 + Z.h * 0.1, Z.w, Z.h * 0.8, 1.4);
+  for (let x = 0.1; x < XMAX; x += 0.2) {
+    const s = f(x - xc);
+    seg(cv.ctx, [R.X(x), R.Y(0)], [R.X(x), R.Y(s)], "rgba(120,120,120,0.35)", 1);
+    point(cv.ctx, [R.X(x), R.Y(s)], "", "#b06a2a", 0, 0, 4.5);
+  }
+  courbe(R, (x) => f(x - xc), "rgba(176,106,42,0.5)", 1.5);
+  txt(cv.ctx, R.X(XMAX) - 4, R.Y(0) - 10, "corde au repos", "#888", "12px system-ui", "d");
+}
+function e1() {
+  const Z = zone(), R = repere(Z.x0, Z.y0, Z.w, Z.h, 1.3), x0 = 2;
+  const pos = Math.min(x0 + p.c * (p.t % (8 / p.c + 1.2)), x0 + 6);
+  courbe(R, (x) => f(x - x0), COUL.gris, 2, [6, 4]);
+  courbe(R, (x) => f(x - pos), COUL.f, 3);
+  txt(cv.ctx, R.X(x0), R.Y(1.15), "t = 0: f(x)", COUL.gris, "bold 13px system-ui");
+  txt(cv.ctx, R.X(pos), R.Y(1.15), "f(x − ct)", COUL.f, "bold 14px system-ui");
+  const ya = R.Y(-0.35);
+  if (pos - x0 > 0.15) { fleche(cv.ctx, R.X(x0), ya, R.X(pos), ya, "#333", 1.8); txt(cv.ctx, (R.X(x0) + R.X(pos)) / 2, ya - 8, "ct", "#333", "italic bold 16px 'Times New Roman', serif"); }
+  // point de même phase (à mi-hauteur sur le front)
+  let ua = 0; for (let u = 0; u < 3; u += 0.005) if (f(u) < 0.5 * f(0) || f(0) <= 0) { ua = u; break; }
+  for (const [xx, coul] of [[x0 + ua, COUL.gris], [pos + ua, COUL.f]]) point(cv.ctx, [R.X(xx), R.Y(f(ua))], "", coul, 0, 0, 6);
+  seg(cv.ctx, [R.X(x0 + ua), R.Y(f(ua))], [R.X(pos + ua), R.Y(f(ua))], "rgba(198,40,40,0.4)", 1.2, [3, 3]);
+  txt(cv.ctx, R.X(pos + ua) + 10, R.Y(f(ua)) - 8, "x − ct = cste", COUL.f, "12px system-ui", "g");
+}
+function e2() {
+  const Z = zone(), hs = Z.h * 0.42, D = (XMAX + 4) / p.c, P = D + 0.8, tt = Math.min(p.t % P, D), xc = -2 + p.c * tt;
+  const R = repere(Z.x0, Z.y0, Z.w, hs, 1.3), x1 = 3, x2 = 6.5, tau = (x2 - x1) / p.c;
+  courbe(R, (x) => f(x - xc), COUL.s, 3);
+  for (const [xx, n, cc] of [[x1, "x_1", COUL.f], [x2, "x_2", COUL.g]]) {
+    seg(cv.ctx, [R.X(xx), R.y0], [R.X(xx), R.y0 + hs], cc, 1.5, [5, 4]);
+    point(cv.ctx, [R.X(xx), R.Y(f(xx - xc))], "", cc, 0, 0, 6);
+    txt(cv.ctx, R.X(xx), R.Y(0) + 20, n, cc, "italic bold 15px 'Times New Roman', serif");
+  }
+  // graphes temporels
+  const y0 = Z.y0 + hs + 26, h2 = Z.h - hs - 26, tmax = D;
+  const T = { x0: Z.x0, y0, w: Z.w, h: h2, smax: 1.3 };
+  const TX = (t) => T.x0 + T.w * t / tmax, TY = (s) => T.y0 + T.h / 2 - s / 1.3 * T.h / 2;
+  fleche(cv.ctx, T.x0 - 4, TY(0), T.x0 + T.w + 14, TY(0), "#777", 1.2); fleche(cv.ctx, T.x0, T.y0 + T.h, T.x0, T.y0 - 4, "#777", 1.2);
+  txt(cv.ctx, T.x0 + T.w + 10, TY(0) + 18, "t", "#555", "italic 15px 'Times New Roman', serif");
+  for (const [xx, cc] of [[x1, COUL.f], [x2, COUL.g]]) {
+    const pts = []; for (let i = 0; i <= 400; i++) { const t = tt * i / 400; pts.push([TX(t), TY(f(xx - (-2 + p.c * t)))]); }
+    trace(cv.ctx, pts, cc, 2.5);
+  }
+  txt(cv.ctx, T.x0 + 10, T.y0 + 6, "s(x_1, t)  et  s(x_2, t)", "#555", "13px system-ui", "g");
+  // retard τ entre les maxima
+  const tm1 = (x1 + 2) / p.c;
+  if (tt > tm1 + tau) { const yy = TY(1.12); fleche(cv.ctx, TX(tm1), yy, TX(tm1 + tau), yy, "#333", 1.5); fleche(cv.ctx, TX(tm1 + tau), yy, TX(tm1), yy, "#333", 1.5);
+    txt(cv.ctx, TX(tm1 + tau / 2), yy - 8, "τ = (x_2 − x_1)/c", "#333", "bold 13px system-ui"); }
+  seg(cv.ctx, [TX(tt), T.y0], [TX(tt), T.y0 + T.h], "rgba(0,0,0,0.25)", 1);
+}
+function e3() {
+  const Z = zone(), xc = centre(-2), h = (Z.h - 20) / 2;
+  const R1 = repere(Z.x0, Z.y0, Z.w, h, 1.3, "s");
+  courbe(R1, (x) => f(x - xc), COUL.s, 3);
+  let m = 0; for (let u = -3; u <= 3; u += 0.01) m = Math.max(m, Math.abs(d2(u)));
+  const R2 = repere(Z.x0, Z.y0 + h + 20, Z.w, h, m * 1.1, "∂²s/∂x² = f″");
+  courbe(R2, (x) => d2(x - xc), COUL.a, 2.5);
+}
+function fleches(R, xc, fn, coul, echelle, pas) {
+  for (let x = 0.15; x < XMAX; x += pas || 0.25) {
+    const s = f(x - xc), v = fn(x - xc) * echelle;
+    if (Math.abs(v) > 3) fleche(cv.ctx, R.X(x), R.Y(s), R.X(x), R.Y(s) - v, coul, 2);
+  }
+}
+function e4() {
+  const Z = zone(), xc = centre(-2), R = repere(Z.x0, Z.y0 + Z.h * 0.05, Z.w, Z.h * 0.9, 1.5);
+  courbe(R, (x) => f(x - xc), COUL.s, 3);
+  let m = 0; for (let u = -3; u <= 3; u += 0.01) m = Math.max(m, Math.abs(d1(u)));
+  fleches(R, xc, (u) => -p.c * d1(u), COUL.v, Z.h * 0.16 / (p.c * m));
+  fleche(cv.ctx, R.X(XMAX) - 120, R.Y(1.35), R.X(XMAX) - 40, R.Y(1.35), COUL.f, 2.5);
+  txt(cv.ctx, R.X(XMAX) - 80, R.Y(1.35) - 10, "le profil avance à c", COUL.f, "bold 13px system-ui");
+}
+function e5() {
+  const Z = zone(), xc = centre(-2), h1 = Z.h * 0.6, h2 = Z.h - h1 - 18;
+  const R = repere(Z.x0, Z.y0, Z.w, h1, 1.5);
+  courbe(R, (x) => f(x - xc), COUL.s, 3);
+  let m = 0; for (let u = -3; u <= 3; u += 0.01) m = Math.max(m, Math.abs(d2(u)));
+  fleches(R, xc, (u) => d2(u), COUL.a, h1 * 0.18 / m, 0.22);
+  const R2 = repere(Z.x0, Z.y0 + h1 + 18, Z.w, h2, m * 1.1, "∂²s/∂x²");
+  // zones convexes / concaves
+  for (let x = 0; x < XMAX; x += 0.04) { const k2 = d2(x - xc); if (Math.abs(k2) < m * 0.03) continue;
+    cv.ctx.fillStyle = k2 > 0 ? "rgba(123,45,142,0.10)" : "rgba(230,140,0,0.10)"; cv.ctx.fillRect(R.X(x), Z.y0, R.X(0.04) - R.X(0) + 0.6, h1); }
+  courbe(R2, (x) => d2(x - xc), COUL.a, 2.5);
+  txt(cv.ctx, R.X(0.2), Z.y0 + 16, "violet clair: convexe (accélère vers le haut)   orange clair: concave (vers le bas)", "#555", "12px system-ui", "g");
+}
+function e6() {
+  const Z = zone(), R = repere(Z.x0, Z.y0, Z.w, Z.h, 2.0), D = 12 / p.c, P = D + 0.8, tt = Math.min(p.t % P, D);
+  const xf = -1 + p.c * tt, xg = 11 - p.c * tt;
+  courbe(R, (x) => f(x - xf), COUL.f, 1.8, [6, 4]); courbe(R, (x) => g(x - xg), COUL.g, 1.8, [6, 4]);
+  courbe(R, (x) => f(x - xf) + g(x - xg), COUL.s, 3);
+  fleche(cv.ctx, R.X(xf) - 30, R.Y(-1.2), R.X(xf) + 30, R.Y(-1.2), COUL.f, 2.2); txt(cv.ctx, R.X(xf), R.Y(-1.2) + 20, "f(x − ct)", COUL.f, "bold 13px system-ui");
+  fleche(cv.ctx, R.X(xg) + 30, R.Y(-1.6), R.X(xg) - 30, R.Y(-1.6), COUL.g, 2.2); txt(cv.ctx, R.X(xg), R.Y(-1.6) + 20, "g(x + ct)", COUL.g, "bold 13px system-ui");
+  txt(cv.ctx, R.X(XMAX) - 4, R.Y(1.8), "somme", COUL.s, "bold 13px system-ui", "d");
+}
+function e7() {
+  const Z = zone(), k = 2 * Math.PI * p.k / 4, w = k * p.c, h1 = Z.h * 0.55, h2 = Z.h - h1 - 24;
+  const R = repere(Z.x0, Z.y0, Z.w, h1, 1.4);
+  courbe(R, (x) => Math.cos(w * p.t - k * x), COUL.f, 3);
+  const lam = 2 * Math.PI / k, xa = 1;
+  const ya = R.Y(-1.25); fleche(cv.ctx, R.X(xa), ya, R.X(xa + lam), ya, "#333", 1.5); fleche(cv.ctx, R.X(xa + lam), ya, R.X(xa), ya, "#333", 1.5);
+  txt(cv.ctx, R.X(xa + lam / 2), ya + 18, "λ = 2π/k", "#333", "bold 13px system-ui");
+  // point de phase constante
+  let xm = ((w * p.t) / k) % lam; if (xm < 0.3) xm += lam;
+  point(cv.ctx, [R.X(xm), R.Y(1)], "", COUL.f, 0, 0, 7); txt(cv.ctx, R.X(xm) + 10, R.Y(1) - 10, "phase constante: avance à ω/k = c", COUL.f, "12px system-ui", "g");
+  // graphe temporel en x = x1
+  const x1 = 7, tmax = 3 * 2 * Math.PI / w, T = { x0: Z.x0, y0: Z.y0 + h1 + 24, w: Z.w, h: h2 };
+  seg(cv.ctx, [R.X(x1), Z.y0], [R.X(x1), Z.y0 + h1], COUL.g, 1.5, [5, 4]); point(cv.ctx, [R.X(x1), R.Y(Math.cos(w * p.t - k * x1))], "", COUL.g, 0, 0, 6);
+  txt(cv.ctx, R.X(x1) + 8, R.Y(0) + 20, "x_1", COUL.g, "italic bold 15px 'Times New Roman', serif", "g");
+  const TX = (t) => T.x0 + T.w * t / tmax, TY = (s) => T.y0 + T.h / 2 - s / 1.4 * T.h / 2;
+  fleche(cv.ctx, T.x0 - 4, TY(0), T.x0 + T.w + 14, TY(0), "#777", 1.2); fleche(cv.ctx, T.x0, T.y0 + T.h, T.x0, T.y0 - 4, "#777", 1.2);
+  txt(cv.ctx, T.x0 + T.w + 10, TY(0) + 18, "t", "#555", "italic 15px 'Times New Roman', serif");
+  txt(cv.ctx, T.x0 + 10, T.y0 + 6, "s(x_1, t)", COUL.g, "13px system-ui", "g");
+  const tt = p.t % tmax, pts = [];
+  for (let i = 0; i <= 400; i++) { const t = tmax * i / 400; pts.push([TX(t), TY(Math.cos(w * t - k * x1))]); }
+  trace(cv.ctx, pts, COUL.g, 2.2);
+  seg(cv.ctx, [TX(tt), T.y0], [TX(tt), T.y0 + T.h], "rgba(0,0,0,0.3)", 1);
+  const Tp = 2 * Math.PI / w, yT = TY(1.25); fleche(cv.ctx, TX(0.2 * Tp), yT, TX(1.2 * Tp), yT, "#333", 1.5); fleche(cv.ctx, TX(1.2 * Tp), yT, TX(0.2 * Tp), yT, "#333", 1.5);
+  txt(cv.ctx, TX(0.7 * Tp), yT - 8, "T = 2π/ω", "#333", "bold 13px system-ui");
+}
+function e8() {
+  const Z = zone(), k = 2 * Math.PI * p.k / 4, w = k * p.c, R = repere(Z.x0, Z.y0, Z.w, Z.h, 2.3);
+  courbe(R, (x) => Math.cos(w * p.t - k * x), COUL.f, 1.8, [6, 4]);
+  courbe(R, (x) => Math.cos(w * p.t + k * x), COUL.g, 1.8, [6, 4]);
+  courbe(R, (x) => 2 * Math.abs(Math.cos(k * x)), "rgba(0,0,0,0.15)", 1, [2, 3]);
+  courbe(R, (x) => -2 * Math.abs(Math.cos(k * x)), "rgba(0,0,0,0.15)", 1, [2, 3]);
+  courbe(R, (x) => 2 * Math.cos(k * x) * Math.cos(w * p.t), COUL.s, 3);
+  for (let n = 0; ; n++) { const x = (Math.PI / 2 + n * Math.PI) / k; if (x > XMAX) break; point(cv.ctx, [R.X(x), R.Y(0)], "", "#e65100", 0, 0, 6); }
+  txt(cv.ctx, R.X(Math.PI / 2 / k) + 8, R.Y(0) - 10, "nœud", "#e65100", "bold 13px system-ui", "g");
+}
+const DESSINS = [e0, e1, e2, e3, e4, e5, e6, e7, e8];
+function dessiner() { cv.effacer("#fff"); DESSINS[p.etape](); }
+
+maj(); aller(0);
+// ---- enchaînement automatique de toutes les étapes (durée de chaque étape: temps de lecture de l'explication)
+const ench = { on: false, t: 0, der: null };
+const bEnch = bouton(bt, "▶ Tout enchaîner", () => {
+  ench.on = !ench.on;
+  if (ench.on) aller(p.etape === ETAPES.length - 1 ? 0 : p.etape);
+  ench.t = 0; majEnch();
+});
+const barreEnch = el("div", { style: "height:4px;background:#e3e8ef;border-radius:2px;margin-top:6px;display:none" }, sEt);
+const jaugeEnch = el("div", { style: "height:4px;width:0;background:#3d6fb3;border-radius:2px" }, barreEnch);
+function majEnch() { bEnch.innerHTML = ench.on ? "■ Arrêter" : "▶ Tout enchaîner"; barreEnch.style.display = ench.on ? "" : "none"; }
+function dureeEnch() { const n = (explication.innerText || "").split(/\s+/).length; return 5 + n / 4; }
+{ const allerInitial = aller; aller = (k) => { ench.t = 0; allerInitial(k); }; }
+function tickEnch(ts) {
+  const dt = ench.der === null ? 0 : Math.min(0.1, (ts - ench.der) / 1000); ench.der = ts;
+  if (ench.on) {
+    ench.t += dt; const D = dureeEnch(); jaugeEnch.style.width = Math.min(100, 100 * ench.t / D) + "%";
+    if (ench.t >= D) { if (p.etape < ETAPES.length - 1) aller(p.etape + 1); else { ench.on = false; majEnch(); } }
+  }
+  requestAnimationFrame(tickEnch);
+}
+requestAnimationFrame(tickEnch);
+
+boucle((dt) => {
+  p.t += dt * p.vitesse; p.tau += dt * 0.3 * p.vitesse;
+  if (p.etape === 3) ovl.querySelectorAll(".deriv>div").forEach((d, k) => { d.style.opacity = fr(p.tau, 0.2 * k, 0.2 * k + 0.15); });
+  dessiner();
+});
+
+</script>
+<script src="mobile.js"></script>
+</body>
+</html>
