@@ -1,0 +1,1072 @@
+<!doctype html>
+<html lang="fr" data-domaine="em">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Des équations de Maxwell aux ondes de Hertz — MP* Malherbe</title>
+<style>
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body {
+  font-family: system-ui, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  font-size: 13px; color: #222; background: #eef0f3;
+}
+#app { display: flex; height: 100vh; }
+#principal { position: relative; flex: 1; display: flex; flex-direction: column; min-width: 0;
+  padding: 8px; gap: 8px; }
+.ligne-zones { display: flex; gap: 8px; min-height: 0; }
+.zone { position: relative; flex: 1; min-height: 0; min-width: 0; background: #fff;
+  border: 1px solid #d5d9df; border-radius: 6px; overflow: hidden; }
+.zone canvas { position: absolute; left: 0; top: 0; touch-action: none; }
+#panneau { width: 340px; flex: none; overflow-y: auto; background: #fff;
+  border-left: 1px solid #d5d9df; padding: 10px 14px 20px; }
+#panneau h1 { font-size: 16px; margin: 4px 0 2px; }
+.retour { font-size: 12px; color: #4a6fa5; text-decoration: none; }
+.retour:hover { text-decoration: underline; }
+.section { margin: 8px 0; padding-bottom: 8px; border-bottom: 1px solid #eceef1; }
+.section:last-child { border-bottom: none; }
+.titre { font-weight: 600; margin-bottom: 4px; color: #333; }
+.choix { display: flex; align-items: center; gap: 6px; padding: 1px 0; cursor: pointer;
+  user-select: none; }
+.choix input { margin: 0 2px 0 0; }
+.choix.off { color: #aaa; cursor: default; }
+.curseur { margin: 7px 0; }
+.curseur .tete { display: flex; justify-content: space-between; align-items: center;
+  gap: 6px; }
+.curseur .valeur { display: flex; align-items: center; gap: 2px; flex: none; }
+.saisie { width: 66px; text-align: right; font: inherit; padding: 1px 4px;
+  border: 1px solid #c9cdd3; border-radius: 3px; }
+.pm { width: 20px; height: 20px; padding: 0; border: 1px solid #c9cdd3;
+  background: #f5f6f8; border-radius: 3px; cursor: pointer; line-height: 1; }
+.pm:hover { background: #e6e9ee; }
+input[type=range] { width: 100%; margin: 3px 0 0; accent-color: #3b6fb6; }
+.boutons { display: flex; gap: 6px; flex-wrap: wrap; margin: 8px 0; }
+button.b { padding: 5px 10px; border: 1px solid #b8bec8; background: #f3f4f6;
+  border-radius: 4px; cursor: pointer; font: inherit; }
+button.b:hover { background: #e4e7ec; }
+button.b.actif { background: #dce7f7; border-color: #7f9fcf; }
+.info { background: #f6f8fa; border: 1px solid #e1e4e8; border-radius: 4px;
+  padding: 6px 8px; line-height: 1.5; }
+.note { font-size: 11.5px; color: #666; font-style: italic; line-height: 1.4; }
+.dialogue { position: fixed; inset: 0; background: rgba(0,0,0,0.3); display: none;
+  align-items: center; justify-content: center; z-index: 10; }
+.dialogue .boite { background: #fff; border-radius: 8px; padding: 16px 20px;
+  min-width: 340px; box-shadow: 0 6px 30px rgba(0,0,0,0.25); }
+.dialogue table td { padding: 3px 6px; }
+.dialogue input[type=text] { width: 80px; font: inherit; padding: 2px 4px; }
+.erreur { color: #c62828; }
+@media (max-width: 900px) {
+  #app { flex-direction: column; height: auto; }
+  #principal { height: 75vh; }
+  #panneau { width: 100%; border-left: none; border-top: 1px solid #d5d9df; }
+}
+.haut { display: flex; justify-content: space-between; align-items: center; }
+.etiquette { font-size: 11.5px; font-weight: 600; color: #fff; background: #3b5f96;
+  border-radius: 10px; padding: 2px 9px; letter-spacing: 0.02em; }
+.filigrane { position: absolute; right: 16px; bottom: 14px; z-index: 5; pointer-events: none;
+  font-size: 13px; font-weight: 700; color: #3b5f96; background: rgba(255,255,255,0.82);
+  border: 1px solid rgba(59,95,150,0.35); border-radius: 12px; padding: 3px 11px; }
+.etapes { display: flex; flex-direction: column; gap: 3px; margin-bottom: 4px; }
+button.b.etape { text-align: left; padding: 4px 8px; }
+button.b:disabled { opacity: 0.45; cursor: default; }
+.explication { line-height: 1.55; }
+#ovl { position: absolute; left: 0; top: 0; right: 0; padding: 18px 24px; pointer-events: none; z-index: 2;
+  font-family: "Times New Roman", Georgia, serif; font-size: 21px; color: #111; }
+#ovl .eqs { display: grid; grid-template-columns: repeat(2, max-content); gap: 14px 56px; justify-content: center; }
+#ovl .deriv { display: flex; flex-direction: column; gap: 10px; align-items: center; }
+#ovl .deriv>div { opacity: 0; transition: opacity 0.4s; }
+#ovl .l4 { font-family: system-ui, sans-serif; font-size: 15px; background: #f6f8fa; border: 1px solid #e1e4e8;
+  border-radius: 6px; padding: 6px 12px; text-align: center; line-height: 1.6; }
+.v { position: relative; display: inline-block; }
+.v::before { content: "\2192"; position: absolute; left: 0; right: 0; top: -0.78em; font-size: 0.75em;
+  text-align: center; line-height: 1; }
+.fr { display: inline-flex; flex-direction: column; vertical-align: middle; text-align: center; margin: 0 3px; }
+.fr>span:first-child { border-bottom: 1.3px solid currentColor; padding: 0 3px; }
+.hl { background: #fff1a8; border-radius: 6px; padding: 2px 4px; animation: pulse 1.6s ease-in-out infinite; }
+@keyframes pulse { 50% { background: #ffd54a; } }
+@media (max-width: 700px) { #ovl { font-size: 16px; padding: 10px; } #ovl .eqs { gap: 10px 24px; } }
+</style>
+<link rel="stylesheet" href="domaines.css">
+</head>
+<body>
+<div id="app">
+  <div id="principal">
+    <div class="zone" id="z_vue" data-mt-nom="Animation" style="flex: 1"><div id="ovl"></div></div>
+  </div>
+  <div id="panneau"></div>
+</div>
+<script>
+"use strict";
+/* ======================================================================
+   Bibliothèque commune aux applets (aucune dépendance externe)
+   - interface: sections, curseurs (−/+, saisie, molette), boutons radio,
+     cases à cocher, boutons
+   - canvas: adaptation à la taille et à la résolution de l'écran,
+     repères gradués, courbes, flèches, légendes
+   - 3D: projection en perspective, rotation à la souris, tri en profondeur
+   ====================================================================== */
+
+// ---------------------------------------------------------------- DOM
+function el(tag, attrs, parent) {
+  const e = document.createElement(tag);
+  if (attrs) {
+    for (const k in attrs) {
+      const v = attrs[k];
+      if (k === "text") e.textContent = v;
+      else if (k === "html") e.innerHTML = v;
+      else if (k === "class") e.className = v;
+      else if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
+      else e.setAttribute(k, v);
+    }
+  }
+  if (parent) parent.appendChild(e);
+  return e;
+}
+
+/** Nombre écrit avec une virgule décimale. */
+function fmt(v, d) {
+  if (v === Infinity) return "∞";
+  if (v === -Infinity) return "−∞";
+  if (!isFinite(v)) return "—";
+  let s = v.toFixed(d);
+  if (/^-0(\.0*)?$/.test(s)) s = s.slice(1);
+  return s.replace(".", ",").replace("-", "−");
+}
+
+function section(parent, titre) {
+  const s = el("div", { class: "section" }, parent);
+  if (titre) el("div", { class: "titre", html: titre }, s);
+  return s;
+}
+
+/** Curseur avec boutons −/+, saisie au clavier et molette.
+    o = {label, min, max, val, pas, dec, onchange} */
+function curseur(parent, o) {
+  const ligne = el("div", { class: "curseur" }, parent);
+  const tete = el("div", { class: "tete" }, ligne);
+  el("span", { html: o.label }, tete);
+  const zone = el("span", { class: "valeur" }, tete);
+  const moins = el("button", { class: "pm", text: "−", title: "diminuer" }, zone);
+  const saisie = el("input", { type: "text", class: "saisie" }, zone);
+  const plus = el("button", { class: "pm", text: "+", title: "augmenter" }, zone);
+  const r = el("input", { type: "range", min: o.min, max: o.max, step: "any" }, ligne);
+  const dec = o.dec !== undefined ? o.dec
+    : Math.max(0, -Math.floor(Math.log10(o.pas) + 1e-9));
+  let v = o.val;
+  function borne(x) {
+    x = Math.min(Math.max(x, o.min), o.max);
+    return +(o.min + Math.round((x - o.min) / o.pas) * o.pas).toFixed(10);
+  }
+  function afficher() { r.value = v; saisie.value = fmt(v, dec); }
+  function regler(x, silencieux) {
+    x = borne(x);
+    const change = Math.abs(x - v) > 1e-12;
+    v = x;
+    afficher();
+    if (change && !silencieux && o.onchange) o.onchange(v);
+  }
+  r.addEventListener("input", () => regler(parseFloat(r.value)));
+  saisie.addEventListener("change", () => {
+    const x = parseFloat(saisie.value.replace(",", ".").replace("−", "-"));
+    if (isFinite(x)) regler(x); else afficher();
+  });
+  saisie.addEventListener("keydown", (e) => { if (e.key === "Enter") saisie.blur(); });
+  moins.addEventListener("click", () => regler(v - o.pas));
+  plus.addEventListener("click", () => regler(v + o.pas));
+  r.addEventListener("keydown", (e) => {
+    const sauts = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1,
+                    PageUp: 10, PageDown: -10 };
+    if (e.key in sauts) { e.preventDefault(); regler(v + sauts[e.key] * o.pas); }
+  });
+  ligne.addEventListener("wheel", (e) => {
+    e.preventDefault();
+    regler(v + (e.deltaY < 0 ? 1 : -1) * o.pas * (e.shiftKey ? 10 : 1));
+  }, { passive: false });
+  afficher();
+  return {
+    get: () => v,
+    set: (x, silencieux) => regler(x, silencieux),
+    ligne,
+    montrer: (b) => { ligne.style.display = b ? "" : "none"; },
+  };
+}
+
+/** Groupe de boutons radio. onchange(valeur, indice). */
+function radios(parent, titre, options, actif, onchange) {
+  const s = section(parent, titre);
+  const nom = "r" + Math.random().toString(36).slice(2);
+  const items = options.map((opt, i) => {
+    const lab = el("label", { class: "choix" }, s);
+    const inp = el("input", { type: "radio", name: nom }, lab);
+    el("span", { html: opt }, lab);
+    if (i === actif) inp.checked = true;
+    inp.addEventListener("change", () => {
+      if (inp.checked && onchange) onchange(opt, i);
+    });
+    return { inp, lab };
+  });
+  return {
+    indice: () => items.findIndex((o) => o.inp.checked),
+    valeur: () => options[items.findIndex((o) => o.inp.checked)],
+    set: (i, silencieux) => {
+      items[i].inp.checked = true;
+      if (!silencieux && onchange) onchange(options[i], i);
+    },
+    desactiver: (i, b) => {
+      items[i].inp.disabled = b;
+      items[i].lab.classList.toggle("off", b);
+    },
+    section: s,
+  };
+}
+
+/** Cases à cocher. options = [[libellé, coché], ...]. onchange(indice, état). */
+function cases(parent, titre, options, onchange) {
+  const s = section(parent, titre);
+  const items = options.map(([texte, coche], i) => {
+    const lab = el("label", { class: "choix" }, s);
+    const inp = el("input", { type: "checkbox" }, lab);
+    inp.checked = coche;
+    el("span", { html: texte }, lab);
+    inp.addEventListener("change", () => onchange && onchange(i, inp.checked));
+    return inp;
+  });
+  return {
+    get: (i) => items[i].checked,
+    set: (i, b, silencieux) => {
+      items[i].checked = b;
+      if (!silencieux && onchange) onchange(i, b);
+    },
+    section: s,
+  };
+}
+
+function boutons(parent) { return el("div", { class: "boutons" }, parent); }
+function bouton(parent, texte, onclick) {
+  return el("button", { class: "b", html: texte, onclick }, parent);
+}
+
+/** En-tête du panneau de commandes. */
+function entete(panneau, titre) {
+  const haut = el("div", { class: "haut" }, panneau);
+  el("a", { class: "retour", href: "animations.html", text: "← Animations" }, haut);
+  el("span", { class: "etiquette", text: "MP* Malherbe" }, haut);
+  // filigrane visible en permanence sur la zone de simulation
+  const principal = document.getElementById("principal");
+  if (principal) el("div", { class: "filigrane", text: "MP* Malherbe" }, principal);
+  el("h1", { html: titre }, panneau);
+}
+
+// ---------------------------------------------------------------- canvas
+/** Canvas qui remplit son conteneur et se redessine quand il change de taille. */
+function canevas(conteneur, dessiner) {
+  const cv = el("canvas", null, conteneur);
+  const ctx = cv.getContext("2d");
+  const obj = { cv, ctx, w: 1, h: 1, dessiner };
+  function taille() {
+    const r = conteneur.getBoundingClientRect();
+    const dpr = window.devicePixelRatio || 1;
+    obj.w = Math.max(10, Math.floor(r.width));
+    obj.h = Math.max(10, Math.floor(r.height));
+    cv.width = Math.round(obj.w * dpr);
+    cv.height = Math.round(obj.h * dpr);
+    cv.style.width = obj.w + "px";
+    cv.style.height = obj.h + "px";
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    if (obj.dessiner) obj.dessiner(obj);
+  }
+  obj.effacer = (fond) => {
+    ctx.fillStyle = fond || "#fff";
+    ctx.fillRect(0, 0, obj.w, obj.h);
+  };
+  new ResizeObserver(taille).observe(conteneur);
+  taille();
+  return obj;
+}
+
+function boucle(pas) {
+  let t0 = null;
+  function image(t) {
+    const dt = t0 === null ? 0 : Math.min(0.1, (t - t0) / 1000);
+    t0 = t;
+    pas(dt);
+    requestAnimationFrame(image);
+  }
+  requestAnimationFrame(image);
+}
+// ---------------------------------------------------------------- outils communs de dessin
+function texteIndices(ctx, x, y, t, police, aligne) {
+  const morceaux = []; let i = 0;
+  while (i < t.length) {
+    if (t[i] === "_") { if (t[i + 1] === "{") { const j = t.indexOf("}", i); morceaux.push([t.slice(i + 2, j), 1]); i = j + 1; }
+      else { morceaux.push([t[i + 1], 1]); i += 2; } }
+    else { let j = i; while (j < t.length && t[j] !== "_") j++; morceaux.push([t.slice(i, j), 0]); i = j; }
+  }
+  const taille = parseInt((police.match(/(\d+)px/) || [0, 14])[1]), petite = police.replace(/\d+px/, Math.round(taille * 0.7) + "px");
+  let L = 0; morceaux.forEach(([m, ind]) => { ctx.font = ind ? petite : police; L += ctx.measureText(m).width; });
+  let xx = aligne === "g" ? x : aligne === "d" ? x - L : x - L / 2; ctx.textAlign = "left";
+  morceaux.forEach(([m, ind]) => { ctx.font = ind ? petite : police; ctx.fillText(m, xx, y + (ind ? taille * 0.3 : 0)); xx += ctx.measureText(m).width; });
+}
+function txt(ctx, x, y, t, coul, police, aligne) { ctx.save(); ctx.fillStyle = coul; texteIndices(ctx, x, y, t, police || "bold 14px system-ui", aligne); ctx.restore(); }
+function fleche(ctx, x1, y1, x2, y2, coul, larg) {
+  const a = Math.atan2(y2 - y1, x2 - x1), L = Math.hypot(x2 - x1, y2 - y1);
+  if (L < 2) return;
+  const t = Math.min(12, L * 0.6);
+  ctx.save(); ctx.strokeStyle = coul; ctx.fillStyle = coul; ctx.lineWidth = larg || 2;
+  ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2 - 0.7 * t * Math.cos(a), y2 - 0.7 * t * Math.sin(a)); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(x2, y2); ctx.lineTo(x2 - t * Math.cos(a - 0.4), y2 - t * Math.sin(a - 0.4));
+  ctx.lineTo(x2 - t * Math.cos(a + 0.4), y2 - t * Math.sin(a + 0.4)); ctx.closePath(); ctx.fill(); ctx.restore();
+}
+function trace(ctx, pts, coul, larg, tirets) {
+  if (pts.length < 2) return;
+  ctx.save(); ctx.strokeStyle = coul; ctx.lineWidth = larg; ctx.setLineDash(tirets || []); ctx.beginPath();
+  pts.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); ctx.stroke(); ctx.restore();
+}
+function seg(ctx, A, B, coul, larg, tirets) { trace(ctx, [A, B], coul, larg, tirets); }
+function point(ctx, P, n, coul, dx, dy, r) {
+  ctx.save(); ctx.fillStyle = coul; ctx.beginPath(); ctx.arc(P[0], P[1], r || 4, 0, 2 * Math.PI); ctx.fill(); ctx.restore();
+  if (n) txt(ctx, P[0] + (dx || 0), P[1] + (dy || 0), n, coul, "bold 14px system-ui");
+}
+/** Glissière sans affichage de valeur numérique. */
+function glissiere(parent, label, min, max, val, onchange) {
+  const l = el("div", { class: "curseur" }, parent);
+  el("div", { html: label }, l);
+  const r = el("input", { type: "range", min, max, step: (max - min) / 500, value: val }, l);
+  r.style.width = "100%"; r.addEventListener("input", () => onchange(parseFloat(r.value)));
+  return { r, l };
+}
+const fr = (u, a, b) => Math.max(0, Math.min(1, (u - a) / (b - a)));
+/** Interface standard des étapes. */
+function interfaceEtapes(titre) {
+  const panneau = document.getElementById("panneau");
+  entete(panneau, titre);
+  const sEt = section(panneau, "Étapes");
+  const liste = el("div", { class: "etapes" }, sEt);
+  const boutonsEt = ETAPES.map((e, k) => el("button", { class: "b etape", html: (k + 1) + ". " + e.titre, onclick: () => aller(k) }, liste));
+  const bt = boutons(sEt);
+  const bPrec = bouton(bt, "◀ Précédente", () => aller(p.etape - 1));
+  bouton(bt, "⟲ Rejouer", () => aller(p.etape));
+  const bSuiv = bouton(bt, "Suivante ▶", () => aller(p.etape + 1));
+  const explication = el("div", { class: "info explication" }, section(panneau, "Raisonnement"));
+  const maj = () => {
+    boutonsEt.forEach((b, k) => b.classList.toggle("actif", k === p.etape));
+    bPrec.disabled = p.etape === 0; bSuiv.disabled = p.etape === ETAPES.length - 1;
+    explication.innerHTML = "<b>" + (p.etape + 1) + ". " + ETAPES[p.etape].titre + "</b><br>" + ETAPES[p.etape].texte;
+  };
+  return { panneau, sEt, bt, explication, maj };
+}
+
+// ====================================================================== applet
+/* Des équations de Maxwell aux ondes de Hertz: courant de déplacement, équation de propagation,
+   montage de Hertz, oscillateur LC ouvert, lignes de champ du dipôle (dessin de Hertz, 1889),
+   résonateur, ondes stationnaires, miroirs et prisme, polarisation, après Hertz, spectre. */
+
+const COUL = { E: "#c62828", B: "#1565c0", q: "#7b2d8e", gris: "#555", fil: "#444", cuivre: "#b06a2a", laiton: "#c9a227" };
+const p = { etape: 0, tau: 0, t: 0, vitesse: 1 };
+const reg = { alpha: 0, accord: 1, xr: 0.55, grille: 40, sansGrille: false, logl: 0, irs: true };
+
+const ETAPES = [
+  { titre: "Maxwell: le courant de déplacement", texte:
+    "Maxwell complète le théorème d'Ampère par le terme <b>ε<sub>0</sub> ∂E/∂t</b>, le <b>courant de déplacement</b>.<br>" +
+    "Entre les armatures d'un condensateur, aucune charge ne circule, mais le champ E varie: " +
+    "le champ <span style='color:" + COUL.B + "'><b>B</b></span> autour du condensateur est le même qu'autour du fil. " +
+    "Un champ E variable crée un champ B, comme un champ B variable crée un champ E (Faraday): les deux champs peuvent s'entretenir mutuellement." },
+  { titre: "Une onde qui va à la vitesse de la lumière", texte:
+    "Dans le vide (ρ = 0, j = 0), en prenant le rotationnel de Maxwell-Faraday et en utilisant Maxwell-Ampère, on obtient l'<b>équation de d'Alembert</b> " +
+    "ΔE − (1/c²) ∂²E/∂t² = 0 avec <b>c = 1/√(μ<sub>0</sub>ε<sub>0</sub>)</b>.<br>" +
+    "La constante 1/√(μ<sub>0</sub>ε<sub>0</sub>), tirée de mesures purement électriques, coïncide avec la vitesse de la lumière mesurée par Fizeau. " +
+    "Maxwell en conclut que <b>la lumière est une onde électromagnétique</b>. Reste à produire et détecter de telles ondes: c'est ce que fait Hertz en 1887-1888." },
+  { titre: "Le montage de Hertz", texte:
+    "Une <b>pile</b> alimente le primaire d'une <b>bobine de Ruhmkorff</b>; un interrupteur à trembleur l'ouvre et le ferme sans cesse. " +
+    "À chaque ouverture, la variation brutale du flux induit au secondaire une <b>très haute tension</b>.<br>" +
+    "Les deux tiges terminées par des sphères se chargent jusqu'à ce qu'une <b>étincelle</b> éclate entre les boules de l'<b>éclateur</b>. " +
+    "Quelques mètres plus loin, une simple boucle de fil ouverte, le <b>résonateur</b>, montre une minuscule étincelle: quelque chose s'est propagé." },
+  { titre: "L'oscillateur: un circuit LC ouvert", texte:
+    "Pendant l'étincelle, l'air ionisé est conducteur: l'éclateur se comporte comme un interrupteur fermé. " +
+    "Les sphères forment une <b>capacité C</b>, les tiges une <b>inductance L</b>; les charges oscillent d'une sphère à l'autre à la pulsation <b>ω<sub>0</sub> = 1/√(LC)</b>.<br>" +
+    "L'oscillation est <b>amortie</b> (effet Joule dans l'étincelle, et surtout <b>rayonnement</b>). " +
+    "L et C étant très petits, ω<sub>0</sub> est très grande: la longueur d'onde est de l'ordre de la taille du laboratoire, ce qui rend les mesures possibles." },
+  { titre: "Les lignes de champ (dessin de Hertz, 1889)", texte:
+    "Hertz calcule et dessine les lignes du champ <span style='color:" + COUL.E + "'><b>E</b></span> autour de son oscillateur, assimilé à un <b>dipôle oscillant</b>.<br>" +
+    "Près du dipôle (r ≪ λ), on reconnaît les lignes du dipôle électrostatique. " +
+    "Quand le moment dipolaire s'annule et change de signe, des lignes se <b>referment sur elles-mêmes</b> et <b>se détachent</b>: elles partent à la vitesse c. " +
+    "Loin du dipôle, une boucle s'étend sur une demi-longueur d'onde. Couleurs: sens de rotation des lignes." },
+  { titre: "La détection: le résonateur", texte:
+    "Le résonateur est une boucle de fil ouverte par un micro-éclateur. Le champ <span style='color:" + COUL.B + "'><b>B</b></span> de l'onde (orthogonal au plan méridien) traverse la boucle: " +
+    "son flux Φ variable induit une f.é.m. <b>e = −dΦ/dt</b>.<br>" +
+    "• Le flux est maximal quand le plan de la boucle contient l'axe de l'oscillateur et la direction de propagation, et nul pour α = 90°: faire tourner la boucle.<br>" +
+    "• La boucle est elle-même un circuit LC: la tension est grande seulement si sa pulsation propre est proche de ω<sub>0</sub> (<b>résonance</b>, d'où le nom). " +
+    "Hertz observait les étincelles à la loupe, dans l'obscurité." },
+  { titre: "Ondes stationnaires: mesure de λ", texte:
+    "Hertz place une grande <b>plaque métallique</b> face à l'oscillateur. L'onde réfléchie se superpose à l'onde incidente: <b>onde stationnaire</b>.<br>" +
+    "Sur le conducteur, E tangentiel est nul (<b>nœud de E</b>) et B est maximal (<b>ventre de B</b>). " +
+    "En déplaçant le résonateur (le faire glisser), les étincelles sont les plus vives tous les <b>λ/2</b>.<br>" +
+    "Connaissant ω<sub>0</sub> par le calcul (circuit LC), Hertz en déduit une <b>vitesse de propagation finie</b>, v = λω<sub>0</sub>/2π, du même ordre que celle de la lumière." },
+  { titre: "Comme la lumière: miroirs et réfraction", texte:
+    "Avec l'oscillateur au foyer d'un <b>miroir cylindro-parabolique</b>, Hertz obtient un faisceau parallèle, qu'il recueille avec un second miroir.<br>" +
+    "Les ondes se <b>réfléchissent</b> sur les métaux et se <b>réfractent</b>: un grand prisme de poix dévie le faisceau. " +
+    "Dans le prisme, l'onde est plus lente (v = c/n), les fronts d'onde se resserrent, et à la sortie la loi de Snell-Descartes s'applique: sin r = n sin i." },
+  { titre: "Comme la lumière: polarisation", texte:
+    "Le champ E rayonné est parallèle à l'axe de l'oscillateur: l'onde est <b>polarisée rectilignement</b>.<br>" +
+    "Une <b>grille de fils parallèles</b> placée sur le faisceau: des courants sont induits le long des fils, qui réémettent et annulent la composante de E <b>parallèle aux fils</b>. " +
+    "Seule la composante <b>perpendiculaire</b> passe. Le récepteur, parallèle à l'émetteur, reçoit une amplitude en sin²α: c'est l'analogue d'un polariseur (loi de Malus). Faire tourner la grille." },
+  { titre: "Après Hertz: la radio", texte:
+    "Hertz pensait ses ondes sans application pratique. En quelques années pourtant, elles deviennent un moyen de communication: " +
+    "détecteurs plus sensibles (cohéreur de Branly), antennes, liaisons de plus en plus longues, jusqu'à la traversée de l'Atlantique, puis la radiodiffusion et le radar." },
+  { titre: "Le spectre électromagnétique", texte:
+    "Ondes de Hertz, infrarouge, lumière visible, ultraviolet, rayons X et γ: <b>une seule et même physique</b>, celle des équations de Maxwell, " +
+    "sur près de vingt ordres de grandeur de longueur d'onde.<br>" +
+    "Faire glisser le curseur sur le spectre: f = c/λ, énergie du photon hν (en mécanique quantique), exemples, transparence de l'atmosphère." },
+];
+
+// ---------------------------------------------------------------- interface
+const { panneau, sEt, bt, explication, maj } = interfaceEtapes("Des équations de Maxwell aux ondes de Hertz");
+const sExp = section(panneau, "Expérience");
+const zExp = el("div", null, sExp);
+const sReg = section(panneau, "Réglages");
+curseur(sReg, { label: "Vitesse de l'animation", min: 0.2, max: 2, val: 1, pas: 0.1, onchange: (v) => { p.vitesse = v; } });
+el("div", { class: "note", html: "Source historique: H. Hertz, <i>Untersuchungen über die Ausbreitung der elektrischen Kraft</i> (1892)." }, sReg);
+
+const ovl = document.getElementById("ovl");
+const CTRL = {
+  5: (z) => {
+    glissiere(z, "Orientation <b>α</b> du plan de la boucle (rotation autour de la verticale)", 0, 90, reg.alpha, (v) => { reg.alpha = v; });
+    glissiere(z, "Taille de la boucle (pulsation propre du résonateur)", 0.5, 1.6, reg.accord, (v) => { reg.accord = v; });
+    el("div", { class: "note", text: "Une boucle plus grande a une inductance et une capacité plus grandes, donc une pulsation propre plus petite." }, z);
+  },
+  6: (z) => {
+    const g = glissiere(z, "Position du résonateur", 0.12, 0.9, reg.xr, (v) => { reg.xr = v; });
+    CTRL.gx = g.r;
+    cases(z, "Affichage", [["Ondes incidente et réfléchie", reg.irs]], (i, b) => { reg.irs = b; });
+  },
+  8: (z) => {
+    glissiere(z, "Angle <b>α</b> entre les fils de la grille et l'axe de l'émetteur", 0, 90, reg.grille, (v) => { reg.grille = v; });
+    cases(z, "", [["Retirer la grille", reg.sansGrille]], (i, b) => { reg.sansGrille = b; });
+  },
+  10: (z) => {
+    const g = glissiere(z, "Longueur d'onde (échelle logarithmique)", -14, 4, reg.logl, (v) => { reg.logl = v; });
+    CTRL.gl = g.r;
+  },
+};
+function aller(k) {
+  if (k < 0 || k >= ETAPES.length) return;
+  p.etape = k; p.tau = 0; maj();
+  zExp.innerHTML = "";
+  if (CTRL[k]) { CTRL[k](zExp); sExp.style.display = ""; } else sExp.style.display = "none";
+  ovl.innerHTML = OVL[k] || ""; ovl.style.display = OVL[k] ? "" : "none";
+}
+
+// équations affichées en HTML par-dessus le canvas
+const V = (x) => "<span class='v'>" + x + "</span>";
+const FR = (a, b) => "<span class='fr'><span>" + a + "</span><span>" + b + "</span></span>";
+const OVL = {
+  0: "<div class='eqs'>" +
+    "<div>div " + V("E") + " = " + FR("ρ", "ε<sub>0</sub>") + "</div>" +
+    "<div>" + V("rot") + " " + V("E") + " = −" + FR("∂" + V("B"), "∂t") + "</div>" +
+    "<div>div " + V("B") + " = 0</div>" +
+    "<div>" + V("rot") + " " + V("B") + " = μ<sub>0</sub>(" + V("j") + " + <span class='hl'>ε<sub>0</sub>" + FR("∂" + V("E"), "∂t") + "</span>)</div></div>",
+  1: "<div class='deriv'>" +
+    "<div class='l1'>" + V("rot") + "(" + V("rot") + " " + V("E") + ") = " + V("grad") + "(div " + V("E") + ") − Δ" + V("E") + " = −Δ" + V("E") + "</div>" +
+    "<div class='l2'>" + V("rot") + "(" + V("rot") + " " + V("E") + ") = −" + FR("∂", "∂t") + V("rot") + " " + V("B") + " = −μ<sub>0</sub>ε<sub>0</sub>" + FR("∂²" + V("E"), "∂t²") + "</div>" +
+    "<div class='l3'><b>Δ" + V("E") + " − " + FR("1", "c²") + FR("∂²" + V("E"), "∂t²") + " = " + V("0") + "</b> &nbsp; avec &nbsp; <b>c = " + FR("1", "√(μ<sub>0</sub>ε<sub>0</sub>)") + "</b></div>" +
+    "<div class='l4'>1/√(μ<sub>0</sub>ε<sub>0</sub>) (mesures électriques, Weber et Kohlrausch, 1856) ≈ 3,1·10<sup>8</sup> m·s<sup>−1</sup><br>" +
+    "vitesse de la lumière (Fizeau, 1849) ≈ 3,1·10<sup>8</sup> m·s<sup>−1</sup></div></div>",
+};
+
+// ---------------------------------------------------------------- outils de dessin
+const cv = canevas(document.getElementById("z_vue"), () => {});
+const rnd = () => Math.random();
+/** Boîte de rapport r centrée, renvoie des fonctions de placement. */
+function boite(r, marge) {
+  const m = marge === undefined ? 20 : marge;
+  let w = cv.w - 2 * m, h = cv.h - 2 * m - 10;
+  if (w / h > r) w = h * r; else h = w / r;
+  const x0 = (cv.w - w) / 2, y0 = (cv.h - h) / 2 + 6;
+  return { x0, y0, w, h, X: (u) => x0 + u * w, Y: (v) => y0 + v * h };
+}
+function etincelle(ctx, x, y, s) {
+  if (s <= 0.03) return;
+  s = Math.min(1.3, s);
+  ctx.save();
+  const R = 26 * s, g = ctx.createRadialGradient(x, y, 0, x, y, R);
+  g.addColorStop(0, "rgba(255,255,240,1)"); g.addColorStop(0.3, "rgba(255,235,120,0.9)"); g.addColorStop(1, "rgba(255,200,40,0)");
+  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, R, 0, 2 * Math.PI); ctx.fill();
+  ctx.strokeStyle = "rgba(120,90,255,0.9)"; ctx.lineWidth = 1.6;
+  for (let k = 0; k < 3; k++) {
+    ctx.beginPath(); ctx.moveTo(x - 9 * s, y);
+    for (let i = 1; i <= 4; i++) ctx.lineTo(x - 9 * s + i * 4.5 * s, y + (rnd() - 0.5) * 9 * s);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+function sphere(ctx, x, y, r, charge) {
+  ctx.save();
+  const g = ctx.createRadialGradient(x - r * 0.35, y - r * 0.35, r * 0.1, x, y, r);
+  g.addColorStop(0, "#fff6cc"); g.addColorStop(0.5, COUL.laiton); g.addColorStop(1, "#6e5410");
+  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r, 0, 2 * Math.PI); ctx.fill();
+  if (charge) {
+    const a = Math.min(1, Math.abs(charge));
+    ctx.fillStyle = charge > 0 ? "rgba(220,30,30," + 0.65 * a + ")" : "rgba(30,80,220," + 0.65 * a + ")";
+    ctx.beginPath(); ctx.arc(x, y, r, 0, 2 * Math.PI); ctx.fill();
+    if (a > 0.15) txt(ctx, x, y + 6, charge > 0 ? "+" : "−", "#fff", "bold " + Math.round(r * 0.9) + "px system-ui");
+  }
+  ctx.restore();
+}
+function rect(ctx, x, y, w, h, fond, bord) {
+  ctx.save(); ctx.fillStyle = fond; ctx.fillRect(x, y, w, h);
+  if (bord) { ctx.strokeStyle = bord; ctx.lineWidth = 1.2; ctx.strokeRect(x, y, w, h); }
+  ctx.restore();
+}
+function ellipse(ctx, x, y, rx, ry, coul, larg, tirets) {
+  ctx.save(); ctx.strokeStyle = coul; ctx.lineWidth = larg || 2; ctx.setLineDash(tirets || []);
+  ctx.beginPath(); ctx.ellipse(x, y, Math.max(0.5, rx), Math.max(0.5, ry), 0, 0, 2 * Math.PI); ctx.stroke(); ctx.restore();
+}
+/** B orthogonal à l'écran: point (sortant) ou croix (entrant), taille selon l'amplitude. */
+function ortho(ctx, x, y, v, coul) {
+  const r = 3 + 6 * Math.min(1, Math.abs(v));
+  if (Math.abs(v) < 0.08) return;
+  ctx.save(); ctx.strokeStyle = coul; ctx.fillStyle = coul; ctx.lineWidth = 1.6; ctx.globalAlpha = 0.35 + 0.65 * Math.min(1, Math.abs(v));
+  ctx.beginPath(); ctx.arc(x, y, r, 0, 2 * Math.PI); ctx.stroke();
+  if (v > 0) { ctx.beginPath(); ctx.arc(x, y, r * 0.3, 0, 2 * Math.PI); ctx.fill(); }
+  else { const d = r * 0.65; ctx.beginPath(); ctx.moveTo(x - d, y - d); ctx.lineTo(x + d, y + d); ctx.moveTo(x + d, y - d); ctx.lineTo(x - d, y + d); ctx.stroke(); }
+  ctx.restore();
+}
+/** Bobine dessinée par des spires. */
+function spires(ctx, x1, y, x2, h, n, coul, larg) {
+  ctx.save(); ctx.strokeStyle = coul; ctx.lineWidth = larg || 1.5; ctx.beginPath();
+  for (let i = 0; i <= 200; i++) { const s = i / 200, a = 2 * Math.PI * n * s;
+    const x = x1 + (x2 - x1) * s + 0.25 * (x2 - x1) / n * Math.sin(a) * 0, yy = y - h * Math.sin(a);
+    i ? ctx.lineTo(x, yy) : ctx.moveTo(x, yy); }
+  ctx.stroke(); ctx.restore();
+}
+/** Petit oscillateur de Hertz vertical (deux tiges, deux sphères, éclateur). */
+function oscillateurV(ctx, x, y, L, q, spark) {
+  seg(ctx, [x, y - L], [x, y - 4], COUL.cuivre, 3); seg(ctx, [x, y + 4], [x, y + L], COUL.cuivre, 3);
+  sphere(ctx, x, y - L, L * 0.28, q); sphere(ctx, x, y + L, L * 0.28, -q);
+  point(ctx, [x, y - 4], "", "#777", 0, 0, 2.5); point(ctx, [x, y + 4], "", "#777", 0, 0, 2.5);
+  if (spark) etincelle(ctx, x, y, spark);
+}
+function miroirParabolique(ctx, xV, yc, f, hm, ouvertDroite) {
+  const sg = ouvertDroite ? 1 : -1, pts = [];
+  for (let i = 0; i <= 60; i++) { const y = yc - hm + 2 * hm * i / 60; pts.push([xV + sg * (y - yc) ** 2 / (4 * f), y]); }
+  trace(ctx, pts, "#8a8f98", 5); trace(ctx, pts, "#d9dde3", 2);
+  return (y) => xV + sg * (y - yc) ** 2 / (4 * f);
+}
+
+// ---------------------------------------------------------------- étape 0: courant de déplacement
+function dessin0(ctx) {
+  const y0 = cv.h * 0.72, H = Math.min(cv.h * 0.22, 110), ph = 2 * Math.PI * 0.4 * p.t;
+  const i = Math.cos(ph), q = Math.sin(ph);
+  const xA = cv.w * 0.5 - 22, xB = cv.w * 0.5 + 22, x1 = cv.w * 0.06, x2 = cv.w * 0.94;
+  seg(ctx, [x1, y0], [xA, y0], COUL.fil, 3); seg(ctx, [xB, y0], [x2, y0], COUL.fil, 3);
+  seg(ctx, [xA, y0 - H / 2], [xA, y0 + H / 2], "#333", 6); seg(ctx, [xB, y0 - H / 2], [xB, y0 + H / 2], "#333", 6);
+  txt(ctx, xA - 10, y0 - H / 2 - 8, q > 0 ? "+" : "−", q > 0 ? COUL.E : COUL.B, "bold 18px system-ui");
+  txt(ctx, xB + 10, y0 - H / 2 - 8, q > 0 ? "−" : "+", q > 0 ? COUL.B : COUL.E, "bold 18px system-ui");
+  // courant dans les fils
+  for (const xc of [cv.w * 0.2, cv.w * 0.8]) { const L = 40 * i; fleche(ctx, xc - L, y0 - 14, xc + L, y0 - 14, "#111", 2.5); }
+  txt(ctx, cv.w * 0.2, y0 - 26, "i(t)", "#111", "italic bold 15px 'Times New Roman', serif");
+  // champ E entre les armatures
+  for (let k = -2; k <= 2; k++) { const yy = y0 + k * H / 6, L = 34 * q; fleche(ctx, cv.w / 2 - L / 2 - 0.5, yy, cv.w / 2 + L / 2, yy, COUL.E, 2); }
+  txt(ctx, cv.w / 2 + 40, y0 + 4, "E variable: ε_0 ∂E/∂t", COUL.E, "bold 14px system-ui", "g");
+  // champ B: ellipses autour du fil et du condensateur
+  for (const [xc, nom] of [[cv.w * 0.25, "autour du fil"], [cv.w / 2, "autour du condensateur"]]) {
+    ellipse(ctx, xc, y0, 20, H * 0.72, COUL.B, 2.2, [5, 3]);
+    const sg = i > 0 ? 1 : -1, yb = y0 - H * 0.72;
+    if (Math.abs(i) > 0.1) fleche(ctx, xc - sg * 10, yb, xc + sg * 12, yb + 0.5, COUL.B, 2.2);
+    txt(ctx, xc, y0 + H * 0.72 + 44, "B " + nom, COUL.B, "bold 13px system-ui");
+  }
+}
+
+// ---------------------------------------------------------------- étape 1: onde se propageant
+function dessin1(ctx) {
+  const y0 = cv.h * 0.83, x1 = cv.w * 0.06, x2 = cv.w * 0.94, A = Math.min(55, cv.h * 0.1), lam = (x2 - x1) / 2.6;
+  const ph = 2 * Math.PI * 0.35 * p.t, dx = -0.55, dy = 0.35;
+  fleche(ctx, x1, y0, x2 + 18, y0, "#555", 1.4); txt(ctx, x2 + 14, y0 + 20, "x", "#555", "italic 15px 'Times New Roman', serif");
+  const ptsE = [], ptsB = [];
+  for (let x = x1; x <= x2; x += 3) {
+    const v = Math.cos(2 * Math.PI * (x - x1) / lam - ph);
+    ptsE.push([x, y0 - A * v]); ptsB.push([x + dx * A * v, y0 + dy * A * v]);
+    if (Math.round((x - x1) / 3) % 6 === 0) { seg(ctx, [x, y0], [x, y0 - A * v], "rgba(198,40,40,0.45)", 1.2); seg(ctx, [x, y0], [x + dx * A * v, y0 + dy * A * v], "rgba(21,101,192,0.45)", 1.2); }
+  }
+  trace(ctx, ptsE, COUL.E, 2.5); trace(ctx, ptsB, COUL.B, 2.5);
+  txt(ctx, x1 + 8, y0 - A - 10, "E", COUL.E, "bold 16px system-ui", "g");
+  txt(ctx, x1 - 10 + dx * A, y0 + dy * A + 16, "B", COUL.B, "bold 16px system-ui", "g");
+  fleche(ctx, x2 - 90, y0 - A - 16, x2 - 20, y0 - A - 16, "#111", 2); txt(ctx, x2 - 55, y0 - A - 26, "c", "#111", "italic bold 16px 'Times New Roman', serif");
+  // apparition progressive des lignes de calcul
+  const lignes = ovl.querySelectorAll(".deriv>div");
+  lignes.forEach((d, k) => { d.style.opacity = fr(p.tau, 0.25 * k, 0.25 * k + 0.2); });
+}
+
+// ---------------------------------------------------------------- étape 2: le montage
+function dessin2(ctx) {
+  const b = boite(1.75), X = b.X, Y = b.Y, Tc = 3.2, ph = (p.t % Tc) / Tc;
+  const ferme = ph < 0.5, charge = ph < 0.5 ? 0 : ph < 0.62 ? fr(ph, 0.5, 0.62) : 0;
+  const osc = ph >= 0.62 ? Math.exp(-(ph - 0.62) * 14) * Math.cos((ph - 0.62) * 140) : 0;
+  const spark = ph >= 0.62 && ph < 0.8 ? 1 - (ph - 0.62) / 0.18 : 0;
+  // primaire
+  const xp = X(0.06), yt = Y(0.08), ycoil = Y(0.4), xc1 = X(0.15), xc2 = X(0.5);
+  seg(ctx, [xp, Y(0.2)], [xp, yt], COUL.fil, 2); seg(ctx, [xp, yt], [X(0.24), yt], COUL.fil, 2);
+  seg(ctx, [X(0.3), yt], [xc2 + 10, yt], COUL.fil, 2); seg(ctx, [xc2 + 10, yt], [xc2 + 10, ycoil], COUL.fil, 2);
+  seg(ctx, [xp, Y(0.32)], [xp, ycoil], COUL.fil, 2); seg(ctx, [xp, ycoil], [xc1 - 10, ycoil], COUL.fil, 2);
+  // pile
+  for (let k = 0; k < 3; k++) { const y = Y(0.21) + k * 8; seg(ctx, [xp - 14, y], [xp + 14, y], "#222", 2); seg(ctx, [xp - 7, y + 4], [xp + 7, y + 4], "#222", 4); }
+  txt(ctx, xp - 22, Y(0.27), "pile", "#333", "bold 13px system-ui", "d");
+  // interrupteur à trembleur
+  const ang = ferme ? 0 : -0.45;
+  seg(ctx, [X(0.24), yt], [X(0.24) + Math.cos(ang) * (X(0.3) - X(0.24)), yt + Math.sin(ang) * (X(0.3) - X(0.24))], "#222", 3);
+  point(ctx, [X(0.24), yt], "", "#222", 0, 0, 3.5); point(ctx, [X(0.3), yt], "", "#222", 0, 0, 3.5);
+  txt(ctx, X(0.27), yt - 12, "interrupteur (trembleur)", "#333", "bold 12px system-ui");
+  // bobine de Ruhmkorff
+  rect(ctx, xc1 - 10, ycoil - 22, xc2 - xc1 + 20, 44, "#d9cdb4", "#8a7a5a");
+  spires(ctx, xc1, ycoil, xc2, 24, 9, ferme ? "#c0392b" : "#8a4a3a", 2.2);
+  spires(ctx, xc1 + 6, ycoil, xc2 - 6, 18, 30, "#3d5a80", 1);
+  txt(ctx, (xc1 + xc2) / 2, ycoil - 32, "bobine de Ruhmkorff", "#333", "bold 13px system-ui");
+  if (ferme) txt(ctx, (xc1 + xc2) / 2, ycoil + 40, "primaire parcouru par un courant", "#8a4a3a", "12px system-ui");
+  else if (ph < 0.62) txt(ctx, (xc1 + xc2) / 2, ycoil + 40, "ouverture: très haute tension au secondaire", COUL.q, "bold 12px system-ui");
+  // secondaire vers l'oscillateur
+  const yo = Y(0.78), xg = X(0.33);
+  seg(ctx, [X(0.2), ycoil + 22], [X(0.2), yo], "#3d5a80", 1.6); seg(ctx, [X(0.46), ycoil + 22], [X(0.46), yo], "#3d5a80", 1.6);
+  seg(ctx, [X(0.07), yo], [xg - 6, yo], COUL.cuivre, 4); seg(ctx, [xg + 6, yo], [X(0.59), yo], COUL.cuivre, 4);
+  const qs = charge > 0 ? charge : osc;
+  sphere(ctx, X(0.07), yo, b.h * 0.06, qs); sphere(ctx, X(0.59), yo, b.h * 0.06, -qs);
+  point(ctx, [xg - 6, yo], "", "#777", 0, 0, 4); point(ctx, [xg + 6, yo], "", "#777", 0, 0, 4);
+  etincelle(ctx, xg, yo, spark);
+  txt(ctx, xg, yo + 34, "éclateur", "#333", "bold 13px system-ui");
+  txt(ctx, X(0.33), yo + 54, "oscillateur", COUL.cuivre, "bold 14px system-ui");
+  // ondes émises
+  if (ph >= 0.62) {
+    const R = (ph - 0.62) / 0.38 * b.w * 0.75;
+    for (let k = 0; k < 4; k++) { const r = R - k * 26; if (r > 10) { ctx.save(); ctx.strokeStyle = "rgba(123,45,142," + (0.45 - k * 0.1) + ")"; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(xg, yo, r, -1.2, 0.5); ctx.stroke(); ctx.restore(); } }
+  }
+  // résonateur
+  const xr = X(0.84), yr = Y(0.52), rr = b.h * 0.2, arrive = (b.w * 0.55) / (b.w * 0.75) * 0.38 + 0.62;
+  ctx.save(); ctx.strokeStyle = COUL.cuivre; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(xr, yr, rr, -Math.PI / 2 + 0.07, 3 * Math.PI / 2 - 0.07); ctx.stroke(); ctx.restore();
+  seg(ctx, [xr, yr + rr], [xr, Y(0.98)], "#6b4a2a", 6);
+  if (ph > arrive && ph < arrive + 0.12) etincelle(ctx, xr, yr - rr, 0.55 * (1 - (ph - arrive) / 0.12));
+  txt(ctx, xr, Y(0.2) - 10, "résonateur", COUL.cuivre, "bold 14px system-ui");
+  txt(ctx, (xg + xr) / 2 + 20, Y(0.97), "quelques mètres", "#555", "italic 13px system-ui");
+}
+
+// ---------------------------------------------------------------- étape 3: circuit LC ouvert
+function dessin3(ctx) {
+  const b = boite(1.8), X = b.X, Y = b.Y, Tc = 4, tt = p.t % Tc;
+  const W0 = 2 * Math.PI * 1.4, tauA = 1.1, q = (s) => Math.exp(-s / tauA) * Math.cos(W0 * s);
+  const qq = q(tt), ii = Math.exp(-tt / tauA) * Math.sin(W0 * tt);
+  const yo = Y(0.2), xg = X(0.5);
+  seg(ctx, [X(0.1), yo], [xg - 7, yo], COUL.cuivre, 5); seg(ctx, [xg + 7, yo], [X(0.9), yo], COUL.cuivre, 5);
+  sphere(ctx, X(0.1), yo, b.h * 0.09, qq); sphere(ctx, X(0.9), yo, b.h * 0.09, -qq);
+  etincelle(ctx, xg, yo, 0.5 + 0.5 * Math.exp(-tt / tauA));
+  for (const xc of [X(0.27), X(0.73)]) if (Math.abs(ii) > 0.06) { const L = 46 * ii; fleche(ctx, xc - L, yo - 18, xc + L, yo - 18, "#111", 2.5); }
+  txt(ctx, X(0.27), yo - 30, "i", "#111", "italic bold 16px 'Times New Roman', serif");
+  txt(ctx, X(0.1), yo + b.h * 0.09 + 22, "sphères: capacité C", COUL.q, "bold 13px system-ui");
+  txt(ctx, X(0.9), yo + b.h * 0.09 + 22, "(sphères)", COUL.q, "bold 13px system-ui");
+  txt(ctx, X(0.62), yo + 24, "tiges: inductance L", COUL.q, "bold 13px system-ui");
+  txt(ctx, xg, yo - 38, "étincelle: conductrice", "#8a6d00", "bold 13px system-ui");
+  // circuit équivalent
+  const gx = X(0.04), gy = Y(0.5), gw = X(0.36) - gx, gh = Y(0.92) - gy;
+  seg(ctx, [gx, gy], [gx + gw, gy], COUL.fil, 2); seg(ctx, [gx, gy + gh], [gx + gw, gy + gh], COUL.fil, 2);
+  seg(ctx, [gx, gy], [gx, gy + gh * 0.44], COUL.fil, 2); seg(ctx, [gx, gy + gh * 0.56], [gx, gy + gh], COUL.fil, 2);
+  seg(ctx, [gx - 16, gy + gh * 0.44], [gx + 16, gy + gh * 0.44], "#222", 4); seg(ctx, [gx - 16, gy + gh * 0.56], [gx + 16, gy + gh * 0.56], "#222", 4);
+  txt(ctx, gx - 22, gy + gh * 0.53, "C", COUL.q, "italic bold 16px 'Times New Roman', serif", "d");
+  ctx.save(); ctx.fillStyle = "#fff"; ctx.fillRect(gx + gw * 0.3, gy - 8, gw * 0.4, 16); ctx.restore();
+  ctx.save(); ctx.strokeStyle = "#222"; ctx.lineWidth = 2; ctx.beginPath();
+  for (let k = 0; k < 4; k++) ctx.arc(gx + gw * 0.3 + gw * 0.05 + k * gw * 0.1, gy, gw * 0.05, Math.PI, 0);
+  ctx.stroke(); ctx.restore();
+  txt(ctx, gx + gw / 2, gy - 16, "L", COUL.q, "italic bold 16px 'Times New Roman', serif");
+  seg(ctx, [gx + gw, gy], [gx + gw, gy + gh], COUL.fil, 2);
+  rect(ctx, gx + gw - 9, gy + gh * 0.3, 18, gh * 0.4, "#fff", "#222");
+  txt(ctx, gx + gw + 14, gy + gh * 0.55, "R", COUL.q, "italic bold 16px 'Times New Roman', serif", "g");
+  txt(ctx, gx + gw / 2, gy + gh + 20, "circuit équivalent", "#333", "bold 13px system-ui");
+  // q(t)
+  const px = X(0.46), py = Y(0.48), pw = X(0.98) - px, ph = Y(0.95) - py, yc = py + ph / 2;
+  fleche(ctx, px, yc, px + pw, yc, "#555", 1.2); fleche(ctx, px, py + ph, px, py, "#555", 1.2);
+  txt(ctx, px + pw - 4, yc + 18, "t", "#555", "italic 15px 'Times New Roman', serif"); txt(ctx, px + 8, py + 10, "q(t)", COUL.q, "italic bold 15px 'Times New Roman', serif", "g");
+  const pts = [], env1 = [], env2 = [];
+  for (let k = 0; k <= 300; k++) { const s = Tc * k / 300, x = px + pw * k / 300; pts.push([x, yc - ph * 0.45 * q(s)]); env1.push([x, yc - ph * 0.45 * Math.exp(-s / tauA)]); env2.push([x, yc + ph * 0.45 * Math.exp(-s / tauA)]); }
+  trace(ctx, env1, "#aaa", 1, [4, 3]); trace(ctx, env2, "#aaa", 1, [4, 3]); trace(ctx, pts, COUL.q, 2.2);
+  point(ctx, [px + pw * tt / Tc, yc - ph * 0.45 * qq], "", COUL.q, 0, 0, 5);
+  txt(ctx, px + pw * 0.6, py + 4, "oscillations amorties, ω_0 = 1/√(LC)", COUL.q, "bold 13px system-ui");
+}
+
+// ---------------------------------------------------------------- étape 4: lignes de champ (Hertz)
+let grilleV = null;
+function dessin4(ctx) {
+  const cx = cv.w / 2, cy = cv.h / 2, lam = Math.min(cv.w, cv.h) / 2.3, k = 2 * Math.PI / lam;
+  const wt = 2 * Math.PI * 0.3 * p.t, pas = 5;
+  const nx = Math.ceil(cv.w / pas) + 1, ny = Math.ceil(cv.h / pas) + 1;
+  if (!grilleV || grilleV.length !== nx * ny) grilleV = new Float32Array(nx * ny);
+  for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+    const x = i * pas - cx, z = cy - j * pas, r = Math.hypot(x, z), kr = k * r;
+    let v = NaN;
+    if (kr > 0.42) { const s2 = (x * x) / (r * r), ph = kr - wt; v = s2 * (Math.cos(ph) / kr + Math.sin(ph)); }
+    grilleV[j * nx + i] = v;
+  }
+  const niveaux = [0.12, 0.35, 0.6, 0.85, 1.2, 1.7];
+  for (const sg of [1, -1]) for (const n0 of niveaux) {
+    const c = sg * n0;
+    ctx.save(); ctx.strokeStyle = sg > 0 ? COUL.E : "#b4475a"; ctx.globalAlpha = sg > 0 ? 0.95 : 0.75; ctx.lineWidth = 1.7; ctx.beginPath();
+    for (let j = 0; j < ny - 1; j++) for (let i = 0; i < nx - 1; i++) {
+      const a = grilleV[j * nx + i], bb = grilleV[j * nx + i + 1], cc = grilleV[(j + 1) * nx + i + 1], d = grilleV[(j + 1) * nx + i];
+      if (!(a === a && bb === bb && cc === cc && d === d)) continue;
+      const P = [], x0 = i * pas, y0 = j * pas;
+      if ((a - c) * (bb - c) < 0) P.push([x0 + pas * (c - a) / (bb - a), y0]);
+      if ((bb - c) * (cc - c) < 0) P.push([x0 + pas, y0 + pas * (c - bb) / (cc - bb)]);
+      if ((cc - c) * (d - c) < 0) P.push([x0 + pas * (c - d) / (cc - d), y0 + pas]);
+      if ((d - c) * (a - c) < 0) P.push([x0, y0 + pas * (c - a) / (d - a)]);
+      if (P.length >= 2) { ctx.moveTo(P[0][0], P[0][1]); ctx.lineTo(P[1][0], P[1][1]); }
+      if (P.length === 4) { ctx.moveTo(P[2][0], P[2][1]); ctx.lineTo(P[3][0], P[3][1]); }
+    }
+    ctx.stroke(); ctx.restore();
+  }
+  ctx.save(); ctx.strokeStyle = "#888"; ctx.setLineDash([5, 4]); ctx.beginPath(); ctx.arc(cx, cy, lam, 0, 2 * Math.PI); ctx.stroke(); ctx.restore();
+  txt(ctx, cx + lam * 0.72 + 6, cy - lam * 0.72, "r = λ", "#666", "bold 13px system-ui", "g");
+  ctx.save(); ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(cx, cy, 0.42 / k, 0, 2 * Math.PI); ctx.fill(); ctx.restore();
+  oscillateurV(ctx, cx, cy, 0.3 / k, Math.cos(wt), 0);
+  fleche(ctx, cx, cv.h - 16, cx, 18, "rgba(100,100,100,0.5)", 1);
+  txt(ctx, 16, 26, "lignes de champ électrique d'un dipôle oscillant", "#333", "bold 14px system-ui", "g");
+}
+
+// ---------------------------------------------------------------- étape 5: résonateur
+const Q_RES = 6;
+function ampRes(x, alpha) { return Math.abs(Math.cos(alpha * Math.PI / 180)) / Math.sqrt((1 - x * x) ** 2 + (x / Q_RES) ** 2) / Q_RES; }
+function dessin5(ctx) {
+  const b = boite(1.75), X = b.X, Y = b.Y, wt = 2 * Math.PI * 0.6 * p.t, lam = b.w * 0.3, k = 2 * Math.PI / lam;
+  const xo = X(0.08), yo = Y(0.4);
+  // fronts d'onde (crêtes)
+  for (let m = 0; m < 6; m++) { const r = ((wt / (2 * Math.PI)) % 1 + m) * lam; if (r < 8) continue;
+    ctx.save(); ctx.strokeStyle = "rgba(123,45,142," + Math.max(0.08, 0.4 - r / b.w * 0.35) + ")"; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(xo, yo, r, -0.75, 0.75); ctx.stroke(); ctx.restore(); }
+  oscillateurV(ctx, xo, yo, b.h * 0.13, Math.cos(wt), 0.45 + 0.2 * rnd());
+  txt(ctx, xo, yo - b.h * 0.24, "oscillateur", COUL.cuivre, "bold 13px system-ui");
+  // boucle
+  const xr = X(0.68), yr = Y(0.4), R = b.h * 0.2 * (0.55 + 0.45 * reg.accord), a = reg.alpha * Math.PI / 180, rx = R * Math.cos(a);
+  // champ B à travers la boucle
+  const nB = 4;
+  for (let i = -nB; i <= nB; i++) for (let j = -nB; j <= nB; j++) {
+    const x = xr + i * R / nB * 1.6, y = yr + j * R / nB * 1.6;
+    const v = Math.cos(k * (x - xo) - wt) * 0.9;
+    ortho(ctx, x, y, v * 0.85, "rgba(21,101,192,0.55)");
+  }
+  ctx.save(); ctx.strokeStyle = COUL.cuivre; ctx.lineWidth = 4; ctx.beginPath(); ctx.ellipse(xr, yr, Math.max(1, rx), R, 0, -Math.PI / 2 + 0.06, 3 * Math.PI / 2 - 0.06); ctx.stroke(); ctx.restore();
+  seg(ctx, [xr, yr + R], [xr, Y(0.98)], "#6b4a2a", 7);
+  const A = ampRes(reg.accord, reg.alpha), s = A > 0.35 ? (A - 0.35) / 0.65 : 0;
+  etincelle(ctx, xr, yr - R, s * (0.7 + 0.5 * Math.abs(Math.sin(wt))));
+  txt(ctx, xr, yr - R - 30, s > 0 ? "étincelle!" : "pas d'étincelle", s > 0 ? "#b8860b" : "#888", "bold 14px system-ui");
+  txt(ctx, X(0.88), Y(0.12), "B ⊥ écran", COUL.B, "bold 13px system-ui");
+  // vue de dessus: orientation
+  const vx = X(0.92), vy = Y(0.78), vr = b.h * 0.12;
+  ctx.save(); ctx.strokeStyle = "#ccc"; ctx.beginPath(); ctx.arc(vx, vy, vr + 10, 0, 2 * Math.PI); ctx.stroke(); ctx.restore();
+  seg(ctx, [vx - vr * Math.cos(a), vy - vr * Math.sin(a)], [vx + vr * Math.cos(a), vy + vr * Math.sin(a)], COUL.cuivre, 4);
+  fleche(ctx, vx - vr - 30, vy, vx - vr - 8, vy, "#7b2d8e", 2);
+  fleche(ctx, vx, vy, vx, vy - vr * 0.9, COUL.B, 1.8);
+  txt(ctx, vx - vr - 32, vy - 8, "propagation", "#7b2d8e", "11px system-ui", "d");
+  txt(ctx, vx + 8, vy - vr * 0.8, "B", COUL.B, "bold 13px system-ui", "g");
+  txt(ctx, vx, vy + vr + 28, "vue de dessus, α = " + Math.round(reg.alpha) + "°", "#333", "12px system-ui");
+  // courbe de résonance
+  const gx = X(0.2), gy = Y(0.66), gw = X(0.6) - gx, gh = Y(0.95) - gy;
+  fleche(ctx, gx, gy + gh, gx + gw, gy + gh, "#555", 1.2); fleche(ctx, gx, gy + gh, gx, gy - 4, "#555", 1.2);
+  const pts = []; for (let i = 0; i <= 200; i++) { const x = 0.5 + 1.1 * i / 200; pts.push([gx + gw * i / 200, gy + gh - gh * 0.95 * ampRes(x, 0)]); }
+  trace(ctx, pts, "#999", 1.6);
+  const px = gx + gw * (reg.accord - 0.5) / 1.1, py = gy + gh - gh * 0.95 * A;
+  seg(ctx, [gx, gy + gh - gh * 0.95 * 0.35], [gx + gw, gy + gh - gh * 0.95 * 0.35], "rgba(184,134,11,0.6)", 1, [4, 3]);
+  point(ctx, [px, py], "", COUL.q, 0, 0, 6);
+  txt(ctx, gx + gw, gy + gh + 18, "ω_0 / ω_{rés}", "#555", "italic 13px system-ui", "d");
+  txt(ctx, gx + 8, gy + 4, "tension aux bornes du micro-éclateur", "#555", "12px system-ui", "g");
+  txt(ctx, gx + gw, gy + gh - gh * 0.95 * 0.35 - 6, "seuil d'étincelle", "#b8860b", "11px system-ui", "d");
+  seg(ctx, [gx + gw * 0.5 / 1.1, gy + gh], [gx + gw * 0.5 / 1.1, gy + gh + 5], "#555", 1.2);
+  txt(ctx, gx + gw * 0.5 / 1.1, gy + gh + 18, "1", "#555", "12px system-ui");
+}
+
+// ---------------------------------------------------------------- étape 6: ondes stationnaires
+let zone6 = null;
+function dessin6(ctx) {
+  const b = boite(1.9), X = b.X, Y = b.Y, xp = X(0.94), xe = X(0.04), lam = (xp - xe) / 4.3, k = 2 * Math.PI / lam;
+  const wt = 2 * Math.PI * 0.45 * p.t, yc = Y(0.28), A = b.h * 0.1;
+  // plaque
+  rect(ctx, xp, Y(0.02), 12, Y(0.98) - Y(0.02), "#a9b0ba", "#6c737d");
+  txt(ctx, xp - 6, Y(0.02) + 4, "plaque métallique", "#555", "bold 12px system-ui", "d");
+  oscillateurV(ctx, xe, yc, b.h * 0.08, Math.cos(wt), 0.35 + 0.2 * rnd());
+  seg(ctx, [xe + 14, yc], [xp, yc], "#bbb", 1);
+  const PE = [], PB = [], PI = [], PR = [], env = [];
+  for (let x = xe + 16; x <= xp; x += 2) {
+    const xi = xp - x;
+    const ei = Math.sin(wt + k * xi), er = -Math.sin(wt - k * xi);           // incidente vers +x, réfléchie, E nul sur la plaque
+    PE.push([x, yc - A * (ei + er)]); PI.push([x, yc - A * ei]); PR.push([x, yc - A * er]);
+    const Bt = 2 * Math.cos(k * xi) * Math.sin(wt);
+    PB.push([x, Y(0.58) - A * 0.8 * Bt]); env.push([x, Y(0.58) - A * 1.6 * Math.abs(Math.cos(k * xi))]);
+  }
+  if (reg.irs) { trace(ctx, PI, "rgba(198,40,40,0.35)", 1.3, [5, 3]); trace(ctx, PR, "rgba(120,40,40,0.35)", 1.3, [2, 3]); }
+  trace(ctx, PE, COUL.E, 2.5);
+  txt(ctx, xe + 26, yc - 2.2 * A, "E (total)", COUL.E, "bold 13px system-ui", "g");
+  seg(ctx, [xe + 14, Y(0.58)], [xp, Y(0.58)], "#bbb", 1);
+  trace(ctx, env, "rgba(21,101,192,0.3)", 1, [3, 3]);
+  trace(ctx, PB, COUL.B, 2.5);
+  txt(ctx, xe + 26, Y(0.58) - 1.9 * A, "B (total)", COUL.B, "bold 13px system-ui", "g");
+  // ventres de B
+  for (let n = 0; n <= 8; n++) { const x = xp - n * lam / 2; if (x < xe + 20) break;
+    seg(ctx, [x, Y(0.76)], [x, Y(0.8)], COUL.B, 2); }
+  const xa = xp - lam / 2, xb2 = xp - lam;
+  fleche(ctx, xa, Y(0.78), xb2 + 2, Y(0.78), "#333", 1.2); fleche(ctx, xb2, Y(0.78), xa - 2, Y(0.78), "#333", 1.2);
+  txt(ctx, (xa + xb2) / 2, Y(0.77) - 4, "λ/2", "#333", "bold 13px system-ui");
+  txt(ctx, xp - 6, Y(0.85), "ventres de B (nœuds de E)", COUL.B, "12px system-ui", "d");
+  // résonateur mobile
+  const xr = X(reg.xr), yr = Y(0.92), R = b.h * 0.06;
+  zone6 = { X, xr, yr, R, xmin: X(0.12), xmax: X(0.9), b };
+  ctx.save(); ctx.strokeStyle = COUL.cuivre; ctx.lineWidth = 3.5; ctx.beginPath(); ctx.arc(xr, yr, R, -Math.PI / 2 + 0.1, 3 * Math.PI / 2 - 0.1); ctx.stroke(); ctx.restore();
+  const amp = Math.abs(Math.cos(k * (xp - xr)));
+  etincelle(ctx, xr, yr - R, Math.max(0, (amp - 0.45) / 0.55) * (0.6 + 0.6 * Math.abs(Math.cos(wt))));
+  txt(ctx, xr, yr + R + 18, "↔ résonateur", COUL.cuivre, "bold 12px system-ui");
+}
+function versRes(ev) {
+  if (p.etape !== 6 || !zone6) return false;
+  const r = cv.cv.getBoundingClientRect(), x = ev.clientX - r.left;
+  const u = (x - zone6.b.x0) / zone6.b.w;
+  reg.xr = Math.max(0.12, Math.min(0.9, u)); if (CTRL.gx) CTRL.gx.value = reg.xr; return true;
+}
+let tire = false;
+cv.cv.addEventListener("pointerdown", (ev) => {
+  if (p.etape === 6 && zone6) { const r = cv.cv.getBoundingClientRect(), y = ev.clientY - r.top;
+    if (Math.abs(y - zone6.yr) < zone6.R * 2.2) { tire = true; versRes(ev); cv.cv.setPointerCapture(ev.pointerId); } }
+  if (p.etape === 10 && zone10) { tire = true; versSpectre(ev); cv.cv.setPointerCapture(ev.pointerId); }
+});
+cv.cv.addEventListener("pointermove", (ev) => { if (!tire) return; if (p.etape === 6) versRes(ev); else if (p.etape === 10) versSpectre(ev); });
+cv.cv.addEventListener("pointerup", () => { tire = false; });
+
+// ---------------------------------------------------------------- étape 7: miroirs et prisme
+function dessin7(ctx) {
+  const b = boite(1.9), X = b.X, Y = b.Y, n = 1.7, Aa = 30 * Math.PI / 180;
+  const r = Math.asin(n * Math.sin(Aa)), dev = r - Aa, d = [Math.cos(dev), Math.sin(dev)];
+  const yc = Y(0.38), f = b.h * 0.07, hm = b.h * 0.2, xV = X(0.03);
+  const surf = miroirParabolique(ctx, xV, yc, f, hm, true);
+  oscillateurV(ctx, xV + f, yc, b.h * 0.035, 0, 0.3 + 0.2 * rnd());
+  // prisme: face d'entrée verticale, sommet en haut
+  const xL = X(0.36), yT = yc - hm * 1.5, yB = yc + hm * 1.25, xBr = xL + (yB - yT) * Math.tan(Aa);
+  ctx.save(); ctx.fillStyle = "rgba(60,45,30,0.75)"; ctx.beginPath(); ctx.moveTo(xL, yT); ctx.lineTo(xL, yB); ctx.lineTo(xBr, yB); ctx.closePath(); ctx.fill(); ctx.restore();
+  txt(ctx, xL + 18, yB + 20, "prisme de poix", "#3c2d1e", "bold 13px system-ui");
+  // rayons et fronts d'onde
+  const lam = b.w * 0.045, wt = (p.t * 0.6) % 1, NR = 14, rays = [];
+  for (let j = 0; j < NR; j++) {
+    const y = yc - hm * 0.85 + 1.7 * hm * j / (NR - 1), x0 = surf(y), xs = xL + (y - yT) * Math.tan(Aa);
+    const s1 = xL - xV, s2 = s1 + n * (xs - xL);
+    rays.push({ y, x0, xs, s1, s2 });
+  }
+  const Lout = b.w * 0.42, xRm = 0;
+  for (const R of rays) { const P2 = [R.xs + Lout * d[0], R.y + Lout * d[1]];
+    seg(ctx, [R.x0, R.y], [R.xs, R.y], "rgba(123,45,142,0.18)", 1); seg(ctx, [R.xs, R.y], P2, "rgba(123,45,142,0.18)", 1); }
+  const pos = (R, s) => s <= R.s1 ? [xV + s, R.y] : s <= R.s2 ? [xL + (s - R.s1) / n, R.y] : [R.xs + (s - R.s2) * d[0], R.y + (s - R.s2) * d[1]];
+  const smax = Math.max(...rays.map((R) => R.s2)) + Lout;
+  for (let m = 0; m * lam < smax; m++) {
+    const s = (m + wt) * lam, pts = rays.map((R) => pos(R, s)).filter((P, i) => s - rays[i].s2 < Lout && xV + s >= rays[i].x0);
+    if (pts.length > 1) trace(ctx, pts, COUL.q, 2.2);
+  }
+  // rayon non dévié en pointillés et angle de déviation
+  const Rm = rays[Math.floor(NR / 2)];
+  seg(ctx, [Rm.xs, Rm.y], [Rm.xs + Lout, Rm.y], "#999", 1.2, [6, 4]);
+  ctx.save(); ctx.strokeStyle = "#333"; ctx.beginPath(); ctx.arc(Rm.xs, Rm.y, 70, 0, dev); ctx.stroke(); ctx.restore();
+  txt(ctx, Rm.xs + 80, Rm.y + 22, "déviation", "#333", "bold 12px system-ui", "g");
+  // miroir récepteur
+  const Rc = [Rm.xs + (Lout + b.w * 0.05) * d[0], Rm.y + (Lout + b.w * 0.05) * d[1]];
+  ctx.save(); ctx.translate(Rc[0], Rc[1]); ctx.rotate(dev);
+  const pts = []; for (let i = 0; i <= 40; i++) { const y = -hm * 0.9 + 1.8 * hm * i / 40; pts.push([f * 1.2 - (y * y) / (4 * f * 1.2), y]); }
+  trace(ctx, pts.map(([x, y]) => [x + f * 1.5, y]), "#8a8f98", 5);
+  ctx.restore();
+  etincelle(ctx, Rc[0] + f * 1.5 * Math.cos(dev), Rc[1] + f * 1.5 * Math.sin(dev), 0.35 + 0.2 * rnd());
+  txt(ctx, Rc[0] + 10, Rc[1] - hm - 10, "miroir récepteur", "#555", "bold 12px system-ui");
+  txt(ctx, xV + 10, yc - hm - 14, "oscillateur au foyer", "#555", "bold 12px system-ui", "g");
+  txt(ctx, (xV + xL) / 2 + 20, yc + hm + 24, "faisceau parallèle", COUL.q, "bold 12px system-ui");
+  txt(ctx, xL + 6, yT - 10, "fronts d'onde resserrés: v = c/n", COUL.q, "bold 12px system-ui", "g");
+}
+
+// ---------------------------------------------------------------- étape 8: polarisation
+function dessin8(ctx) {
+  const b = boite(1.9), X = b.X, Y = b.Y, wt = 2 * Math.PI * 0.6 * p.t, a = reg.grille * Math.PI / 180;
+  const yc = Y(0.42), E = b.h * 0.2, osc = Math.cos(wt);
+  const t = reg.sansGrille ? 1 : Math.sin(a);               // composante transmise (⊥ aux fils)
+  const recu = reg.sansGrille ? 1 : Math.sin(a) ** 2;        // projection sur l'axe du récepteur
+  // émetteur
+  miroirParabolique(ctx, X(0.03), yc, b.h * 0.06, b.h * 0.22, true);
+  oscillateurV(ctx, X(0.03) + b.h * 0.06, yc, b.h * 0.05, osc, 0.3 + 0.2 * rnd());
+  txt(ctx, X(0.06), yc + b.h * 0.3, "émetteur", "#555", "bold 13px system-ui");
+  // E incident
+  seg(ctx, [X(0.22), yc - E], [X(0.22), yc + E], "rgba(198,40,40,0.3)", 6);
+  fleche(ctx, X(0.22), yc, X(0.22), yc - E * osc, COUL.E, 3);
+  txt(ctx, X(0.22) + 12, yc - E - 6, "E incident", COUL.E, "bold 13px system-ui", "g");
+  seg(ctx, [X(0.1), yc], [X(0.82), yc], "#ccc", 1, [4, 4]);
+  // grille vue de face
+  const gx = X(0.45), R = b.h * 0.3;
+  if (!reg.sansGrille) {
+    ctx.save(); ctx.beginPath(); ctx.arc(gx, yc, R, 0, 2 * Math.PI); ctx.clip();
+    ctx.strokeStyle = "#5b6470"; ctx.lineWidth = 2;
+    const ux = Math.sin(a), uy = -Math.cos(a), vx = Math.cos(a), vy = Math.sin(a);
+    for (let k = -12; k <= 12; k++) { const o = k * R / 7; ctx.beginPath(); ctx.moveTo(gx + o * vx - 2 * R * ux, yc + o * vy - 2 * R * uy); ctx.lineTo(gx + o * vx + 2 * R * ux, yc + o * vy + 2 * R * uy); ctx.stroke(); }
+    ctx.restore();
+    ctx.save(); ctx.strokeStyle = "#333"; ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(gx, yc, R, 0, 2 * Math.PI); ctx.stroke(); ctx.restore();
+    txt(ctx, gx, yc + R + 22, "grille de fils (vue de face), α = " + Math.round(reg.grille) + "°", "#333", "bold 13px system-ui");
+    // composante transmise ⊥ aux fils
+    const L = E * t * osc;
+    // direction ⊥ aux fils, orientée vers le haut: n = (−cos α, −sin α) à l'écran
+    const Lm = E * t;
+    seg(ctx, [gx - Lm * Math.cos(a), yc - Lm * Math.sin(a)], [gx + Lm * Math.cos(a), yc + Lm * Math.sin(a)], "rgba(27,122,58,0.35)", 6);
+    fleche(ctx, gx, yc, gx - L * Math.cos(a), yc - L * Math.sin(a), "#1b7a3a", 3);
+  }
+  // E transmis après la grille
+  const xt = X(0.68), Lt = E * t * osc, cA = reg.sansGrille ? 0 : Math.cos(a), sA = reg.sansGrille ? 1 : Math.sin(a);
+  seg(ctx, [xt - E * t * cA, yc - E * t * sA], [xt + E * t * cA, yc + E * t * sA], "rgba(27,122,58,0.35)", 6);
+  fleche(ctx, xt, yc, xt - (reg.sansGrille ? 0 : Lt * Math.cos(a)), yc - (reg.sansGrille ? Lt : Lt * Math.sin(a)), "#1b7a3a", 3);
+  txt(ctx, xt, yc + R * 0.75, "E transmis: composante ⊥ aux fils", "#1b7a3a", "bold 12px system-ui");
+  // récepteur
+  const xr = X(0.9);
+  miroirParabolique(ctx, xr + b.h * 0.06, yc, b.h * 0.06, b.h * 0.22, false);
+  oscillateurV(ctx, xr, yc, b.h * 0.05, recu * osc, 0);
+  etincelle(ctx, xr, yc, recu > 0.12 ? recu * (0.6 + 0.6 * Math.abs(osc)) : 0);
+  txt(ctx, xr, yc + b.h * 0.3, "récepteur (parallèle à l'émetteur)", "#555", "bold 13px system-ui");
+  // jauge sin²α
+  const jx = X(0.62), jy = Y(0.9), jw = X(0.98) - jx;
+  rect(ctx, jx, jy, jw, 12, "#eee", "#bbb"); rect(ctx, jx, jy, jw * recu, 12, "#e0b400");
+  txt(ctx, jx, jy - 6, "amplitude reçue ∝ sin²α", "#555", "12px system-ui", "g");
+}
+
+// ---------------------------------------------------------------- étape 9: frise historique
+const FRISE = [
+  [1864, "Maxwell", "théorie dynamique du champ électromagnétique: la lumière est une onde électromagnétique"],
+  [1888, "Hertz", "production et détection des ondes électromagnétiques"],
+  [1890, "Branly", "le cohéreur, détecteur bien plus sensible que le résonateur"],
+  [1895, "Popov, Marconi", "premières transmissions avec antennes"],
+  [1901, "Marconi", "liaison à travers l'Atlantique"],
+  [1903, "Ferrié", "télégraphie sans fil depuis la tour Eiffel"],
+  [1922, "Radiodiffusion", "émissions régulières pour le public"],
+  [1935, "Radar", "détection par réflexion des ondes"],
+];
+function dessin9(ctx) {
+  const b = boite(1.9), X = b.X, Y = b.Y, a0 = 1860, a1 = 1940, xa = (a) => X(0.04 + 0.92 * (a - a0) / (a1 - a0)), yl = Y(0.5);
+  fleche(ctx, X(0.02), yl, X(0.99), yl, "#333", 2.5);
+  for (let a = a0; a <= a1; a += 10) { seg(ctx, [xa(a), yl - 6], [xa(a), yl + 6], "#333", 1.5); txt(ctx, xa(a), yl + 24, String(a), "#555", "12px system-ui"); }
+  FRISE.forEach(([a, nom, quoi], i) => {
+    const u = fr(p.tau, i * 0.1, i * 0.1 + 0.08); if (u <= 0) return;
+    ctx.save(); ctx.globalAlpha = u;
+    const haut = i % 2 === 0, x = xa(a), rang = haut ? (i / 2) % 2 : ((i - 1) / 2) % 2;
+    const y = haut ? Y(rang ? 0.08 : 0.26) : Y(rang ? 0.8 : 0.6);
+    ctx.font = "12px system-ui";
+    const mots = quoi.split(" "), lignes = []; let l = "";
+    for (const m of mots) { if (ctx.measureText(l + " " + m).width > b.w * 0.16 && l) { lignes.push(l); l = m; } else l = l ? l + " " + m : m; }
+    lignes.push(l);
+    const bas = y + 12 + 15 * (lignes.length - 1) + 6;
+    seg(ctx, [x, yl], [x, haut ? bas : y - 22], "#999", 1, [3, 3]);
+    point(ctx, [x, yl], "", i === 1 ? COUL.E : COUL.B, 0, 0, 6);
+    txt(ctx, x, y - 6, a + "  " + nom, i === 1 ? COUL.E : "#222", "bold 14px system-ui");
+    ctx.font = "12px system-ui"; ctx.fillStyle = "#444"; ctx.textAlign = "center";
+    lignes.forEach((t, k) => ctx.fillText(t, x, y + 12 + 15 * k));
+    ctx.restore();
+  });
+}
+
+// ---------------------------------------------------------------- étape 10: spectre
+const DOM = [
+  [-14, -11, "rayons γ", "#6a1b9a", "désintégrations radioactives, astrophysique, radiothérapie"],
+  [-11, -8, "rayons X", "#3949ab", "radiographie, scanner, cristallographie"],
+  [-8, -6.4, "ultraviolet", "#5e35b1", "Soleil (bronzage), lampes à vapeur de mercure, stérilisation"],
+  [-6.4, -6.12, "visible", "#2e7d32", "vision humaine, du violet au rouge"],
+  [-6.12, -3, "infrarouge", "#c62828", "rayonnement thermique des corps, télécommandes, fibres optiques"],
+  [-3, 0, "micro-ondes", "#ef6c00", "four à micro-ondes, wifi, radar, rayonnement fossile"],
+  [0, 4, "ondes radio", "#8d6e63", "radio FM et AM, télévision, ondes de Hertz"],
+];
+const SUP = { "-": "⁻", "0": "⁰", "1": "¹", "2": "²", "3": "³", "4": "⁴", "5": "⁵", "6": "⁶", "7": "⁷", "8": "⁸", "9": "⁹" };
+function sci(v, d) {
+  const e = Math.floor(Math.log10(v) + 1e-9), m = v / 10 ** e;
+  return fmt(m, d === undefined ? 1 : d) + "·10" + String(e).split("").map((c) => SUP[c]).join("");
+}
+function opacite(l) { // l = log10 λ ; qualitatif
+  if (l < -6.52) return 1; if (l < -5.9) return 0; if (l < -4.7) return 0.5 + 0.35 * Math.sin(l * 9);
+  if (l < -2) return 1; if (l < 1.3) return 0; return 1;
+}
+function couleurVisible(lnm) {
+  const t = (lnm - 400) / 350; let r, g, bb;
+  if (t < 0.15) { r = 0.5 - t * 3; g = 0; bb = 1; } else if (t < 0.3) { r = 0; g = (t - 0.15) / 0.15; bb = 1; }
+  else if (t < 0.45) { r = 0; g = 1; bb = 1 - (t - 0.3) / 0.15; } else if (t < 0.6) { r = (t - 0.45) / 0.15; g = 1; bb = 0; }
+  else if (t < 0.8) { r = 1; g = 1 - (t - 0.6) / 0.2; bb = 0; } else { r = 1; g = 0; bb = 0; }
+  return "rgb(" + [r, g, bb].map((c) => Math.round(255 * Math.max(0, Math.min(1, c)))).join(",") + ")";
+}
+let zone10 = null;
+function versSpectre(ev) {
+  const r = cv.cv.getBoundingClientRect(), x = ev.clientX - r.left;
+  reg.logl = Math.max(-14, Math.min(4, -14 + 18 * (x - zone10.x0) / zone10.w)); if (CTRL.gl) CTRL.gl.value = reg.logl;
+}
+function dessin10(ctx) {
+  const b = boite(2.0), X = b.X, Y = b.Y, x0 = X(0.03), w = X(0.97) - x0, xl = (l) => x0 + w * (l + 14) / 18;
+  zone10 = { x0, w };
+  const yb = Y(0.1), hb = b.h * 0.14;
+  // bandes
+  for (const [l1, l2, nom, c] of DOM) {
+    if (nom === "visible") {
+      for (let x = xl(l1); x <= xl(l2); x++) { const lnm = 10 ** (-14 + 18 * (x - x0) / w) * 1e9; ctx.fillStyle = couleurVisible(lnm); ctx.fillRect(x, yb, 1.5, hb); }
+    } else { ctx.save(); ctx.fillStyle = c; ctx.globalAlpha = 0.8; ctx.fillRect(xl(l1), yb, xl(l2) - xl(l1), hb); ctx.restore(); }
+    if (nom !== "visible") txt(ctx, (xl(l1) + xl(l2)) / 2, yb + hb / 2 + 5, nom, "#fff", "bold 13px system-ui");
+  }
+  txt(ctx, xl(-6.26), yb - 8, "visible", "#2e7d32", "bold 12px system-ui");
+  // échelle en λ
+  for (let l = -14; l <= 4; l += 2) { seg(ctx, [xl(l), yb + hb], [xl(l), yb + hb + 6], "#333", 1.2); txt(ctx, xl(l), yb + hb + 21, "10" + String(l).split("").map((c) => SUP[c]).join(""), "#333", "12px system-ui"); }
+  txt(ctx, x0 + w, yb + hb + 38, "λ (m)", "#333", "italic 13px system-ui", "d");
+  // échelle en fréquence
+  const yf = yb + hb + 52;
+  seg(ctx, [x0, yf], [x0 + w, yf], "#777", 1);
+  for (let l = -14; l <= 4; l += 2) { const f = 3e8 / 10 ** l; seg(ctx, [xl(l), yf], [xl(l), yf + 5], "#777", 1); txt(ctx, xl(l), yf + 19, sci(f, 0).replace(/^3·/, "3·"), "#777", "11px system-ui"); }
+  txt(ctx, x0 + w, yf + 36, "f (Hz)", "#777", "italic 13px system-ui", "d");
+  // ondes de Hertz
+  const yh = yb - 26;
+  seg(ctx, [xl(-0.3), yh], [xl(0.9), yh], COUL.E, 4);
+  txt(ctx, xl(0.3), yh - 8, "ondes de Hertz", COUL.E, "bold 12px system-ui");
+  // transparence de l'atmosphère
+  const ya = yf + 56, ha = b.h * 0.08;
+  for (let x = x0; x <= x0 + w; x += 2) { const l = -14 + 18 * (x - x0) / w, o = opacite(l); ctx.fillStyle = "rgba(60,70,90," + (0.08 + 0.75 * o) + ")"; ctx.fillRect(x, ya, 2.5, ha); }
+  txt(ctx, x0, ya - 6, "opacité de l'atmosphère (allure qualitative): sombre = absorbé", "#555", "12px system-ui", "g");
+  txt(ctx, xl(-6.2), ya + ha + 16, "fenêtre optique", "#333", "11px system-ui");
+  txt(ctx, xl(-0.4), ya + ha + 16, "fenêtre radio", "#333", "11px system-ui");
+  // curseur
+  const l = reg.logl, xc = xl(l);
+  seg(ctx, [xc, yb - 4], [xc, ya + ha + 4], "#111", 2);
+  ctx.save(); ctx.fillStyle = "#111"; ctx.beginPath(); ctx.moveTo(xc, yb - 2); ctx.lineTo(xc - 7, yb - 14); ctx.lineTo(xc + 7, yb - 14); ctx.closePath(); ctx.fill(); ctx.restore();
+  // onde de la longueur choisie (échelle relative)
+  const lam = 10 ** l, dom = DOM.find((d) => l >= d[0] && l <= d[1]) || DOM[DOM.length - 1];
+  const f = 3e8 / lam, Ev = 6.626e-34 * f / 1.602e-19;
+  const yi = ya + ha + 40, lh = 22;
+  const lu = lam >= 1 ? fmt(lam, lam < 10 ? 2 : 0) + " m" : lam >= 1e-3 ? fmt(lam * 1e3, 2) + " mm" : lam >= 1e-6 ? fmt(lam * 1e6, 2) + " µm" : lam >= 1e-9 ? fmt(lam * 1e9, 1) + " nm" : sci(lam, 2) + " m";
+  txt(ctx, x0, yi, "λ = " + lu, "#111", "bold 16px system-ui", "g");
+  txt(ctx, x0, yi + lh, "f = c/λ = " + sci(f, 2) + " Hz", "#111", "15px system-ui", "g");
+  txt(ctx, x0, yi + 2 * lh, "énergie du photon hν = " + (Ev >= 0.01 && Ev < 1e4 ? fmt(Ev, Ev < 1 ? 3 : 1) : sci(Ev, 2)) + " eV", "#111", "15px system-ui", "g");
+  txt(ctx, x0 + w * 0.48, yi, dom[2], dom[3], "bold 18px system-ui", "g");
+  ctx.save(); ctx.font = "14px system-ui"; ctx.fillStyle = "#333"; ctx.textAlign = "left";
+  ctx.fillText(dom[4], x0 + w * 0.48, yi + lh); ctx.fillText(opacite(l) > 0.6 ? "absorbé par l'atmosphère: observation depuis l'espace" : "traverse l'atmosphère", x0 + w * 0.48, yi + 2 * lh); ctx.restore();
+}
+
+// ---------------------------------------------------------------- boucle
+const DESSINS = [dessin0, dessin1, dessin2, dessin3, dessin4, dessin5, dessin6, dessin7, dessin8, dessin9, dessin10];
+function dessiner() { const ctx = cv.ctx; cv.effacer("#fff"); DESSINS[p.etape](ctx); }
+
+maj(); aller(0);
+// ---- enchaînement automatique de toutes les étapes (durée de chaque étape: temps de lecture de l'explication)
+const ench = { on: false, t: 0, der: null };
+const bEnch = bouton(bt, "▶ Tout enchaîner", () => {
+  ench.on = !ench.on;
+  if (ench.on) aller(p.etape === ETAPES.length - 1 ? 0 : p.etape);
+  ench.t = 0; majEnch();
+});
+const barreEnch = el("div", { style: "height:4px;background:#e3e8ef;border-radius:2px;margin-top:6px;display:none" }, sEt);
+const jaugeEnch = el("div", { style: "height:4px;width:0;background:#3d6fb3;border-radius:2px" }, barreEnch);
+function majEnch() { bEnch.innerHTML = ench.on ? "■ Arrêter" : "▶ Tout enchaîner"; barreEnch.style.display = ench.on ? "" : "none"; }
+function dureeEnch() { const n = (explication.innerText || "").split(/\s+/).length; return 5 + n / 4; }
+{ const allerInitial = aller; aller = (k) => { ench.t = 0; allerInitial(k); }; }
+function tickEnch(ts) {
+  const dt = ench.der === null ? 0 : Math.min(0.1, (ts - ench.der) / 1000); ench.der = ts;
+  if (ench.on) {
+    ench.t += dt; const D = dureeEnch(); jaugeEnch.style.width = Math.min(100, 100 * ench.t / D) + "%";
+    if (ench.t >= D) { if (p.etape < ETAPES.length - 1) aller(p.etape + 1); else { ench.on = false; majEnch(); } }
+  }
+  requestAnimationFrame(tickEnch);
+}
+requestAnimationFrame(tickEnch);
+
+boucle((dt) => { p.t += dt * p.vitesse; p.tau += dt * 0.3 * p.vitesse; dessiner(); });
+
+</script>
+<script src="mobile.js"></script>
+</body>
+</html>
