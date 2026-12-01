@@ -70,13 +70,14 @@ button.b.actif { background: #dce7f7; border-color: #7f9fcf; }
 button.b.etape { text-align: left; padding: 4px 8px; }
 button.b:disabled { opacity: 0.45; cursor: default; }
 .explication { line-height: 1.55; }
+.explication span[style] { filter: brightness(0.72) saturate(1.4); }
 #ovl { position: absolute; left: 0; top: 0; right: 0; padding: 14px 24px 4px; pointer-events: none; z-index: 2;
-  font-family: "Times New Roman", Georgia, serif; font-size: 21px; color: #111; text-align: center; }
+  font-family: "Times New Roman", Georgia, serif; font-size: 21px; color: #eef2ff; text-align: center; text-shadow: 0 0 12px rgba(120,160,255,0.55); }
 #ovl .gros { font-size: 30px; }
-#ovl .leg { font-family: system-ui, sans-serif; font-size: 13px; color: #666; margin-top: 4px; }
+#ovl .leg { font-family: system-ui, sans-serif; font-size: 13px; color: #9aa4c8; margin-top: 4px; }
 #ovl .deriv { display: flex; flex-direction: column; gap: 6px; align-items: center; }
 #ovl .deriv>div { opacity: 0; transition: opacity 0.4s; }
-#ovl .cadre { border: 2px solid #0e7490; border-radius: 6px; padding: 2px 12px; background: #ecfeff; }
+#ovl .cadre { border: 2px solid #2ee6ff; border-radius: 6px; padding: 2px 12px; background: rgba(46,230,255,0.12); box-shadow: 0 0 18px rgba(46,230,255,0.45); }
 .fr { display: inline-flex; flex-direction: column; vertical-align: middle; text-align: center; margin: 0 3px; }
 .fr>span:first-child { border-bottom: 1.3px solid currentColor; padding: 0 3px; }
 @media (max-width: 700px) { #ovl { font-size: 16px; padding: 8px; } #ovl .gros { font-size: 22px; } }
@@ -355,7 +356,7 @@ function interfaceEtapes(titre) {
    retard, dérivées (pourquoi c'est solution), vitesse ∝ −pente, accélération ∝ courbure,
    onde régressive et superposition, OPPH et relation ω = kc, deux OPPH de sens opposés. */
 
-const COUL = { f: "#c62828", g: "#1565c0", s: "#111", v: "#2e7d32", a: "#7b2d8e", gris: "#999" };
+const COUL = { f: "#ff3d8b", g: "#2ee6ff", s: "#ffe45c", v: "#3dff8f", a: "#c77dff", gris: "rgba(255,255,255,0.45)" };
 const p = { etape: 0, tau: 0, t: 0, vitesse: 1, c: 1.6, profil: 0, k: 1 };
 
 // profils f(u) (u = x − ct), dérivées numériques
@@ -452,16 +453,30 @@ const XMAX = 10;
 /** Repère: zone (x0, y0, w, h), x ∈ [0, XMAX], s ∈ [−smax, smax]. */
 function repere(x0, y0, w, h, smax, nomS, nomX) {
   const R = { x0, y0, w, h, smax: smax || 1.3, X: (x) => x0 + w * x / XMAX, Y: (s) => y0 + h / 2 - s / (smax || 1.3) * h / 2 };
-  fleche(cv.ctx, x0 - 4, R.Y(0), x0 + w + 14, R.Y(0), "#777", 1.2);
-  fleche(cv.ctx, x0, y0 + h, x0, y0 - 4, "#777", 1.2);
-  txt(cv.ctx, x0 + w + 10, R.Y(0) + 18, nomX || "x", "#555", "italic 15px 'Times New Roman', serif");
-  txt(cv.ctx, x0 + 8, y0 + 6, nomS || "s", "#555", "italic 15px 'Times New Roman', serif", "g");
+  fleche(cv.ctx, x0 - 4, R.Y(0), x0 + w + 14, R.Y(0), "rgba(255,255,255,0.45)", 1.2);
+  fleche(cv.ctx, x0, y0 + h, x0, y0 - 4, "rgba(255,255,255,0.45)", 1.2);
+  txt(cv.ctx, x0 + w + 10, R.Y(0) + 18, nomX || "x", "#aab3d6", "italic 15px 'Times New Roman', serif");
+  txt(cv.ctx, x0 + 8, y0 + 6, nomS || "s", "#aab3d6", "italic 15px 'Times New Roman', serif", "g");
   return R;
 }
+function rgba(c, a) {
+  if (c[0] === "#") { const n = parseInt(c.slice(1), 16); return "rgba(" + (n >> 16) + "," + ((n >> 8) & 255) + "," + (n & 255) + "," + a + ")"; }
+  return c;
+}
 function courbe(R, fn, coul, larg, tirets, xa, xb) {
-  const pts = [], a = xa === undefined ? 0 : xa, b = xb === undefined ? XMAX : xb;
+  const pts = [], a = xa === undefined ? 0 : xa, b = xb === undefined ? XMAX : xb, ctx = cv.ctx;
   for (let i = 0; i <= 500; i++) { const x = a + (b - a) * i / 500; pts.push([R.X(x), R.Y(Math.max(-R.smax * 1.05, Math.min(R.smax * 1.05, fn(x))))]); }
-  trace(cv.ctx, pts, coul, larg || 2.5, tirets);
+  larg = larg || 2.5;
+  if (!tirets && larg >= 2.5 && coul[0] === "#") {           // remplissage dégradé entre la courbe et l'axe
+    const y0 = R.Y(0), gr = ctx.createLinearGradient(0, R.y0, 0, R.y0 + R.h);
+    gr.addColorStop(0, rgba(coul, 0.42)); gr.addColorStop(0.5, rgba(coul, 0.04)); gr.addColorStop(1, rgba(coul, 0.42));
+    ctx.save(); ctx.fillStyle = gr; ctx.beginPath(); ctx.moveTo(pts[0][0], y0);
+    pts.forEach(([x, y]) => ctx.lineTo(x, y)); ctx.lineTo(pts[pts.length - 1][0], y0); ctx.closePath(); ctx.fill(); ctx.restore();
+  }
+  ctx.save(); ctx.shadowColor = coul; ctx.shadowBlur = tirets ? 6 : 16;
+  trace(ctx, pts, coul, larg, tirets);
+  if (!tirets) trace(ctx, pts, "rgba(255,255,255,0.55)", Math.max(0.8, larg * 0.3));   // cœur clair du néon
+  ctx.restore();
 }
 /** Zone de tracé sous l'encart des équations. */
 function zone() {
@@ -479,11 +494,11 @@ function e0() {
   const Z = zone(), xc = centre(-2), R = repere(Z.x0, Z.y0 + Z.h * 0.1, Z.w, Z.h * 0.8, 1.4);
   for (let x = 0.1; x < XMAX; x += 0.2) {
     const s = f(x - xc);
-    seg(cv.ctx, [R.X(x), R.Y(0)], [R.X(x), R.Y(s)], "rgba(120,120,120,0.35)", 1);
-    point(cv.ctx, [R.X(x), R.Y(s)], "", "#b06a2a", 0, 0, 4.5);
+    seg(cv.ctx, [R.X(x), R.Y(0)], [R.X(x), R.Y(s)], "rgba(255,180,71,0.25)", 1);
+    point(cv.ctx, [R.X(x), R.Y(s)], "", "#ffb347", 0, 0, 4.5);
   }
-  courbe(R, (x) => f(x - xc), "rgba(176,106,42,0.5)", 1.5);
-  txt(cv.ctx, R.X(XMAX) - 4, R.Y(0) - 10, "corde au repos", "#888", "12px system-ui", "d");
+  courbe(R, (x) => f(x - xc), "rgba(255,179,71,0.45)", 1.5);
+  txt(cv.ctx, R.X(XMAX) - 4, R.Y(0) - 10, "corde au repos", "#8a93b8", "12px system-ui", "d");
 }
 function e1() {
   const Z = zone(), R = repere(Z.x0, Z.y0, Z.w, Z.h, 1.3), x0 = 2;
@@ -493,11 +508,11 @@ function e1() {
   txt(cv.ctx, R.X(x0), R.Y(1.15), "t = 0: f(x)", COUL.gris, "bold 13px system-ui");
   txt(cv.ctx, R.X(pos), R.Y(1.15), "f(x − ct)", COUL.f, "bold 14px system-ui");
   const ya = R.Y(-0.35);
-  if (pos - x0 > 0.15) { fleche(cv.ctx, R.X(x0), ya, R.X(pos), ya, "#333", 1.8); txt(cv.ctx, (R.X(x0) + R.X(pos)) / 2, ya - 8, "ct", "#333", "italic bold 16px 'Times New Roman', serif"); }
+  if (pos - x0 > 0.15) { fleche(cv.ctx, R.X(x0), ya, R.X(pos), ya, "#e8ecff", 1.8); txt(cv.ctx, (R.X(x0) + R.X(pos)) / 2, ya - 8, "ct", "#e8ecff", "italic bold 16px 'Times New Roman', serif"); }
   // point de même phase (à mi-hauteur sur le front)
   let ua = 0; for (let u = 0; u < 3; u += 0.005) if (f(u) < 0.5 * f(0) || f(0) <= 0) { ua = u; break; }
   for (const [xx, coul] of [[x0 + ua, COUL.gris], [pos + ua, COUL.f]]) point(cv.ctx, [R.X(xx), R.Y(f(ua))], "", coul, 0, 0, 6);
-  seg(cv.ctx, [R.X(x0 + ua), R.Y(f(ua))], [R.X(pos + ua), R.Y(f(ua))], "rgba(198,40,40,0.4)", 1.2, [3, 3]);
+  seg(cv.ctx, [R.X(x0 + ua), R.Y(f(ua))], [R.X(pos + ua), R.Y(f(ua))], "rgba(255,61,139,0.5)", 1.2, [3, 3]);
   txt(cv.ctx, R.X(pos + ua) + 10, R.Y(f(ua)) - 8, "x − ct = cste", COUL.f, "12px system-ui", "g");
 }
 function e2() {
@@ -513,18 +528,18 @@ function e2() {
   const y0 = Z.y0 + hs + 26, h2 = Z.h - hs - 26, tmax = D;
   const T = { x0: Z.x0, y0, w: Z.w, h: h2, smax: 1.3 };
   const TX = (t) => T.x0 + T.w * t / tmax, TY = (s) => T.y0 + T.h / 2 - s / 1.3 * T.h / 2;
-  fleche(cv.ctx, T.x0 - 4, TY(0), T.x0 + T.w + 14, TY(0), "#777", 1.2); fleche(cv.ctx, T.x0, T.y0 + T.h, T.x0, T.y0 - 4, "#777", 1.2);
-  txt(cv.ctx, T.x0 + T.w + 10, TY(0) + 18, "t", "#555", "italic 15px 'Times New Roman', serif");
+  fleche(cv.ctx, T.x0 - 4, TY(0), T.x0 + T.w + 14, TY(0), "rgba(255,255,255,0.45)", 1.2); fleche(cv.ctx, T.x0, T.y0 + T.h, T.x0, T.y0 - 4, "rgba(255,255,255,0.45)", 1.2);
+  txt(cv.ctx, T.x0 + T.w + 10, TY(0) + 18, "t", "#aab3d6", "italic 15px 'Times New Roman', serif");
   for (const [xx, cc] of [[x1, COUL.f], [x2, COUL.g]]) {
     const pts = []; for (let i = 0; i <= 400; i++) { const t = tt * i / 400; pts.push([TX(t), TY(f(xx - (-2 + p.c * t)))]); }
-    trace(cv.ctx, pts, cc, 2.5);
+    cv.ctx.save(); cv.ctx.shadowColor = cc; cv.ctx.shadowBlur = 16; trace(cv.ctx, pts, cc, 2.5); cv.ctx.restore();
   }
-  txt(cv.ctx, T.x0 + 10, T.y0 + 6, "s(x_1, t)  et  s(x_2, t)", "#555", "13px system-ui", "g");
+  txt(cv.ctx, T.x0 + 10, T.y0 + 6, "s(x_1, t)  et  s(x_2, t)", "#aab3d6", "13px system-ui", "g");
   // retard τ entre les maxima
   const tm1 = (x1 + 2) / p.c;
-  if (tt > tm1 + tau) { const yy = TY(1.12); fleche(cv.ctx, TX(tm1), yy, TX(tm1 + tau), yy, "#333", 1.5); fleche(cv.ctx, TX(tm1 + tau), yy, TX(tm1), yy, "#333", 1.5);
-    txt(cv.ctx, TX(tm1 + tau / 2), yy - 8, "τ = (x_2 − x_1)/c", "#333", "bold 13px system-ui"); }
-  seg(cv.ctx, [TX(tt), T.y0], [TX(tt), T.y0 + T.h], "rgba(0,0,0,0.25)", 1);
+  if (tt > tm1 + tau) { const yy = TY(1.12); fleche(cv.ctx, TX(tm1), yy, TX(tm1 + tau), yy, "#e8ecff", 1.5); fleche(cv.ctx, TX(tm1 + tau), yy, TX(tm1), yy, "#e8ecff", 1.5);
+    txt(cv.ctx, TX(tm1 + tau / 2), yy - 8, "τ = (x_2 − x_1)/c", "#e8ecff", "bold 13px system-ui"); }
+  seg(cv.ctx, [TX(tt), T.y0], [TX(tt), T.y0 + T.h], "rgba(255,255,255,0.3)", 1);
 }
 function e3() {
   const Z = zone(), xc = centre(-2), h = (Z.h - 20) / 2;
@@ -535,10 +550,12 @@ function e3() {
   courbe(R2, (x) => d2(x - xc), COUL.a, 2.5);
 }
 function fleches(R, xc, fn, coul, echelle, pas) {
+  cv.ctx.save(); cv.ctx.shadowColor = coul; cv.ctx.shadowBlur = 10;
   for (let x = 0.15; x < XMAX; x += pas || 0.25) {
     const s = f(x - xc), v = fn(x - xc) * echelle;
-    if (Math.abs(v) > 3) fleche(cv.ctx, R.X(x), R.Y(s), R.X(x), R.Y(s) - v, coul, 2);
+    if (Math.abs(v) > 3) fleche(cv.ctx, R.X(x), R.Y(s), R.X(x), R.Y(s) - v, coul, 2.4);
   }
+  cv.ctx.restore();
 }
 function e4() {
   const Z = zone(), xc = centre(-2), R = repere(Z.x0, Z.y0 + Z.h * 0.05, Z.w, Z.h * 0.9, 1.5);
@@ -557,9 +574,9 @@ function e5() {
   const R2 = repere(Z.x0, Z.y0 + h1 + 18, Z.w, h2, m * 1.1, "∂²s/∂x²");
   // zones convexes / concaves
   for (let x = 0; x < XMAX; x += 0.04) { const k2 = d2(x - xc); if (Math.abs(k2) < m * 0.03) continue;
-    cv.ctx.fillStyle = k2 > 0 ? "rgba(123,45,142,0.10)" : "rgba(230,140,0,0.10)"; cv.ctx.fillRect(R.X(x), Z.y0, R.X(0.04) - R.X(0) + 0.6, h1); }
+    cv.ctx.fillStyle = k2 > 0 ? "rgba(199,125,255,0.16)" : "rgba(255,159,28,0.16)"; cv.ctx.fillRect(R.X(x), Z.y0, R.X(0.04) - R.X(0) + 0.6, h1); }
   courbe(R2, (x) => d2(x - xc), COUL.a, 2.5);
-  txt(cv.ctx, R.X(0.2), Z.y0 + 16, "violet clair: convexe (accélère vers le haut)   orange clair: concave (vers le bas)", "#555", "12px system-ui", "g");
+  txt(cv.ctx, R.X(0.2), Z.y0 + 16, "violet clair: convexe (accélère vers le haut)   orange clair: concave (vers le bas)", "#aab3d6", "12px system-ui", "g");
 }
 function e6() {
   const Z = zone(), R = repere(Z.x0, Z.y0, Z.w, Z.h, 2.0), D = 12 / p.c, P = D + 0.8, tt = Math.min(p.t % P, D);
@@ -575,8 +592,8 @@ function e7() {
   const R = repere(Z.x0, Z.y0, Z.w, h1, 1.4);
   courbe(R, (x) => Math.cos(w * p.t - k * x), COUL.f, 3);
   const lam = 2 * Math.PI / k, xa = 1;
-  const ya = R.Y(-1.25); fleche(cv.ctx, R.X(xa), ya, R.X(xa + lam), ya, "#333", 1.5); fleche(cv.ctx, R.X(xa + lam), ya, R.X(xa), ya, "#333", 1.5);
-  txt(cv.ctx, R.X(xa + lam / 2), ya + 18, "λ = 2π/k", "#333", "bold 13px system-ui");
+  const ya = R.Y(-1.25); fleche(cv.ctx, R.X(xa), ya, R.X(xa + lam), ya, "#e8ecff", 1.5); fleche(cv.ctx, R.X(xa + lam), ya, R.X(xa), ya, "#e8ecff", 1.5);
+  txt(cv.ctx, R.X(xa + lam / 2), ya + 18, "λ = 2π/k", "#e8ecff", "bold 13px system-ui");
   // point de phase constante
   let xm = ((w * p.t) / k) % lam; if (xm < 0.3) xm += lam;
   point(cv.ctx, [R.X(xm), R.Y(1)], "", COUL.f, 0, 0, 7); txt(cv.ctx, R.X(xm) + 10, R.Y(1) - 10, "phase constante: avance à ω/k = c", COUL.f, "12px system-ui", "g");
@@ -585,28 +602,38 @@ function e7() {
   seg(cv.ctx, [R.X(x1), Z.y0], [R.X(x1), Z.y0 + h1], COUL.g, 1.5, [5, 4]); point(cv.ctx, [R.X(x1), R.Y(Math.cos(w * p.t - k * x1))], "", COUL.g, 0, 0, 6);
   txt(cv.ctx, R.X(x1) + 8, R.Y(0) + 20, "x_1", COUL.g, "italic bold 15px 'Times New Roman', serif", "g");
   const TX = (t) => T.x0 + T.w * t / tmax, TY = (s) => T.y0 + T.h / 2 - s / 1.4 * T.h / 2;
-  fleche(cv.ctx, T.x0 - 4, TY(0), T.x0 + T.w + 14, TY(0), "#777", 1.2); fleche(cv.ctx, T.x0, T.y0 + T.h, T.x0, T.y0 - 4, "#777", 1.2);
-  txt(cv.ctx, T.x0 + T.w + 10, TY(0) + 18, "t", "#555", "italic 15px 'Times New Roman', serif");
+  fleche(cv.ctx, T.x0 - 4, TY(0), T.x0 + T.w + 14, TY(0), "rgba(255,255,255,0.45)", 1.2); fleche(cv.ctx, T.x0, T.y0 + T.h, T.x0, T.y0 - 4, "rgba(255,255,255,0.45)", 1.2);
+  txt(cv.ctx, T.x0 + T.w + 10, TY(0) + 18, "t", "#aab3d6", "italic 15px 'Times New Roman', serif");
   txt(cv.ctx, T.x0 + 10, T.y0 + 6, "s(x_1, t)", COUL.g, "13px system-ui", "g");
   const tt = p.t % tmax, pts = [];
   for (let i = 0; i <= 400; i++) { const t = tmax * i / 400; pts.push([TX(t), TY(Math.cos(w * t - k * x1))]); }
-  trace(cv.ctx, pts, COUL.g, 2.2);
-  seg(cv.ctx, [TX(tt), T.y0], [TX(tt), T.y0 + T.h], "rgba(0,0,0,0.3)", 1);
-  const Tp = 2 * Math.PI / w, yT = TY(1.25); fleche(cv.ctx, TX(0.2 * Tp), yT, TX(1.2 * Tp), yT, "#333", 1.5); fleche(cv.ctx, TX(1.2 * Tp), yT, TX(0.2 * Tp), yT, "#333", 1.5);
-  txt(cv.ctx, TX(0.7 * Tp), yT - 8, "T = 2π/ω", "#333", "bold 13px system-ui");
+  cv.ctx.save(); cv.ctx.shadowColor = COUL.g; cv.ctx.shadowBlur = 16; trace(cv.ctx, pts, COUL.g, 2.2); cv.ctx.restore();
+  seg(cv.ctx, [TX(tt), T.y0], [TX(tt), T.y0 + T.h], "rgba(255,255,255,0.3)", 1);
+  const Tp = 2 * Math.PI / w, yT = TY(1.25); fleche(cv.ctx, TX(0.2 * Tp), yT, TX(1.2 * Tp), yT, "#e8ecff", 1.5); fleche(cv.ctx, TX(1.2 * Tp), yT, TX(0.2 * Tp), yT, "#e8ecff", 1.5);
+  txt(cv.ctx, TX(0.7 * Tp), yT - 8, "T = 2π/ω", "#e8ecff", "bold 13px system-ui");
 }
 function e8() {
   const Z = zone(), k = 2 * Math.PI * p.k / 4, w = k * p.c, R = repere(Z.x0, Z.y0, Z.w, Z.h, 2.3);
   courbe(R, (x) => Math.cos(w * p.t - k * x), COUL.f, 1.8, [6, 4]);
   courbe(R, (x) => Math.cos(w * p.t + k * x), COUL.g, 1.8, [6, 4]);
-  courbe(R, (x) => 2 * Math.abs(Math.cos(k * x)), "rgba(0,0,0,0.15)", 1, [2, 3]);
-  courbe(R, (x) => -2 * Math.abs(Math.cos(k * x)), "rgba(0,0,0,0.15)", 1, [2, 3]);
+  courbe(R, (x) => 2 * Math.abs(Math.cos(k * x)), "rgba(255,255,255,0.18)", 1, [2, 3]);
+  courbe(R, (x) => -2 * Math.abs(Math.cos(k * x)), "rgba(255,255,255,0.18)", 1, [2, 3]);
   courbe(R, (x) => 2 * Math.cos(k * x) * Math.cos(w * p.t), COUL.s, 3);
-  for (let n = 0; ; n++) { const x = (Math.PI / 2 + n * Math.PI) / k; if (x > XMAX) break; point(cv.ctx, [R.X(x), R.Y(0)], "", "#e65100", 0, 0, 6); }
-  txt(cv.ctx, R.X(Math.PI / 2 / k) + 8, R.Y(0) - 10, "nœud", "#e65100", "bold 13px system-ui", "g");
+  for (let n = 0; ; n++) { const x = (Math.PI / 2 + n * Math.PI) / k; if (x > XMAX) break; point(cv.ctx, [R.X(x), R.Y(0)], "", "#ff9f1c", 0, 0, 6); }
+  txt(cv.ctx, R.X(Math.PI / 2 / k) + 8, R.Y(0) - 10, "nœud", "#ff9f1c", "bold 13px system-ui", "g");
 }
+{ const pointBase = point; point = (ctx, P, n, coul, dx, dy, r) => { ctx.save(); ctx.shadowColor = coul; ctx.shadowBlur = 14; pointBase(ctx, P, n, coul, dx, dy, r); ctx.restore(); }; }
 const DESSINS = [e0, e1, e2, e3, e4, e5, e6, e7, e8];
-function dessiner() { cv.effacer("#fff"); DESSINS[p.etape](); }
+function fond() {
+  const ctx = cv.ctx, gr = ctx.createRadialGradient(cv.w * 0.5, cv.h * 0.35, 0, cv.w * 0.5, cv.h * 0.5, Math.max(cv.w, cv.h) * 0.8);
+  gr.addColorStop(0, "#141b44"); gr.addColorStop(1, "#05070f");
+  ctx.fillStyle = gr; ctx.fillRect(0, 0, cv.w, cv.h);
+  ctx.save(); ctx.strokeStyle = "rgba(120,140,255,0.07)"; ctx.lineWidth = 1; ctx.beginPath();
+  for (let x = 0; x < cv.w; x += 40) { ctx.moveTo(x + 0.5, 0); ctx.lineTo(x + 0.5, cv.h); }
+  for (let y = 0; y < cv.h; y += 40) { ctx.moveTo(0, y + 0.5); ctx.lineTo(cv.w, y + 0.5); }
+  ctx.stroke(); ctx.restore();
+}
+function dessiner() { fond(); DESSINS[p.etape](); }
 
 maj(); aller(0);
 // ---- enchaînement automatique de toutes les étapes (durée de chaque étape: temps de lecture de l'explication)
