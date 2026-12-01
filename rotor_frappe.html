@@ -1,0 +1,977 @@
+<!doctype html>
+<html lang="fr" data-domaine="complements">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Le rotor frappé — MP* Malherbe</title>
+<link rel="stylesheet" href="complements.css">
+<link rel="stylesheet" href="domaines.css">
+<style>
+#visite { position: absolute; left: 50%; transform: translateX(-50%); bottom: 14px; z-index: 7; width: min(760px, 92%);
+  background: rgba(14, 4, 26, 0.9); color: #f3ecff; border: 1px solid rgba(255, 43, 214, 0.75); border-radius: 10px;
+  padding: 10px 14px 8px; line-height: 1.5; font-size: 13.5px; box-shadow: 0 0 22px rgba(255, 43, 214, 0.25); display: none; }
+#visite h3 { margin: 0 0 4px; font-size: 15.5px; color: #ff8cf0; text-shadow: 0 0 8px rgba(255, 43, 214, 0.6); }
+#visite .corps b { color: #7ff9ff; }
+#visite .barre { display: flex; align-items: center; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
+#visite .barre span { flex: 1; font-size: 12px; color: #b9a8d8; }
+#visite button { padding: 4px 10px; border: 1px solid #6b3d8f; background: #1d0c30; color: #fff; border-radius: 4px; cursor: pointer; font: inherit; font-size: 12.5px; }
+#visite button:hover { background: #2e1248; border-color: #ff2bd6; }
+#visite button.actif { background: #ff2bd6; border-color: #ff2bd6; color: #000; font-weight: 600; }
+#visite button:disabled { opacity: 0.4; cursor: default; }
+#visite .prog { height: 3px; background: linear-gradient(90deg, #ff2bd6, #00f0ff); width: 0; margin-top: 6px; border-radius: 2px; }
+#visite .reduire { position: absolute; right: 8px; top: 5px; padding: 0 7px !important; font-size: 12px; }
+#visite.mini .corps, #visite.mini .barre span { display: none; }
+button.b.pri { background: #ff2bd6; border-color: #ff2bd6; color: #000; font-weight: 700; }
+button.b.pri:hover { background: #ff63e2; }
+button.b.petit { padding: 3px 7px; font-size: 12px; }
+details.q { margin: 5px 0; border: 1px solid #2f2448; border-radius: 6px; padding: 4px 8px; background: #140f22; }
+details.q summary { cursor: pointer; font-weight: 600; color: #ffb3f4; padding: 2px 0; }
+details.q[open] summary { color: #ff8cf0; }
+details.q div { margin-top: 5px; font-size: 12.5px; color: #d8d4ea; line-height: 1.55; }
+details.q b { color: #7ff9ff; }
+.f { font-family: "Cambria Math", "STIX Two Math", Georgia, serif; font-size: 14px; color: #fff; white-space: nowrap; }
+.fbloc { display: block; text-align: center; margin: 5px 0; font-family: "Cambria Math", "STIX Two Math", Georgia, serif; font-size: 14.5px; color: #fff; }
+#hud { max-width: 55%; }
+#legende { left: 50%; transform: translateX(-50%); bottom: auto; top: 10px; }
+</style>
+</head>
+<body>
+<script src="complements.js"></script>
+<script>
+"use strict";
+/* Le rotor frappé (kicked rotator) et l'application standard de Chirikov.
+   Rotor de moment d'inertie J, frappé à chaque période T par un couple impulsionnel k sin θ :
+       L_{n+1} = L_n + k sin θ_n ,   θ_{n+1} = θ_n + L_{n+1} T / J.
+   Variables réduites p = L T / J et K = k T / J :
+       p_{n+1} = p_n + K sin θ_n ,   θ_{n+1} = θ_n + p_{n+1}   (application standard).
+   Version quantique : constante de Planck effective ħ_eff = ħ T / J, opérateur de Floquet
+       U = exp(−i p²/(2ħ_eff)) exp(−i K cos θ / ħ_eff), calculé par transformées de Fourier rapides.
+   Vues : espace des phases (section de Poincaré, carte du chaos), diffusion de l'impulsion,
+   exposant de Lyapunov, version quantique (localisation dynamique). */
+const C = Cadre("Le rotor frappé (kicked rotator)", "Rotor frappé");
+const ctx = C.ctx, el = C.el;
+const PI = Math.PI, DPI = 2 * Math.PI, KC = 0.971635;
+const VUE0 = { x0: 0, x1: DPI, y0: -PI, y1: PI };
+
+const P = { vue: "phase", K: 0.9716, mode: "orbites", nSemis: 160, iter: 3000, lum: 1, halo: true, rotor: true,
+  hb: 1, nCarte: 250, balayage: false, kMin: 0, kMax: 2, vBal: 0.06 };
+let vue = Object.assign({}, VUE0);
+
+// ====================================================================== outils
+const clamp = (x, a, b) => x < a ? a : x > b ? b : x;
+const fr = C.fr;
+const modT = t => t - DPI * Math.floor(t / DPI);               // [0, 2π)
+const modP = p => p - DPI * Math.floor((p + PI) / DPI);        // [−π, π)
+function hex2rgb(h) { const n = parseInt(h.slice(1), 16); return [(n >> 16) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255]; }
+function lut(stops) {
+  const L = new Float32Array(256 * 3), S = stops.map(([t, c]) => [t, hex2rgb(c)]);
+  for (let i = 0; i < 256; i++) {
+    const t = i / 255; let k = 0; while (k < S.length - 2 && t > S[k + 1][0]) k++;
+    const [ta, a] = S[k], [tb, b] = S[k + 1], u = clamp((t - ta) / (tb - ta), 0, 1);
+    for (let c = 0; c < 3; c++) L[3 * i + c] = a[c] + (b[c] - a[c]) * u;
+  }
+  return L;
+}
+// palette du chaos : régulier (bleu → cyan → vert) puis chaotique (violet → magenta → orange → jaune → blanc)
+const PAL_CHAOS = lut([[0, "#05001f"], [0.14, "#2a0f8f"], [0.28, "#1f6bff"], [0.4, "#00e5ff"], [0.5, "#2bffb0"],
+  [0.56, "#9b4dff"], [0.67, "#ff2bd6"], [0.79, "#ff6a3d"], [0.9, "#ffc21a"], [1, "#fffbe0"]]);
+const PAL_Q = lut([[0, "#000000"], [0.18, "#1a0533"], [0.38, "#5b0ea8"], [0.58, "#ff2bd6"], [0.76, "#ff7a1a"], [0.9, "#ffe600"], [1, "#ffffff"]]);
+const PAL_CL = lut([[0, "#000000"], [0.2, "#001a33"], [0.42, "#00439e"], [0.62, "#0090ff"], [0.8, "#00f0ff"], [0.93, "#b6fff5"], [1, "#ffffff"]]);
+const palRGB = (L, t) => { const i = 3 * Math.round(255 * clamp(t, 0, 1)); return [L[i], L[i + 1], L[i + 2]]; };
+const palCSS = (L, t) => { const [r, g, b] = palRGB(L, t); return `rgb(${r * 255 | 0},${g * 255 | 0},${b * 255 | 0})`; };
+const degradeCSS = L => "linear-gradient(90deg," + [0, 0.15, 0.3, 0.45, 0.55, 0.7, 0.85, 1].map(t => palCSS(L, t)).join(",") + ")";
+function hsv(h, s, v) {
+  const i = Math.floor(h * 6), f = h * 6 - i, p = v * (1 - s), q = v * (1 - f * s), t = v * (1 - (1 - f) * s);
+  return [[v, t, p], [q, v, p], [p, v, t], [p, q, v], [t, p, v], [v, p, q]][((i % 6) + 6) % 6];
+}
+// exposant de Lyapunov λ (temps fini) → coordonnée de couleur dans [0, 1]
+let lyHaut = Math.log10(0.35);
+function majEchelleLy() { lyHaut = Math.log10(Math.max(0.35, 5 * Math.log(Math.max(P.K, 2) / 2))); }
+const tLyap = l => clamp((Math.log10(Math.max(l, 1e-4)) + 2.46) / (lyHaut + 2.46), 0, 1);
+function lyapFini(t, p, N, K) {
+  let a = 0.7071, b = 0.7071, s = 0;
+  for (let i = 1; i <= N; i++) {
+    const c = K * Math.cos(t);
+    p += K * Math.sin(t); t += p;
+    b = c * a + b; a = a + b;
+    if ((i & 7) === 0) { const n = Math.hypot(a, b); s += Math.log(n); a /= n; b /= n; }
+  }
+  return (s + Math.log(Math.hypot(a, b))) / N;
+}
+function alea(graine) { let s = graine >>> 0; return () => { s = (s + 0x6D2B79F5) >>> 0; let t = s; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+
+// ====================================================================== mise en page
+const R = {};
+function mise() {
+  const W = C.W, H = C.H, ax = 60, ab = 38, m = 10, haut = 94;
+  R.portrait = { x: ax, y: m, w: Math.max(50, W - ax - m), h: Math.max(50, H - ab - m) };
+  const large = W > 760, Hu = H - haut - ab;
+  if (large) {
+    const xg = W * 0.52, gx = xg + 62, gw = W - gx - m;
+    R.nuage = { x: ax, y: haut, w: xg - ax - 10, h: Hu };
+    R.g1 = { x: gx, y: haut, w: gw, h: Hu * 0.5 - 30 };
+    R.g2 = { x: gx, y: haut + Hu * 0.5 + 30, w: gw, h: Hu * 0.5 - 30 };
+    const xq = W * 0.56, qx = xq + 62, qw = W - qx - m;
+    R.cCl = { x: ax, y: haut, w: xq - ax - 10, h: Hu * 0.5 - 30 };
+    R.cQ = { x: ax, y: haut + Hu * 0.5 + 30, w: xq - ax - 10, h: Hu * 0.5 - 30 };
+    R.qD = { x: qx, y: haut, w: qw, h: Hu * 0.5 - 30 };
+    R.qE = { x: qx, y: haut + Hu * 0.5 + 30, w: qw, h: Hu * 0.5 - 30 };
+  } else {
+    const w = W - ax - m, h = (Hu - 3 * 60) / 4;
+    const r = k => ({ x: ax, y: haut + k * (h + 60), w, h });
+    R.nuage = { x: ax, y: haut, w, h: 2 * h + 60 }; R.g1 = r(2); R.g2 = r(3);
+    R.cCl = r(0); R.cQ = r(1); R.qD = r(2); R.qE = r(3);
+  }
+  R.lyP = R.nuage;
+  allouerPortrait();
+  if (Q) redessinerCascades();
+}
+C.surRedim(mise);
+
+// ====================================================================== espace des phases : accumulation lumineuse
+let PW = 1, PH = 1, NPX = 1, accR, accG, accB, img, off, offC, sale = true;
+function allouerPortrait() {
+  const s = Math.min(C.dpr, 1.5);
+  const w = Math.max(10, Math.round(R.portrait.w * s)), h = Math.max(10, Math.round(R.portrait.h * s));
+  if (w === PW && h === PH && off) return;
+  PW = w; PH = h; NPX = w * h;
+  accR = new Float32Array(NPX); accG = new Float32Array(NPX); accB = new Float32Array(NPX);
+  off = document.createElement("canvas"); off.width = w; off.height = h; offC = off.getContext("2d");
+  img = offC.createImageData(w, h);
+  for (let i = 3; i < img.data.length; i += 4) img.data[i] = 255;
+  relancerPortrait();
+}
+function viderAcc() { accR.fill(0); accG.fill(0); accB.fill(0); sale = true; }
+// dépôt d'un point (θ, p) du tore, avec toutes ses copies visibles dans la vue
+function deposer(t, p, r, g, b) {
+  const sx = PW / (vue.x1 - vue.x0), sy = PH / (vue.y1 - vue.y0);
+  let tt = t + DPI * Math.ceil((vue.x0 - t) / DPI);
+  for (; tt < vue.x1; tt += DPI) {
+    const X = ((tt - vue.x0) * sx) | 0;
+    let pp = p + DPI * Math.ceil((vue.y0 - p) / DPI);
+    for (; pp < vue.y1; pp += DPI) {
+      const Y = ((vue.y1 - pp) * sy) | 0;
+      if (X >= 0 && X < PW && Y >= 0 && Y < PH) { const i = Y * PW + X; accR[i] += r; accG[i] += g; accB[i] += b; }
+    }
+  }
+}
+function tonemap() {
+  const d = img.data, g = 0.55 * P.lum, gw = 0.012 * P.lum;
+  for (let i = 0, j = 0; i < NPX; i++, j += 4) {
+    const r = accR[i], v = accG[i], b = accB[i];
+    const m = r > v ? (r > b ? r : b) : (v > b ? v : b);
+    if (m === 0) { d[j] = d[j + 1] = d[j + 2] = 0; continue; }
+    const s = r + v + b, br = 1 - Math.exp(-g * s), wh = 0.4 * (1 - Math.exp(-gw * s));
+    const k = 255 * br * (1 - wh) / m, w = 255 * br * wh;
+    d[j] = r * k + w; d[j + 1] = v * k + w; d[j + 2] = b * k + w;
+  }
+  offC.putImageData(img, 0, 0);
+}
+
+// ---------------------------------------------------------------- orbites
+let orbites = [], nUtil = 0, apercu = false;
+function couleurOrbite(o, i) {
+  if (P.mode === "lyap") { o.lam = lyapFini(o.t0, o.p0, 500, P.K); [o.r, o.g, o.b] = palRGB(PAL_CHAOS, tLyap(o.lam)); }
+  else if (P.mode === "pinit") { const u = clamp((modP(o.p0) + PI) / DPI, 0, 1); [o.r, o.g, o.b] = hsv(0.83 * u, 0.95, 1); }
+  else { [o.r, o.g, o.b] = hsv((i * 0.6180339887) % 1, 0.9, 1); }
+}
+function iterMax() {
+  const z = Math.sqrt((DPI * DPI) / ((vue.x1 - vue.x0) * (vue.y1 - vue.y0)));
+  return Math.round((P.balayage || apercu ? 700 : P.iter) * clamp(z, 1, 400));
+}
+function reinitOrbite(o, i) { o.t = o.t0; o.p = o.p0; o.n = 0; o.max = iterMax(); couleurOrbite(o, i); if (o.util && P.mode === "orbites") o.r = o.g = o.b = 1; }
+function semer() {
+  orbites = orbites.filter(o => o.util);
+  const n = P.nSemis, ar = (vue.x1 - vue.x0) / (vue.y1 - vue.y0);
+  const nx = Math.max(1, Math.round(Math.sqrt(n * ar))), ny = Math.max(1, Math.ceil(n / nx));
+  const rnd = alea(12345);
+  for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+    const t = vue.x0 + (i + 0.15 + 0.7 * rnd()) / nx * (vue.x1 - vue.x0);
+    const p = vue.y0 + (j + 0.15 + 0.7 * rnd()) / ny * (vue.y1 - vue.y0);
+    orbites.push({ t0: modT(t), p0: modP(p), util: false });
+  }
+  relancerPortrait();
+}
+function ajouterOrbite(t, p) {
+  const o = { t0: modT(t), p0: modP(p), util: true };
+  orbites.push(o); nUtil++;
+  const u = orbites.filter(o => o.util); if (u.length > 200) orbites.splice(orbites.indexOf(u[0]), 1);
+  reinitOrbite(o, orbites.length - 1);
+}
+function relancerPortrait() {
+  majEchelleLy();
+  if (!accR) return;
+  viderAcc();
+  orbites.forEach((o, i) => reinitOrbite(o, i));
+  carte.suiv = 0; carte.ok = false;
+}
+let carte = { cw: 0, ch: 0, cs: 2, t: null, suiv: 0, ok: false };
+function calculer(budget) {
+  const t0 = performance.now();
+  if (P.mode === "carte") { calculerCarte(t0, budget); return; }
+  const K = P.K;
+  let act = orbites.filter(o => o.n < o.max);
+  while (act.length && performance.now() - t0 < budget) {
+    for (const o of act) {
+      let t = o.t, p = o.p; const r = o.r, g = o.g, b = o.b, m = Math.min(o.n + 400, o.max);
+      for (let n = o.n; n < m; n++) {
+        p += K * Math.sin(t); t += p;
+        if (t >= DPI || t < 0) t -= DPI * Math.floor(t / DPI);
+        if (p >= PI || p < -PI) p -= DPI * Math.floor((p + PI) / DPI);
+        deposer(t, p, r, g, b);
+      }
+      o.t = t; o.p = p; o.n = m;
+    }
+    act = act.filter(o => o.n < o.max);
+    sale = true;
+  }
+}
+function calculerCarte(t0, budget) {
+  const cs = carte.cs, cw = Math.ceil(PW / cs), ch = Math.ceil(PH / cs);
+  if (!carte.t || carte.cw !== cw || carte.ch !== ch) { carte.cw = cw; carte.ch = ch; carte.t = new Float32Array(cw * ch); carte.suiv = 0; }
+  if (carte.suiv === 0) { const d = img.data; for (let j = 0; j < d.length; j += 4) d[j] = d[j + 1] = d[j + 2] = 0; offC.putImageData(img, 0, 0); }
+  if (carte.suiv >= cw * ch) { carte.ok = true; return; }
+  const d = img.data, K = P.K, N = P.nCarte;
+  const y0 = carte.suiv / cw | 0;
+  let y = y0;
+  while (carte.suiv < cw * ch && performance.now() - t0 < budget) {
+    y = carte.suiv / cw | 0;
+    const p = vue.y1 - (y + 0.5) / ch * (vue.y1 - vue.y0);
+    for (let x = 0; x < cw; x++) {
+      const t = vue.x0 + (x + 0.5) / cw * (vue.x1 - vue.x0);
+      const l = lyapFini(t, p, N, K), q = tLyap(l);
+      carte.t[y * cw + x] = q;
+      const k = 3 * Math.round(255 * q), r = 255 * PAL_CHAOS[k], g = 255 * PAL_CHAOS[k + 1], b = 255 * PAL_CHAOS[k + 2];
+      for (let yy = y * cs; yy < Math.min(PH, y * cs + cs); yy++) for (let xx = x * cs; xx < Math.min(PW, x * cs + cs); xx++) {
+        const j = 4 * (yy * PW + xx); d[j] = r; d[j + 1] = g; d[j + 2] = b;
+      }
+    }
+    carte.suiv += cw;
+  }
+  offC.putImageData(img, 0, 0, 0, y0 * cs, PW, (y - y0 + 1) * cs);
+}
+
+// ---------------------------------------------------------------- vue (zoom, déplacement)
+function fixerVue(v, garderSemis) {
+  const lx = Math.max(1e-6, v.x1 - v.x0), ly = Math.max(1e-6, v.y1 - v.y0);
+  vue = { x0: v.x0, x1: v.x0 + Math.min(lx, 6 * DPI), y0: v.y0, y1: v.y0 + Math.min(ly, 6 * DPI) };
+  if (!garderSemis) semer(); else relancerPortrait();
+}
+function vueAspect(cx, cy, demiLy) {
+  const ar = R.portrait.w / R.portrait.h;
+  fixerVue({ x0: cx - demiLy * ar, x1: cx + demiLy * ar, y0: cy - demiLy, y1: cy + demiLy });
+}
+const ZOOMS = {
+  tout: () => fixerVue(VUE0),
+  ilot: () => vueAspect(PI, 0, 1.7),
+  separatrice: () => vueAspect(0, 0, 0.75),
+  ilots2: () => vueAspect(0.1, PI - 0.25, 0.55),
+  ilots3: () => vueAspect(0.51, 2.63, 0.13),
+  cellules: () => fixerVue({ x0: -DPI, x1: 2 * DPI, y0: -2 * PI, y1: 2 * PI }),
+};
+const versX = (rc, t) => rc.x + (t - vue.x0) / (vue.x1 - vue.x0) * rc.w;
+const versY = (rc, p) => rc.y + (vue.y1 - p) / (vue.y1 - vue.y0) * rc.h;
+const deX = (rc, X) => vue.x0 + (X - rc.x) / rc.w * (vue.x1 - vue.x0);
+const deY = (rc, Y) => vue.y1 - (Y - rc.y) / rc.h * (vue.y1 - vue.y0);
+const dans = (rc, x, y) => x >= rc.x && x <= rc.x + rc.w && y >= rc.y && y <= rc.y + rc.h;
+function copies(t, p, f) {   // appelle f(θ, p) pour chaque copie visible de (θ, p)
+  t = modT(t); p = modP(p);
+  for (let tt = t + DPI * Math.ceil((vue.x0 - t) / DPI); tt <= vue.x1; tt += DPI)
+    for (let pp = p + DPI * Math.ceil((vue.y0 - p) / DPI); pp <= vue.y1; pp += DPI) f(tt, pp);
+}
+
+// ---------------------------------------------------------------- rotor suivi (animé)
+const SUIVI = { t0: PI + 1.15, p0: 0, t: 0, p: 0, n: 0, ph: 0, flash: 0, pts: [], couple: 0 };
+function suivre(t, p) { SUIVI.t0 = t; SUIVI.p0 = p; reinitSuivi(); }
+// le point (θ_n, p_n) de la section est l'état au moment du coup n, juste avant le coup ;
+// SUIVI.t = θ_n, SUIVI.p = impulsion juste après ce coup (rotation libre jusqu'au coup suivant)
+function coupSuivi() { SUIVI.couple = P.K * Math.sin(SUIVI.t); SUIVI.p += SUIVI.couple; SUIVI.flash = 1; }
+function reinitSuivi() {
+  SUIVI.t = SUIVI.t0; SUIVI.p = SUIVI.p0; SUIVI.n = 0; SUIVI.ph = 0; SUIVI.pts = [[SUIVI.t, SUIVI.p]];
+  coupSuivi();
+}
+function avancerSuivi(dt) {
+  SUIVI.ph += dt * 1.4;
+  while (SUIVI.ph >= 1) {
+    SUIVI.ph -= 1;
+    SUIVI.t += SUIVI.p; SUIVI.n++;            // rotation libre pendant une période
+    SUIVI.pts.push([SUIVI.t, SUIVI.p]); if (SUIVI.pts.length > 400) SUIVI.pts.shift();
+    coupSuivi();                              // coup
+  }
+  SUIVI.flash = Math.max(0, SUIVI.flash - dt * 2.2);
+}
+// angle courant du rotor
+const angleRotor = () => SUIVI.t + SUIVI.p * SUIVI.ph;
+
+// ====================================================================== diffusion de l'impulsion
+const MD = 4000;
+const D = { t: new Float64Array(MD), p: new Float64Array(MD), h: new Float32Array(MD), n: 0, E: [0], acc: 0, pR: PI };
+function reinitDiff() {
+  const r = alea(7);
+  for (let i = 0; i < MD; i++) { D.t[i] = DPI * r(); D.p[i] = 0; D.h[i] = D.t[i] / DPI; }
+  D.n = 0; D.E = [0]; D.acc = 0; D.pR = PI;
+}
+function coupDiff() {
+  const K = P.K; let s = 0;
+  for (let i = 0; i < MD; i++) { const p = D.p[i] + K * Math.sin(D.t[i]); D.p[i] = p; D.t[i] = modT(D.t[i] + p); s += p * p; }
+  D.n++; D.E.push(s / MD / 2);
+}
+function avancerDiff(dt) { D.acc += dt * 12; let k = 0; while (D.acc >= 1 && k < 40) { D.acc -= 1; if (D.n < 3000) coupDiff(); k++; } }
+
+// ====================================================================== exposant de Lyapunov
+const LY = { t0: 0.6, p0: 0.3, a: [0, 0], b: [0, 0], va: 1, vb: 0, s: 0, n: 0, lnD: [], lam: [], acc: 0, traces: [], d0: 1e-8 };
+function reinitLy() {
+  LY.a = [LY.t0, LY.p0]; LY.b = [LY.t0 + LY.d0 / Math.SQRT2, LY.p0 + LY.d0 / Math.SQRT2];
+  LY.va = 0.7071; LY.vb = 0.7071; LY.s = 0; LY.n = 0; LY.lnD = [Math.log(LY.d0)]; LY.lam = [NaN]; LY.acc = 0; LY.traces = [[LY.a.slice(), LY.b.slice()]];
+}
+function stdMap(x) { const p = x[1] + P.K * Math.sin(x[0]); x[1] = p; x[0] += p; }
+function coupLy() {
+  const c = P.K * Math.cos(LY.a[0]);
+  stdMap(LY.a); stdMap(LY.b);
+  LY.vb = c * LY.va + LY.vb; LY.va = LY.va + LY.vb;
+  const nv = Math.hypot(LY.va, LY.vb); LY.s += Math.log(nv); LY.va /= nv; LY.vb /= nv;
+  LY.n++;
+  const dt = modP(LY.a[0] - LY.b[0]), dp = modP(LY.a[1] - LY.b[1]);
+  LY.lnD.push(Math.log(Math.max(1e-300, Math.hypot(dt, dp)))); LY.lam.push(LY.s / LY.n);
+  LY.traces.push([LY.a.slice(), LY.b.slice()]); if (LY.traces.length > 14) LY.traces.shift();
+}
+function avancerLy(dt) { LY.acc += dt * 4; while (LY.acc >= 1) { LY.acc -= 1; if (LY.n < 160) coupLy(); } }
+
+// ====================================================================== version quantique
+const NQ = 4096, LQ = 12, NMAXQ = 300, MC = 20000;
+let Q = null;
+const brQ = new Uint16Array(NQ);
+for (let i = 0; i < NQ; i++) { let r = 0, x = i; for (let b = 0; b < LQ; b++) { r = (r << 1) | (x & 1); x >>= 1; } brQ[i] = r; }
+const cQ = new Float64Array(NQ / 2), sQ = new Float64Array(NQ / 2);
+for (let i = 0; i < NQ / 2; i++) { cQ[i] = Math.cos(DPI * i / NQ); sQ[i] = Math.sin(DPI * i / NQ); }
+function fftQ(a, b, inv) {
+  for (let i = 0; i < NQ; i++) { const j = brQ[i]; if (j > i) { let t = a[i]; a[i] = a[j]; a[j] = t; t = b[i]; b[i] = b[j]; b[j] = t; } }
+  for (let len = 2; len <= NQ; len <<= 1) {
+    const h = len >> 1, st = NQ / len;
+    for (let i = 0; i < NQ; i += len) for (let k = 0; k < h; k++) {
+      const wr = cQ[k * st], wi = inv ? sQ[k * st] : -sQ[k * st];
+      const p = i + k, q = p + h;
+      const xr = a[q] * wr - b[q] * wi, xi = a[q] * wi + b[q] * wr;
+      a[q] = a[p] - xr; b[q] = b[p] - xi; a[p] += xr; b[p] += xi;
+    }
+  }
+}
+function reinitQ() {
+  const hb = P.hb, K = P.K, k = K / hb, xi = k * k / 4;
+  const pm = Math.min(hb * (NQ / 2 - 20), Math.max(1.5 * K * Math.sqrt(NMAXQ / 2), 14 * hb, 3.5 * hb * xi, 6));
+  const Mw = Math.ceil(pm / hb);
+  Q = { re: new Float64Array(NQ), im: new Float64Array(NQ), kr: new Float64Array(NQ), ki: new Float64Array(NQ),
+    fr: new Float64Array(NQ), fi: new Float64Array(NQ), n: 0, acc: 0, pm, Mw, xi, k,
+    ct: new Float64Array(MC), cp: new Float64Array(MC), colQ: [], colC: [], EQ: [0], EC: [0], probQ: null, probC: null };
+  Q.re[0] = 1;
+  for (let j = 0; j < NQ; j++) {
+    const th = DPI * j / NQ, ph = -k * Math.cos(th); Q.kr[j] = Math.cos(ph); Q.ki[j] = Math.sin(ph);
+    const m = j < NQ / 2 ? j : j - NQ, ph2 = -(hb * m * m / 2) % DPI; Q.fr[j] = Math.cos(ph2) / NQ; Q.fi[j] = Math.sin(ph2) / NQ;
+  }
+  const r = alea(99);
+  for (let i = 0; i < MC; i++) { Q.ct[i] = DPI * r(); Q.cp[i] = 0; }
+  enregistrerQ();
+  redessinerCascades();
+}
+function coupQ() {
+  const re = Q.re, im = Q.im;
+  fftQ(re, im, true);                                    // vers la représentation en θ
+  for (let j = 0; j < NQ; j++) { const a = re[j], b = im[j]; re[j] = a * Q.kr[j] - b * Q.ki[j]; im[j] = a * Q.ki[j] + b * Q.kr[j]; }
+  fftQ(re, im, false);                                   // retour vers les impulsions p = m ħ
+  for (let j = 0; j < NQ; j++) { const a = re[j], b = im[j]; re[j] = a * Q.fr[j] - b * Q.fi[j]; im[j] = a * Q.fi[j] + b * Q.fr[j]; }
+  const K = P.K;
+  for (let i = 0; i < MC; i++) { const p = Q.cp[i] + K * Math.sin(Q.ct[i]); Q.cp[i] = p; Q.ct[i] = modT(Q.ct[i] + p); }
+  Q.n++;
+  enregistrerQ();
+}
+function enregistrerQ() {
+  const Mw = Q.Mw, hb = P.hb, pq = new Float32Array(2 * Mw + 1), pc = new Float32Array(2 * Mw + 1);
+  let e = 0;
+  for (let j = 0; j < NQ; j++) {
+    const m = j < NQ / 2 ? j : j - NQ, w = Q.re[j] * Q.re[j] + Q.im[j] * Q.im[j];
+    e += m * m * w;
+    if (m >= -Mw && m <= Mw) pq[m + Mw] = w;
+  }
+  let ec = 0;
+  for (let i = 0; i < MC; i++) { const p = Q.cp[i]; ec += p * p; const m = Math.round(p / hb); if (m >= -Mw && m <= Mw) pc[m + Mw] += 1 / MC; }
+  Q.EQ[Q.n] = e * hb * hb / 2; Q.EC[Q.n] = ec / MC / 2;
+  Q.probQ = pq; Q.probC = pc;
+  const lq = new Float32Array(2 * Mw + 1), lc = new Float32Array(2 * Mw + 1);
+  for (let i = 0; i <= 2 * Mw; i++) { lq[i] = Math.log10(pq[i] + 1e-30); lc[i] = Math.log10(pc[i] + 1e-30); }
+  Q.colQ[Q.n] = lq; Q.colC[Q.n] = lc;
+  if (cascQ) colonneCascade(Q.n);
+}
+function avancerQ(dt) { Q.acc += dt * 15; let k = 0; while (Q.acc >= 1 && k < 20) { Q.acc -= 1; if (Q.n < NMAXQ) coupQ(); k++; } }
+// cascades : une colonne par coup, ordonnée = impulsion, couleur = log10 de la probabilité
+let cascQ = null, cascC = null, cqC = null, ccC = null, hCasc = 0;
+const LOGMIN = -8;
+function redessinerCascades() {
+  if (!Q || !R.cQ) return;
+  hCasc = Math.max(20, Math.round(R.cQ.h));
+  cascQ = document.createElement("canvas"); cascQ.width = NMAXQ + 1; cascQ.height = hCasc; cqC = cascQ.getContext("2d");
+  cascC = document.createElement("canvas"); cascC.width = NMAXQ + 1; cascC.height = hCasc; ccC = cascC.getContext("2d");
+  cqC.fillStyle = ccC.fillStyle = "#000"; cqC.fillRect(0, 0, NMAXQ + 1, hCasc); ccC.fillRect(0, 0, NMAXQ + 1, hCasc);
+  for (let n = 0; n <= Q.n; n++) colonneCascade(n);
+}
+function colonneCascade(n) {
+  const Mw = Q.Mw, hb = P.hb;
+  for (const [col, c, L] of [[Q.colQ[n], cqC, PAL_Q], [Q.colC[n], ccC, PAL_CL]]) {
+    if (!col) continue;
+    const id = c.createImageData(1, hCasc);
+    for (let y = 0; y < hCasc; y++) {
+      const pa = Q.pm - y / hCasc * 2 * Q.pm, pb = Q.pm - (y + 1) / hCasc * 2 * Q.pm;
+      let ma = Math.round(pb / hb), mb = Math.round(pa / hb); if (ma > mb) [ma, mb] = [mb, ma];
+      let v = -40;
+      for (let m = Math.max(-Mw, ma); m <= Math.min(Mw, mb); m++) v = Math.max(v, col[m + Mw]);
+      const [r, g, b] = palRGB(L, (v - LOGMIN) / -LOGMIN);
+      id.data[4 * y] = 255 * r; id.data[4 * y + 1] = 255 * g; id.data[4 * y + 2] = 255 * b; id.data[4 * y + 3] = 255;
+    }
+    c.putImageData(id, n, 0);
+  }
+}
+
+// ====================================================================== dessin
+function axes(rc, xt, yt, xlab, ylab) {
+  ctx.strokeStyle = "rgba(160,140,220,0.55)"; ctx.lineWidth = 1; ctx.strokeRect(rc.x + 0.5, rc.y + 0.5, rc.w, rc.h);
+  ctx.fillStyle = "#b9b0d8"; ctx.font = "12px system-ui, sans-serif";
+  ctx.textAlign = "center"; ctx.textBaseline = "top";
+  for (const [X, s] of xt) { ctx.fillRect(X, rc.y + rc.h, 1, 4); ctx.fillText(s, X, rc.y + rc.h + 6); }
+  ctx.textAlign = "right"; ctx.textBaseline = "middle";
+  for (const [Y, s] of yt) { ctx.fillRect(rc.x - 4, Y, 4, 1); ctx.fillText(s, rc.x - 7, Y); }
+  ctx.font = "italic 14px Georgia, serif"; ctx.fillStyle = "#fff";
+  if (xlab) { ctx.textAlign = "right"; ctx.textBaseline = "top"; ctx.fillText(xlab, rc.x + rc.w, rc.y + rc.h + 20); }
+  if (ylab) { ctx.save(); ctx.translate(rc.x - 50, rc.y + rc.h / 2); ctx.rotate(-PI / 2); ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(ylab, 0, 0); ctx.restore(); }
+}
+function graduations(a, b, nmax, enPi) {
+  const L = b - a, res = [];
+  if (enPi) {
+    let q = 1;
+    for (const qq of [2, 4, 8]) if (L / (PI / qq) <= nmax) q = qq;
+    const u = PI / q;
+    for (let k = Math.ceil(a / u - 1e-9); k * u <= b + 1e-9; k++) res.push([k * u, nomPi(k, q)]);
+    return res;
+  }
+  const brut = L / nmax, e = Math.pow(10, Math.floor(Math.log10(brut))), f = brut / e;
+  const pas = (f < 1.5 ? 1 : f < 3 ? 2 : f < 7 ? 5 : 10) * e, dec = Math.max(0, -Math.floor(Math.log10(pas) + 1e-9));
+  for (let k = Math.ceil(a / pas - 1e-9); k * pas <= b + 1e-9; k++) res.push([k * pas, fr(k * pas, dec)]);
+  return res;
+}
+function nomPi(k, q) {     // k·π/q sous forme lisible
+  if (k === 0) return "0";
+  let a = k, b = q; const g = (x, y) => y ? g(y, x % y) : Math.abs(x); const d = g(a, b); a /= d; b /= d;
+  const s = a < 0 ? "−" : ""; a = Math.abs(a);
+  return s + (a === 1 ? "" : a) + "π" + (b === 1 ? "" : "/" + b);
+}
+function axesPortrait(rc) {
+  const enPi = (vue.x1 - vue.x0) > 1.2;
+  const xt = graduations(vue.x0, vue.x1, Math.max(3, rc.w / 90), enPi).map(([v, s]) => [versX(rc, v), s]);
+  const yt = graduations(vue.y0, vue.y1, Math.max(3, rc.h / 60), (vue.y1 - vue.y0) > 1.2).map(([v, s]) => [versY(rc, v), s]);
+  axes(rc, xt, yt, "θ", "p = LT/J");
+}
+function graphe(rc, series, o) {
+  ctx.fillStyle = "rgba(10,6,20,0.7)"; ctx.fillRect(rc.x, rc.y, rc.w, rc.h);
+  const X = x => rc.x + (x - o.x0) / (o.x1 - o.x0) * rc.w, Y = y => rc.y + rc.h - (y - o.y0) / (o.y1 - o.y0) * rc.h;
+  ctx.save(); ctx.beginPath(); ctx.rect(rc.x, rc.y, rc.w, rc.h); ctx.clip();
+  ctx.strokeStyle = "rgba(120,100,180,0.18)"; ctx.lineWidth = 1;
+  const gx = graduations(o.x0, o.x1, Math.max(3, rc.w / 80)), gy = graduations(o.y0, o.y1, Math.max(2, rc.h / 45));
+  for (const [v] of gx) { ctx.beginPath(); ctx.moveTo(X(v), rc.y); ctx.lineTo(X(v), rc.y + rc.h); ctx.stroke(); }
+  for (const [v] of gy) { ctx.beginPath(); ctx.moveTo(rc.x, Y(v)); ctx.lineTo(rc.x + rc.w, Y(v)); ctx.stroke(); }
+  for (const s of series) {
+    ctx.strokeStyle = s.c; ctx.lineWidth = s.lw || 2; ctx.setLineDash(s.tir ? [6, 5] : []);
+    ctx.shadowColor = s.c; ctx.shadowBlur = s.tir ? 0 : 8;
+    ctx.beginPath(); let premier = true;
+    for (const [x, y] of s.pts) { if (!isFinite(y)) { premier = true; continue; } if (premier) { ctx.moveTo(X(x), Y(y)); premier = false; } else ctx.lineTo(X(x), Y(y)); }
+    ctx.stroke();
+  }
+  ctx.setLineDash([]); ctx.shadowBlur = 0;
+  if (o.vlignes) for (const [x, c, t] of o.vlignes) {
+    ctx.strokeStyle = c; ctx.setLineDash([3, 4]); ctx.beginPath(); ctx.moveTo(X(x), rc.y); ctx.lineTo(X(x), rc.y + rc.h); ctx.stroke(); ctx.setLineDash([]);
+    ctx.fillStyle = c; ctx.font = "12px system-ui"; ctx.textAlign = "left"; ctx.textBaseline = "top"; ctx.fillText(t, X(x) + 4, rc.y + 4);
+  }
+  ctx.restore();
+  axes(rc, gx.map(([v, s]) => [X(v), s]), gy.map(([v, s]) => [Y(v), s]), o.xl, o.yl || null);
+  ctx.font = "13px system-ui"; ctx.textAlign = "left"; ctx.textBaseline = "bottom"; ctx.fillStyle = "#fff";
+  ctx.fillText(o.titre, rc.x, rc.y - 4);
+  if (o.leg) {
+    ctx.font = "12px system-ui"; ctx.textAlign = "right"; ctx.textBaseline = "top";
+    o.leg.forEach(([t, c], i) => { ctx.fillStyle = "rgba(5,3,12,0.75)"; const w = ctx.measureText(t).width; ctx.fillRect(rc.x + rc.w - w - 12, rc.y + 4 + 16 * i, w + 8, 16); ctx.fillStyle = c; ctx.fillText(t, rc.x + rc.w - 8, rc.y + 6 + 16 * i); });
+  }
+}
+function point(x, y, r, c) { C.halo(x, y, r * 3.2, c, 0.55); ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(x, y, r * 0.6, 0, DPI); ctx.fill(); }
+
+// ---------------------------------------------------------------- vue « espace des phases »
+function dessinerPhase() {
+  const rc = R.portrait;
+  if (P.mode !== "carte" && sale) { tonemap(); sale = false; }
+  ctx.imageSmoothingEnabled = P.mode === "carte";
+  ctx.drawImage(off, rc.x, rc.y, rc.w, rc.h);
+  if (P.halo) {
+    ctx.save(); ctx.globalCompositeOperation = "lighter"; ctx.filter = "blur(5px)"; ctx.globalAlpha = P.mode === "carte" ? 0.22 : 0.7;
+    ctx.drawImage(off, rc.x, rc.y, rc.w, rc.h); ctx.restore();
+  }
+  ctx.imageSmoothingEnabled = true;
+  axesPortrait(rc);
+  // orbite suivie par le rotor
+  ctx.save(); ctx.beginPath(); ctx.rect(rc.x, rc.y, rc.w, rc.h); ctx.clip();
+  const pts = SUIVI.pts, n = pts.length;
+  for (let i = Math.max(0, n - 120); i < n - 1; i++) {
+    const a = 0.25 + 0.75 * (i - (n - 120)) / 120;
+    copies(pts[i][0], pts[i][1], (t, p) => { ctx.fillStyle = `rgba(255,255,255,${clamp(a, 0.15, 1)})`; ctx.beginPath(); ctx.arc(versX(rc, t), versY(rc, p), 1.8, 0, DPI); ctx.fill(); });
+  }
+  if (n) copies(pts[n - 1][0], pts[n - 1][1], (t, p) => point(versX(rc, t), versY(rc, p), 5 + 4 * SUIVI.flash, "#ffffff"));
+  ctx.restore();
+  if (P.rotor) dessinerRotor(rc);
+}
+function dessinerRotor(rc) {
+  const S = Math.min(210, 0.36 * Math.min(rc.w, rc.h)); if (S < 90) return;
+  const x0 = rc.x + rc.w - S - 10, y0 = rc.y + 10, cx = x0 + S / 2, cy = y0 + S / 2 + 6, Rr = S * 0.32;
+  R.rotor = { x: x0, y: y0, w: S, h: S + 22 };
+  ctx.fillStyle = "rgba(8,4,18,0.9)"; ctx.strokeStyle = "rgba(255,43,214,0.5)"; ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.roundRect(x0, y0, S, S + 22, 10); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = "#ff8cf0"; ctx.font = "12px system-ui"; ctx.textAlign = "left"; ctx.textBaseline = "top";
+  ctx.fillText("Le rotor (coup n° " + SUIVI.n + ")", x0 + 8, y0 + 6);
+  // flash du coup : « gravité » allumée un instant
+  const f = SUIVI.flash;
+  if (f > 0) {
+    ctx.save(); ctx.globalCompositeOperation = "lighter";
+    const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, S * 0.55); g.addColorStop(0, `rgba(255,230,0,${0.35 * f})`); g.addColorStop(1, "rgba(255,230,0,0)");
+    ctx.fillStyle = g; ctx.fillRect(x0, y0, S, S + 22);
+    ctx.strokeStyle = `rgba(255,230,0,${0.9 * f})`; ctx.lineWidth = 2;
+    for (let k = -2; k <= 2; k++) { const ax = cx + k * S * 0.17; ctx.beginPath(); ctx.moveTo(ax, y0 + 26); ctx.lineTo(ax, y0 + 46); ctx.lineTo(ax - 4, y0 + 40); ctx.moveTo(ax, y0 + 46); ctx.lineTo(ax + 4, y0 + 40); ctx.stroke(); }
+    ctx.restore();
+  }
+  // cercle de la trajectoire
+  ctx.strokeStyle = "rgba(127,249,255,0.25)"; ctx.setLineDash([3, 4]); ctx.beginPath(); ctx.arc(cx, cy, Rr, 0, DPI); ctx.stroke(); ctx.setLineDash([]);
+  ctx.fillStyle = "#7c6fa8"; ctx.font = "11px system-ui"; ctx.textAlign = "center"; ctx.textBaseline = "bottom";
+  ctx.fillText("θ = 0", cx, cy - Rr - 4); ctx.textBaseline = "top"; ctx.fillText("θ = π", cx, cy + Rr + 4);
+  const a = angleRotor(), mx = cx + Rr * Math.sin(a), my = cy - Rr * Math.cos(a);
+  // couple du dernier coup (arc fléché)
+  if (f > 0.05 && Math.abs(SUIVI.couple) > 1e-3) {
+    const amp = clamp(SUIVI.couple / Math.max(P.K, 0.3), -1, 1) * 1.1, a0 = a - PI / 2;
+    ctx.strokeStyle = `rgba(255,230,0,${f})`; ctx.lineWidth = 3; ctx.beginPath();
+    ctx.arc(cx, cy, Rr * 1.22, a0, a0 + amp, amp < 0); ctx.stroke();
+    const ae = a0 + amp, ex = cx + Rr * 1.22 * Math.cos(ae), ey = cy + Rr * 1.22 * Math.sin(ae), dir = amp > 0 ? 1 : -1;
+    const tx = -Math.sin(ae) * dir, ty = Math.cos(ae) * dir;
+    ctx.fillStyle = `rgba(255,230,0,${f})`; ctx.beginPath(); ctx.moveTo(ex + 8 * tx, ey + 8 * ty);
+    ctx.lineTo(ex - 4 * tx + 5 * Math.cos(ae), ey - 4 * ty + 5 * Math.sin(ae)); ctx.lineTo(ex - 4 * tx - 5 * Math.cos(ae), ey - 4 * ty - 5 * Math.sin(ae)); ctx.fill();
+  }
+  ctx.strokeStyle = "#e6e0ff"; ctx.lineWidth = 4; ctx.lineCap = "round"; ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(mx, my); ctx.stroke(); ctx.lineCap = "butt";
+  ctx.fillStyle = "#555"; ctx.beginPath(); ctx.arc(cx, cy, 4, 0, DPI); ctx.fill();
+  C.halo(mx, my, 20 + 14 * f, "#ff2bd6", 0.9); ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(mx, my, 6, 0, DPI); ctx.fill();
+  ctx.fillStyle = "#cfc6ee"; ctx.font = "12px system-ui"; ctx.textAlign = "left"; ctx.textBaseline = "bottom";
+  ctx.fillText("p = " + fr(SUIVI.p, 2) + "   (" + fr(SUIVI.p / DPI, 2) + " tour par période)", x0 + 8, y0 + S + 18);
+}
+
+// ---------------------------------------------------------------- vue « diffusion »
+function dessinerDiff() {
+  const rc = R.nuage, n = D.n;
+  const sig = Math.sqrt(2 * D.E[n]);
+  D.pR += (Math.max(PI, 3.6 * sig) - D.pR) * 0.08;
+  const X = t => rc.x + t / DPI * rc.w, Y = p => rc.y + rc.h / 2 - p / D.pR * rc.h / 2;
+  ctx.fillStyle = "#020108"; ctx.fillRect(rc.x, rc.y, rc.w, rc.h);
+  ctx.save(); ctx.beginPath(); ctx.rect(rc.x, rc.y, rc.w, rc.h); ctx.clip();
+  ctx.strokeStyle = "rgba(127,249,255,0.12)"; ctx.setLineDash([4, 6]);
+  for (let k = -Math.floor(D.pR / DPI); k <= D.pR / DPI; k++) { if (!k) continue; ctx.beginPath(); ctx.moveTo(rc.x, Y(k * DPI)); ctx.lineTo(rc.x + rc.w, Y(k * DPI)); ctx.stroke(); }
+  ctx.setLineDash([]);
+  ctx.globalCompositeOperation = "lighter";
+  for (let i = 0; i < MD; i++) {
+    const [r, g, b] = hsv(D.h[i] * 0.85, 0.9, 1);
+    const fuite = Math.abs(D.p[i]) > 5 * sig + 8;
+    ctx.fillStyle = fuite ? "rgba(255,255,255,0.95)" : `rgba(${r * 255 | 0},${g * 255 | 0},${b * 255 | 0},0.7)`;
+    ctx.fillRect(X(D.t[i]) - 1.2, Y(D.p[i]) - 1.2, fuite ? 4 : 2.4, fuite ? 4 : 2.4);
+  }
+  ctx.restore();
+  const yt = graduations(-D.pR, D.pR, Math.max(3, rc.h / 60), D.pR < 8).map(([v, s]) => [Y(v), s]);
+  axes(rc, [[X(0), "0"], [X(PI), "π"], [X(DPI), "2π"]], yt, "θ", "p (non replié)");
+  ctx.font = "13px system-ui"; ctx.textAlign = "left"; ctx.textBaseline = "bottom"; ctx.fillStyle = "#fff";
+  ctx.fillText(MD + " rotors partis de p = 0, θ au hasard", rc.x, rc.y - 4);
+  // énergie moyenne
+  const nm = Math.max(40, n * 1.15), Eth = P.K * P.K / 4;
+  let emax = 0; for (const e of D.E) if (e > emax) emax = e;
+  const ym = Math.max(0.5, 1.25 * emax);
+  graphe(R.g1, [
+    { pts: [[0, 0], [nm, Eth * nm]], c: "#ffe600", tir: true, lw: 1.5 },
+    { pts: D.E.map((e, i) => [i, e]), c: "#00f0ff" },
+  ], { x0: 0, x1: nm, y0: 0, y1: ym, xl: "n", titre: "Énergie moyenne ⟨p²⟩/2", leg: [["simulation", "#00f0ff"], ["marche au hasard K²n/4", "#ffe600"]] });
+  // histogramme de p
+  const rg = R.g2, nb = 60, lim = Math.max(PI, 3.2 * sig), h = new Float32Array(nb);
+  for (let i = 0; i < MD; i++) { const b = Math.floor((D.p[i] + lim) / (2 * lim) * nb); if (b >= 0 && b < nb) h[b]++; }
+  const dp = 2 * lim / nb, dens = Array.from(h, v => v / MD / dp);
+  const ymax = Math.max(...dens) * 1.15 || 1;
+  const pts = []; dens.forEach((v, i) => { pts.push([-lim + i * dp, v]); pts.push([-lim + (i + 1) * dp, v]); });
+  const gauss = []; if (sig > 0.05) for (let i = 0; i <= 120; i++) { const p = -lim + 2 * lim * i / 120; gauss.push([p, Math.exp(-p * p / (2 * sig * sig)) / (sig * Math.sqrt(DPI))]); }
+  graphe(rg, [{ pts, c: "#ff2bd6", lw: 1.5 }, { pts: gauss, c: "#ffe600", tir: true, lw: 1.5 }],
+    { x0: -lim, x1: lim, y0: 0, y1: ymax, xl: "p", titre: "Distribution des impulsions", leg: [["simulation", "#ff2bd6"], ["gaussienne de même variance", "#ffe600"]] });
+}
+
+// ---------------------------------------------------------------- vue « Lyapunov »
+function dessinerLy() {
+  const rc = R.lyP;
+  if (P.mode !== "carte" && sale) { tonemap(); sale = false; }
+  ctx.globalAlpha = 0.55; ctx.drawImage(off, rc.x, rc.y, rc.w, rc.h); ctx.globalAlpha = 1;
+  axesPortrait(rc);
+  ctx.save(); ctx.beginPath(); ctx.rect(rc.x, rc.y, rc.w, rc.h); ctx.clip();
+  const T = LY.traces;
+  T.forEach((tr, i) => {
+    const a = (i + 1) / T.length;
+    copies(tr[0][0], tr[0][1], (t, p) => C.halo(versX(rc, t), versY(rc, p), 6 + 10 * a, "#00f0ff", a));
+    copies(tr[1][0], tr[1][1], (t, p) => C.halo(versX(rc, t), versY(rc, p), 4 + 7 * a, "#ff2bd6", a));
+  });
+  ctx.restore();
+  ctx.font = "13px system-ui"; ctx.textAlign = "left"; ctx.textBaseline = "bottom"; ctx.fillStyle = "#fff";
+  ctx.fillText("Deux rotors partis à 10⁻⁸ l'un de l'autre (cliquer pour changer de départ)", rc.x, rc.y - 4);
+  const nm = Math.max(40, LY.n * 1.1), lth = P.K >= 4 ? Math.log(P.K / 2) : null;
+  const ser = [{ pts: LY.lnD.map((v, i) => [i, v / Math.LN10]), c: "#00f0ff" }];
+  if (lth) ser.unshift({ pts: [[0, -8], [nm, -8 + lth * nm / Math.LN10]], c: "#ffe600", tir: true, lw: 1.5 });
+  graphe(R.g1, ser, { x0: 0, x1: nm, y0: -9, y1: 1, xl: "n", titre: "log₁₀ de la distance d entre les deux rotors",
+    leg: lth ? [["d(n)", "#00f0ff"], ["pente λ = ln(K/2)", "#ffe600"]] : [["d(n)", "#00f0ff"]] });
+  const lm = Math.max(0.3, (lth || 0) * 1.5, ...LY.lam.filter(isFinite).slice(5).map(x => x * 1.2));
+  const ser2 = [{ pts: LY.lam.map((v, i) => [i, v]), c: "#ff2bd6" }];
+  if (lth) ser2.unshift({ pts: [[0, lth], [nm, lth]], c: "#ffe600", tir: true, lw: 1.5 });
+  graphe(R.g2, ser2, { x0: 0, x1: nm, y0: 0, y1: lm, xl: "n", titre: "Estimation de l'exposant de Lyapunov λ",
+    leg: lth ? [["(1/n) ln(|δ_n|/|δ₀|)", "#ff2bd6"], ["ln(K/2)", "#ffe600"]] : [["(1/n) ln(|δ_n|/|δ₀|)", "#ff2bd6"]] });
+}
+
+// ---------------------------------------------------------------- vue « quantique »
+function dessinerQ() {
+  ctx.imageSmoothingEnabled = false;
+  for (const [rc, cv, t, c] of [[R.cCl, cascC, "Classique: distribution des impulsions au fil des coups", "#00f0ff"], [R.cQ, cascQ, "Quantique: probabilité |ψ(p)|² au fil des coups", "#ff2bd6"]]) {
+    ctx.drawImage(cv, 0, 0, NMAXQ + 1, hCasc, rc.x, rc.y, rc.w, rc.h);
+    const yt = graduations(-Q.pm, Q.pm, Math.max(2, rc.h / 45)).map(([v, s]) => [rc.y + rc.h / 2 - v / Q.pm * rc.h / 2, s]);
+    const xt = graduations(0, NMAXQ, Math.max(3, rc.w / 80)).map(([v, s]) => [rc.x + v / (NMAXQ + 1) * rc.w, s]);
+    axes(rc, xt, yt, "n", "p");
+    ctx.font = "13px system-ui"; ctx.textAlign = "left"; ctx.textBaseline = "bottom"; ctx.fillStyle = c; ctx.fillText(t, rc.x, rc.y - 4);
+    // curseur du temps courant
+    const xn = rc.x + (Q.n + 0.5) / (NMAXQ + 1) * rc.w; ctx.fillStyle = "rgba(255,255,255,0.5)"; ctx.fillRect(xn, rc.y, 1, rc.h);
+  }
+  ctx.imageSmoothingEnabled = true;
+  // distribution actuelle en échelle log
+  const Mw = Q.Mw, hb = P.hb, sq = [], sc = [];
+  for (let m = -Mw; m <= Mw; m++) { sq.push([m * hb, Math.log10(Q.probQ[m + Mw] + 1e-30)]); sc.push([m * hb, Q.probC[m + Mw] > 0 ? Math.log10(Q.probC[m + Mw]) : NaN]); }
+  graphe(R.qD, [{ pts: sc, c: "#00f0ff", lw: 1.4 }, { pts: sq, c: "#ff2bd6", lw: 1.8 }],
+    { x0: -Q.pm, x1: Q.pm, y0: LOGMIN, y1: 0.3, xl: "p", titre: "log₁₀ de la probabilité (coup n° " + Q.n + ")", leg: [["classique", "#00f0ff"], ["quantique", "#ff2bd6"]] });
+  const nm = NMAXQ, Eq = P.K * P.K / 4, ym = Math.max(0.5, ...Q.EC.map(e => e * 1.1), ...Q.EQ.map(e => e * 1.1));
+  const vl = Q.xi > 1 && Q.xi < nm && Math.abs(P.hb - 4 * PI) > 1e-6 ? [[Q.xi, "#ffe600", "n* ~ ξ"]] : [];
+  graphe(R.qE, [
+    { pts: [[0, 0], [nm, Eq * nm]], c: "#ffe600", tir: true, lw: 1.3 },
+    { pts: Q.EC.map((e, i) => [i, e]), c: "#00f0ff" },
+    { pts: Q.EQ.map((e, i) => [i, e]), c: "#ff2bd6" },
+  ], { x0: 0, x1: nm, y0: 0, y1: ym, xl: "n", titre: "Énergie moyenne ⟨p²⟩/2", vlignes: vl,
+    leg: [["classique", "#00f0ff"], ["quantique", "#ff2bd6"], ["K²n/4", "#ffe600"]] });
+}
+
+// ---------------------------------------------------------------- HUD et légende
+function regime(K) {
+  if (K < 1e-3) return "Rotation libre: p ne change pas, θ avance de p à chaque période.";
+  if (K < KC - 0.004) return "Des tores KAM traversent tout l'espace des phases: p reste borné.";
+  if (K < KC + 0.004) return "Seuil de Greene K<sub>c</sub> ≈ 0,9716: le dernier tore (nombre d'or) se brise.";
+  if (K < 4) return "Chaos global: une mer chaotique relie toutes les impulsions; des îlots réguliers subsistent.";
+  if (K >= DPI && K < Math.sqrt(4 * PI * PI + 16)) return "Mode accélérateur: un îlot où p gagne 2π à chaque coup.";
+  return "Chaos presque partout (l'îlot principal est instable au-delà de K = 4).";
+}
+function majHud() {
+  const K = P.K;
+  let h = `<span class="grand">K = <span class="v">${fr(K, K < 2 ? 4 : 3)}</span></span>`;
+  if (P.vue === "phase") {
+    h += "<br>" + regime(K);
+    if (P.mode === "carte" && !carte.ok) h += `<br><span style="color:#ffb3f4">calcul de la carte: ${Math.round(100 * carte.suiv / Math.max(1, carte.cw * carte.ch))} %</span>`;
+    const z = DPI / (vue.x1 - vue.x0); if (z > 1.05) h += `<br>zoom ×<span class="v">${z < 10 ? fr(z, 1) : Math.round(z)}</span>`;
+  } else if (P.vue === "diffusion") {
+    const n = D.n, E = D.E[n];
+    h += ` &nbsp; coup n° <span class="v">${n}</span> &nbsp; ⟨p²⟩/2 = <span class="v">${fr(E, 2)}</span>` + (n > 0 ? ` &nbsp; (<span class="v">${fr(E / n, 3)}</span> par coup; K²/4 = ${fr(K * K / 4, 3)})` : "");
+    h += "<br>" + (K < KC ? "K < K<sub>c</sub>: les tores KAM bloquent la diffusion." : K >= DPI && K < Math.sqrt(4 * PI * PI + 16) ? "Diffusion, et mode accélérateur: quelques rotors (en blanc) sont accélérés sans fin." : "Diffusion de l'impulsion: une marche au hasard.");
+  } else if (P.vue === "lyap") {
+    h += ` &nbsp; coup n° <span class="v">${LY.n}</span>` + (LY.n > 5 ? ` &nbsp; estimation: λ ≈ <span class="v">${fr(LY.lam[LY.n], 3)}</span>` : "");
+    h += K >= 4 ? `<br>Pour K grand: λ ≈ ln(K/2) = <span class="v">${fr(Math.log(K / 2), 3)}</span> (un peu plus en réalité).` : "<br>L'estimation λ ≈ ln(K/2) n'est valable que pour K grand.";
+  } else if (P.vue === "quantique") {
+    const res = Math.abs(P.hb - 4 * PI) < 1e-6;
+    h += ` &nbsp; ħ<sub>eff</sub> = <span class="v">${res ? "4π" : fr(P.hb, 2)}</span> &nbsp; coup n° <span class="v">${Q.n}</span>`;
+    h += res ? "<br>Résonance quantique: les coups s'ajoutent en phase, l'énergie croît comme n²." :
+      `<br>Longueur de localisation: ξ ~ K²/(4ħ<sub>eff</sub>²) ≈ <span class="v">${fr(Q.xi, 1)}</span> quanta d'impulsion (ordre de grandeur).`;
+  }
+  C.hud.innerHTML = h;
+}
+function majLegende() {
+  const lg = C.legende.style;
+  if (P.vue === "phase") { lg.left = "50%"; lg.right = "auto"; lg.transform = "translateX(-50%)"; }
+  else { lg.left = "auto"; lg.right = "12px"; lg.transform = "none"; }
+  if (P.vue === "phase" && (P.mode === "lyap" || P.mode === "carte"))
+    C.legende.innerHTML = `<span>régulier <span class="degrade" style="background:${degradeCSS(PAL_CHAOS)};width:150px"></span> chaotique</span><span style="font-size:11.5px;color:#b9b0d8">couleur = exposant de Lyapunov λ</span>`;
+  else if (P.vue === "phase" && P.mode === "pinit")
+    C.legende.innerHTML = `<span>p initial: −π <span class="degrade" style="background:linear-gradient(90deg,#f00,#ff0,#0f0,#0ff,#00f,#f0f)"></span> π</span>`;
+  else if (P.vue === "quantique")
+    C.legende.innerHTML = `<span>log₁₀ prob.: −8 <span class="degrade" style="background:${degradeCSS(PAL_Q)}"></span> 0</span>`;
+  else C.legende.innerHTML = "";
+}
+
+// ====================================================================== interactions sur le graphique
+let glisse = null;
+C.pointeur({
+  bas(x, y) { glisse = { x, y, v: Object.assign({}, vue), bouge: false }; },
+  glisse(x, y) {
+    if (!glisse || P.vue !== "phase" || !dans(R.portrait, glisse.x, glisse.y)) return;
+    if (Math.abs(x - glisse.x) + Math.abs(y - glisse.y) > 5) glisse.bouge = true;
+    if (!glisse.bouge) return;
+    const rc = R.portrait, dx = (x - glisse.x) / rc.w * (glisse.v.x1 - glisse.v.x0), dy = (y - glisse.y) / rc.h * (glisse.v.y1 - glisse.v.y0);
+    vue = { x0: glisse.v.x0 - dx, x1: glisse.v.x1 - dx, y0: glisse.v.y0 + dy, y1: glisse.v.y1 + dy };
+    attenteVue = 0.12;
+  },
+  haut(x, y) {
+    if (!glisse) return;
+    const g = glisse; glisse = null;
+    if (g.bouge) { fixerVue(vue); return; }
+    if (P.vue === "phase" && dans(R.portrait, x, y) && !(P.rotor && R.rotor && dans(R.rotor, x, y))) {
+      const t = deX(R.portrait, x), p = deY(R.portrait, y);
+      if (P.mode !== "carte") ajouterOrbite(t, p);
+      suivre(modT(t), modP(p));
+    } else if (P.vue === "lyap" && dans(R.lyP, x, y)) {
+      LY.t0 = modT(deX(R.lyP, x)); LY.p0 = modP(deY(R.lyP, y)); reinitLy();
+    }
+  },
+  molette(dy, x, y) {
+    if (P.vue !== "phase" || !dans(R.portrait, x, y)) return;
+    const f = dy > 0 ? 1.25 : 0.8, t = deX(R.portrait, x), p = deY(R.portrait, y);
+    vue = { x0: t + (vue.x0 - t) * f, x1: t + (vue.x1 - t) * f, y0: p + (vue.y0 - p) * f, y1: p + (vue.y1 - p) * f };
+    attenteVue = 0.15;
+  },
+});
+let attenteVue = 0;
+
+// ====================================================================== panneau de commandes
+const pan = C.pan;
+C.note(pan, "Un rotor qui tourne librement et reçoit un coup bref à intervalles réguliers: le modèle le plus simple où l'on voit naître le chaos. Cliquer dans l'espace des phases pour lancer une trajectoire.").style.fontStyle = "normal";
+
+const sV = C.section("Visite guidée");
+C.note(sV, "Une suite d'étapes commentées qui règlent la simulation: à suivre pas à pas ou d'un seul tenant.").style.fontStyle = "normal";
+const bVis = C.boutons(sV);
+C.bouton(bVis, "▶ Commencer la visite guidée", () => visite(0)).classList.add("pri");
+
+const sVue = C.section("Vue");
+const rVue = C.radios(sVue, [["phase", "Espace des phases"], ["diffusion", "Diffusion de l'impulsion"], ["lyap", "Sensibilité aux conditions initiales (Lyapunov)"], ["quantique", "Version quantique (localisation dynamique)"]], P, "vue", changerVue);
+
+const sK = C.section("Force des coups");
+const cK = C.curseur(sK, "Paramètre de stochasticité K = kT/J", P, "K", 0, 10, 0.0001, v => fr(v, v < 2 ? 4 : 3), () => nouveauK());
+const bK = C.boutons(sK);
+for (const [lab, v] of [["0", 0], ["0,3", 0.3], ["0,6", 0.6], ["K<sub>c</sub>", KC], ["1,2", 1.2], ["2", 2], ["5", 5], ["6,6", 6.6]]) {
+  const b = C.bouton(bK, "", () => fixerK(v)); b.innerHTML = lab; b.classList.add("petit");
+}
+const bBal = C.boutons(sK);
+const btnBal = C.bouton(bBal, "▶ Faire croître K", () => basculerBalayage());
+C.curseur(sK, "K maximal du balayage", P, "kMax", 0.5, 8, 0.1, v => fr(v, 1));
+C.curseur(sK, "Vitesse du balayage", P, "vBal", 0.01, 0.4, 0.01, v => fr(v, 2) + " par seconde");
+C.note(sK, "K<sub>c</sub> ≈ 0,9716: seuil au-delà duquel plus aucun tore ne barre l'espace des phases (Greene, 1979). Pour K < 4, l'îlot centré en (π, 0) est stable.");
+
+const sPh = C.section("Espace des phases");
+C.select(sPh, [["orbites", "Une couleur néon par trajectoire"], ["lyap", "Trajectoires colorées par leur chaos (Lyapunov)"], ["carte", "Carte du chaos (chaque pixel = un départ)"], ["pinit", "Couleur selon l'impulsion de départ"]], P, "mode", () => { relancerPortrait(); majLegende(); });
+C.curseur(sPh, "Nombre de trajectoires semées", P, "nSemis", 20, 500, 10, v => v, () => semer());
+C.curseur(sPh, "Coups calculés par trajectoire", P, "iter", 500, 20000, 500, v => v + " (×zoom)", () => relancerPortrait());
+const cCarte = C.curseur(sPh, "Durée pour la carte du chaos", P, "nCarte", 5, 1000, 5, v => v + " coups", () => { if (P.mode === "carte") relancerPortrait(); });
+C.curseur(sPh, "Luminosité", P, "lum", 0.2, 4, 0.1, v => "×" + fr(v, 1), () => { sale = true; });
+C.caseC(sPh, "Halo lumineux", P, "halo");
+C.caseC(sPh, "Rotor animé (suit la dernière trajectoire cliquée)", P, "rotor");
+const bS = C.boutons(sPh);
+C.bouton(bS, "Semer dans la vue", semer);
+C.bouton(bS, "Tout effacer", () => { orbites = []; relancerPortrait(); });
+C.note(sPh, "Clic: nouvelle trajectoire (en blanc) suivie par le rotor. Glisser: déplacer. Molette ou pincement: zoomer.");
+const sZ = C.section("Zooms");
+const bZ = C.boutons(sZ);
+for (const [lab, k] of [["Tout le tore", "tout"], ["Îlot principal", "ilot"], ["Séparatrice", "separatrice"], ["Îlots autour des îlots", "ilots2"], ["Encore plus près", "ilots3"], ["Plusieurs cellules", "cellules"]])
+  C.bouton(bZ, lab, ZOOMS[k]).classList.add("petit");
+C.note(sZ, "L'espace des phases est périodique en θ et en p (période 2π): « plusieurs cellules » montre ce pavage.");
+
+const secQ = C.section("Version quantique");
+const cH = C.curseur(secQ, "Constante de Planck réduite ħ<sub>eff</sub> = ħT/J", P, "hb", 0.3, 13, 0.01, v => Math.abs(v - 4 * PI) < 1e-6 ? "4π" : fr(v, 2), () => { if (P.vue === "quantique") reinitQ(); });
+const bH = C.boutons(secQ);
+for (const [lab, v] of [["0,5", 0.5], ["1", 1], ["2", 2], ["4π: résonance", 4 * PI]]) C.bouton(bH, lab, () => { cH.fixer(v); reinitQ(); }).classList.add("petit");
+C.note(secQ, "ħ<sub>eff</sub> petit: comportement plus classique (la localisation arrive plus tard). Le paramètre K est commun aux deux modèles.");
+
+C.temps(recommencer, { vmin: 0.25, vmax: 8 });
+
+// ---------------------------------------------------------------- explications
+const sE = C.section("Comprendre");
+function q(titre, html) { const d = el("details", { class: "q" }, sE); el("summary", { html: titre }, d); el("div", { html }, d); return d; }
+q("Le modèle: un rotor frappé",
+  "Une tige de moment d'inertie <b>J</b> tourne sans frottement autour d'un axe fixe; sa position est repérée par l'angle θ (θ = 0 vers le haut). " +
+  "Toutes les périodes T, elle reçoit un coup très bref: pendant un instant, un champ de pesanteur (ou un champ électrique) s'allume et exerce le couple k sin θ, nul le reste du temps:" +
+  "<span class='fbloc'>Γ(t) = k sin θ · Σ<sub>n</sub> δ(t − nT)</span>" +
+  "Le théorème du moment cinétique, intégré à travers le coup n, donne un saut <span class='f'>L<sub>n+1</sub> − L<sub>n</sub> = k sin θ<sub>n</sub></span>; entre deux coups, la rotation est uniforme: <span class='f'>θ<sub>n+1</sub> = θ<sub>n</sub> + L<sub>n+1</sub>T/J</span>. " +
+  "Avec p = LT/J (angle parcouru pendant une période) et <b>K = kT/J</b>, on obtient l'<b>application standard</b> de Chirikov:" +
+  "<span class='fbloc'>p<sub>n+1</sub> = p<sub>n</sub> + K sin θ<sub>n</sub> ,&nbsp;&nbsp; θ<sub>n+1</sub> = θ<sub>n</sub> + p<sub>n+1</sub></span>" +
+  "Un seul paramètre, K, mesure la force des coups. L'application conserve les aires (son jacobien vaut 1), comme toute évolution hamiltonienne.");
+q("Section de Poincaré et tores",
+  "Au lieu de suivre le rotor en continu, on note un point (θ, p) par période, comme avec un stroboscope: c'est une <b>section de Poincaré</b>. Comme θ et p ne comptent que modulo 2π, l'espace des phases est un tore, dessiné comme un carré dont les bords opposés se recollent." +
+  "<br>Sans coups (K = 0), p est constant et θ avance de p à chaque fois: si p/2π est irrationnel, les points remplissent peu à peu une ligne horizontale. Ces courbes invariantes sont appelées <b>tores</b>. Si p/2π = r/s est rationnel, le rotor revient au même point après s coups: c'est une <b>résonance</b>.");
+q("Petits coups: un pendule caché",
+  "Pour K petit, p varie peu d'un coup à l'autre et l'on peut remplacer les coups par leur moyenne: tout se passe comme si le rotor était soumis en permanence à l'énergie potentielle K cos θ. C'est un <b>pendule</b> (renversé): équilibre stable en θ = π, instable en θ = 0." +
+  "<br>On voit donc l'<b>îlot</b> des oscillations autour de (π, 0), limité par la <b>séparatrice</b> qui passe par le point instable (0, 0); sa demi-largeur en p vaut 2√K. Les autres résonances (p = 2π r/s) donnent de plus petites chaînes d'îlots, par exemple l'îlot de période 2 en p = π.");
+q("Le théorème KAM et le nombre d'or",
+  "Que deviennent les tores quand K augmente? Le <b>théorème KAM</b> (Kolmogorov, Arnold, Moser) affirme que, pour une petite perturbation, la plupart des tores survivent, simplement déformés. Ce sont ceux dont le nombre de rotation est le plus « irrationnel », c'est-à-dire le plus mal approché par des fractions, qui résistent le mieux." +
+  "<br>Le champion est le nombre d'or (√5 − 1)/2, dont les approximations par fractions (les quotients de nombres de Fibonacci) convergent le plus lentement. Greene a montré que le dernier tore qui fait le tour du cylindre, de nombre de rotation lié au nombre d'or, se brise pour <b>K<sub>c</sub> ≈ 0,9716</b>. Au-delà, rien n'empêche plus une trajectoire chaotique de monter ou descendre indéfiniment en p.");
+q("Le chaos et l'exposant de Lyapunov",
+  "Près de la séparatrice, les trajectoires deviennent erratiques dès que K > 0: une mince <b>couche chaotique</b> apparaît, qui grossit avec K. Deux rotors partis de points très voisins s'y écartent exponentiellement, comme e<sup>λn</sup>: λ est l'<b>exposant de Lyapunov</b>." +
+  "<br>Pour K grand, la matrice jacobienne de l'application a pour plus grande valeur propre environ K|cos θ|; en moyennant le logarithme sur θ uniforme, avec ⟨ln|cos θ|⟩ = −ln 2:" +
+  "<span class='fbloc'>λ ≈ ln(K/2)</span>" +
+  "Dans les zones régulières, l'écart ne croît que linéairement et λ tend vers 0. La <b>carte du chaos</b> colore chaque condition initiale par son λ calculé sur une durée finie.");
+q("Diffusion de l'impulsion",
+  "Quand K ≫ 1, les angles θ<sub>n</sub> successifs sont pratiquement indépendants: chaque coup ajoute à p une quantité K sin θ<sub>n</sub> au hasard, de moyenne nulle et de variance K²⟨sin²θ⟩ = K²/2. L'impulsion fait une <b>marche au hasard</b>:" +
+  "<span class='fbloc'>⟨p²⟩ ≈ (K²/2) n ,&nbsp;&nbsp; soit ⟨p²⟩/2 ≈ K²n/4</span>" +
+  "et sa distribution devient gaussienne (théorème central limite). C'est une diffusion dans l'espace des impulsions: l'énergie cinétique croît linéairement, sans limite. Les corrélations entre coups successifs modifient un peu le coefficient." +
+  "<br>Pour 2π ≤ K ≤ √(4π² + 16) ≈ 7,45 existe un <b>mode accélérateur</b>: un îlot où sin θ = 2π/K, de sorte que p augmente exactement de 2π à chaque coup. Les rotors piégés près de cet îlot sont accélérés indéfiniment (points blancs dans la vue « diffusion »).");
+q("Et en mécanique quantique?",
+  "En quantique, le moment cinétique est quantifié: L = mħ, soit p = m ħ<sub>eff</sub> avec <b>ħ<sub>eff</sub> = ħT/J</b>. Sur une période, la fonction d'onde est multipliée par e<sup>−iK cos θ/ħ<sub>eff</sub></sup> (le coup), puis chaque composante d'impulsion par e<sup>−ip²/(2ħ<sub>eff</sub>)</sup> (la rotation libre)." +
+  "<br>Au début, la probabilité s'étale comme le nuage classique. Puis, après un temps de rupture n* de l'ordre de ξ, la diffusion <b>s'arrête</b>: les interférences entre chemins figent la distribution, qui prend une forme exponentielle |ψ(p)|² ∝ e<sup>−2|p|/(ξħ)</sup> (une « tente » en échelle logarithmique). C'est la <b>localisation dynamique</b>; la longueur de localisation ξ, en quanta d'impulsion, est de l'ordre de D/2, où D ≈ K²/(2ħ<sub>eff</sub>²) est le coefficient de diffusion classique. Fishman, Grempel et Prange (1982) ont montré l'analogie avec la localisation d'Anderson d'un électron dans un cristal désordonné." +
+  "<br>Pour ħ<sub>eff</sub> = 4π, e<sup>−ip²/(2ħ)</sup> = e<sup>−2iπm²</sup> = 1: les coups s'ajoutent en phase et l'énergie croît comme n² (<b>résonance quantique</b>), plus vite encore que la diffusion classique.");
+q("Au laboratoire et dans la nature",
+  "En 1995, l'équipe de M. Raizen (Austin) a réalisé le rotor frappé quantique avec des atomes de sodium refroidis par laser, soumis à une onde stationnaire lumineuse allumée par impulsions: la distribution des impulsions des atomes cesse de s'élargir et prend la forme exponentielle prévue." +
+  "<br>L'application standard décrit approximativement bien d'autres systèmes: particules dans un accélérateur, lignes de champ magnétique dans un tokamak, électrons d'atomes très excités ionisés par des micro-ondes, et même la trajectoire de comètes perturbées à chaque passage près de Jupiter.");
+
+// ====================================================================== changements globaux
+function fixerK(k) { cK.fixer(k); nouveauK(); }
+function kProgressif(k) { cK.fixer(k); apercu = true; relancerPortrait(); }
+function nouveauK() {
+  relancerPortrait(); reinitSuivi();
+  if (P.vue === "diffusion") reinitDiff();
+  if (P.vue === "lyap") reinitLy();
+  if (P.vue === "quantique") reinitQ();
+}
+function basculerBalayage(etat) {
+  P.balayage = etat == null ? !P.balayage : etat;
+  if (P.balayage && P.K >= P.kMax - 1e-3) fixerK(P.kMin);
+  btnBal.textContent = P.balayage ? "❚❚ Arrêter le balayage" : "▶ Faire croître K";
+  btnBal.classList.toggle("actif", P.balayage);
+  if (!P.balayage) relancerPortrait();
+}
+function changerVue() {
+  rVue.fixer(P.vue);
+  sPh.style.display = sZ.style.display = P.vue === "phase" ? "" : "none";
+  bBal.style.display = P.vue === "phase" ? "" : "none";
+  secQ.style.display = P.vue === "quantique" ? "" : "none";
+  if (P.vue !== "phase" && P.balayage) basculerBalayage(false);
+  if (P.vue === "diffusion") reinitDiff();
+  if (P.vue === "lyap") { if (vue.x1 - vue.x0 < DPI - 1e-9 || vue.x1 - vue.x0 > DPI + 1e-9) ZOOMS.tout(); reinitLy(); }
+  if (P.vue === "quantique") reinitQ();
+  majLegende();
+}
+function recommencer() {
+  if (P.vue === "phase") { semer(); reinitSuivi(); }
+  if (P.vue === "diffusion") reinitDiff();
+  if (P.vue === "lyap") reinitLy();
+  if (P.vue === "quantique") reinitQ();
+}
+
+// ====================================================================== visite guidée
+const vBox = el("div", { id: "visite" }, C.zone);
+const vRed = el("button", { class: "reduire", text: "–", title: "Réduire" }, vBox);
+const vTitre = el("h3", {}, vBox), vCorps = el("div", { class: "corps" }, vBox), vBarre = el("div", { class: "barre" }, vBox);
+const vPrec = el("button", { text: "◀ Précédent" }, vBarre), vSuiv = el("button", { text: "Suivant ▶" }, vBarre);
+const vTout = el("button", { text: "▶▶ Tout enchaîner" }, vBarre), vNum = el("span", {}, vBarre), vFin = el("button", { text: "✕ Quitter la visite" }, vBarre);
+const vProg = el("div", { class: "prog" }, vBox);
+vRed.onclick = () => { vBox.classList.toggle("mini"); vRed.textContent = vBox.classList.contains("mini") ? "+" : "–"; };
+const ETAPES = [
+  { t: "Un rotor qui reçoit des coups", vue: "phase", K: 0.5, mode: "orbites", zoom: "tout", suivi: [PI + 1.3, 0], d: 12,
+    x: "En haut à droite, une tige tourne librement autour de son axe. À chaque période T, une « pesanteur » s'allume un instant (flash jaune) et donne un <b>coup</b>: le moment cinétique saute de k sin θ. Entre deux coups, la rotation est uniforme. Ici le rotor oscille autour du bas (θ = π), comme un pendule." },
+  { t: "Un point par période: la section de Poincaré", vue: "phase", K: 0, mode: "orbites", zoom: "tout", suivi: [1, 0.9], d: 8,
+    x: "On ne note l'état (θ, p) du rotor qu'<b>une fois par période</b>, juste après chaque coup; p = LT/J est l'angle parcouru pendant une période. Sans coups (K = 0), p ne change pas et θ avance de p à chaque fois: chaque trajectoire remplit une <b>ligne horizontale</b>, un « tore »." },
+  { t: "Petits coups: un pendule caché", vue: "phase", K: 0.25, mode: "orbites", zoom: "tout", suivi: [PI + 0.8, 0], d: 9,
+    x: "Avec de petits coups, en moyenne, le rotor se comporte comme un <b>pendule</b> d'énergie potentielle K cos θ. Au centre, l'<b>îlot</b> des oscillations autour de θ = π; il est limité par la <b>séparatrice</b>, qui passe par l'équilibre instable (0, 0). Les lignes ondulées en dehors sont les tores déformés: le rotor fait des tours complets." },
+  { t: "La séparatrice devient chaotique", vue: "phase", K: 0.6, mode: "orbites", zoom: "separatrice", suivi: [0.02, 0.03], d: 10,
+    x: "Zoom sur le point instable (0, 0). La séparatrice s'est épaissie en une <b>couche chaotique</b>: les points d'une même trajectoire s'y éparpillent au lieu de dessiner une courbe. Le rotor y hésite sans cesse entre « osciller » et « faire le tour »." },
+  { t: "Les tores se brisent", vue: "phase", K: 0.55, mode: "orbites", zoom: "tout", suivi: [PI + 1.3, 0], d: 18, a: u => kProgressif(0.55 + 0.45 * u),
+    x: "On augmente K de 0,55 à 1. Les tores sont détruits un à un, remplacés par des chaînes d'îlots et du chaos. Les derniers à résister sont ceux dont le nombre de rotation est le plus « irrationnel» (<b>théorème KAM</b>): le dernier, lié au nombre d'or, se brise pour <b>K<sub>c</sub> ≈ 0,9716</b>." },
+  { t: "Chaos global", vue: "phase", K: 1.2, mode: "orbites", zoom: "tout", suivi: [0.05, 0], d: 10,
+    x: "Pour K = 1,2, plus aucun tore ne traverse le carré de part en part: une <b>mer chaotique</b> relie le bas et le haut, et une trajectoire chaotique peut faire varier p sans limite (le carré se répète en p). Des <b>îlots réguliers</b> subsistent pourtant dans la mer: le chaos et l'ordre coexistent." },
+  { t: "La carte du chaos", vue: "phase", K: 1.2, mode: "carte", zoom: "tout", suivi: null, d: 10,
+    x: "Ici, chaque pixel est un rotor lancé de ce point, coloré par son <b>exposant de Lyapunov</b> λ: la vitesse à laquelle deux rotors voisins s'écartent (comme e<sup>λn</sup>). Bleu et vert: mouvement régulier; magenta, orange et jaune: chaos. Les îlots se découpent nettement dans la mer chaotique." },
+  { t: "Les filaments du chaos", vue: "phase", K: 1.2, mode: "carte", nCarte: 15, zoom: "tout", suivi: null, d: 10,
+    x: "Même carte, mais λ n'est plus calculé que sur <b>15 coups</b>. On voit alors comment le chaos s'organise: des <b>filaments</b> très fins, le long desquels deux rotors voisins s'écartent le plus vite, se replient sans cesse et s'enroulent autour des îlots. C'est le mécanisme d'<b>étirement et de repliement</b> qui fabrique le chaos. Sur une durée si courte, même l'îlot régulier se colore: la carte mesure l'étirement, le chaos ne se distingue qu'aux temps longs." },
+  { t: "Des îlots autour des îlots", vue: "phase", K: 1.2, mode: "orbites", zoom: "ilots2", suivi: null, d: 10,
+    x: "Zoom sur l'îlot de période 2 (vers p = π): il est entouré à son tour d'une chaîne de petits îlots, chacun entouré de chaos… Cette structure se répète à toutes les échelles: c'est une structure <b>autosimilaire</b>. Essayez « Encore plus près » ou la molette." },
+  { t: "Coups violents: chaos presque partout", vue: "phase", K: 5, mode: "carte", nCarte: 10, zoom: "tout", suivi: [2, 1], d: 10,
+    x: "Pour K = 5, l'îlot central a disparu (il devient instable pour K > 4): le chaos remplit presque tout l'espace des phases; seuls deux petits îlots (en bleu) résistent. La carte, calculée sur 10 coups, montre les plis successifs de la mer chaotique." },
+  { t: "Le mode accélérateur", vue: "phase", K: 6.6, mode: "carte", nCarte: 12, zoom: "tout", suivi: [PI - Math.asin(DPI / 6.6), 0], d: 12,
+    x: "Pour 2π ≤ K ≤ 7,45, un îlot régulier (bleu) apparaît là où K sin θ = 2π: à chaque coup, p augmente <b>exactement de 2π</b>. Dans l'espace des phases replié, le point revient au même endroit, mais le rotor tourne de plus en plus vite (regardez la valeur de p sous le rotor)." },
+  { t: "La diffusion de l'impulsion", vue: "diffusion", K: 5, d: 14,
+    x: "4000 rotors partent de p = 0 avec des angles au hasard. Pour K grand, les coups successifs sont presque indépendants: p fait une <b>marche au hasard</b>, ⟨p²⟩ croît proportionnellement au nombre de coups, ⟨p²⟩/2 ≈ K²n/4, et la distribution des impulsions devient <b>gaussienne</b>." },
+  { t: "Diffusion bloquée", vue: "diffusion", K: 0.9, d: 10,
+    x: "Pour K = 0,9 < K<sub>c</sub>, des tores KAM barrent encore l'espace des phases: le nuage reste coincé entre deux tores et l'énergie moyenne <b>sature</b>. Le seuil K<sub>c</sub> ≈ 0,97 sépare un rotor « sage » d'un rotor dont l'énergie peut croître sans limite." },
+  { t: "Sensibilité aux conditions initiales", vue: "lyap", K: 5, d: 14,
+    x: "Deux rotors partent à 10<sup>−8</sup> l'un de l'autre. Leur écart d croît comme e<sup>λn</sup> (droite en échelle logarithmique) jusqu'à devenir de l'ordre de la taille du tore: après une vingtaine de coups, ils n'ont plus rien en commun. Pour K grand, λ ≈ ln(K/2) (droite jaune). Cliquez à gauche pour changer le point de départ: dans un îlot, l'écart croît lentement." },
+  { t: "Version quantique: la diffusion s'arrête", vue: "quantique", K: 5, hb: 1, d: 18,
+    x: "Même rotor, en mécanique quantique (ħ<sub>eff</sub> = ħT/J = 1). En haut, le nuage classique s'étale sans fin. En bas, la probabilité quantique s'étale d'abord pareil, puis <b>s'arrête</b> après une dizaine de coups: c'est la <b>localisation dynamique</b>, due aux interférences. À droite, en échelle log, la distribution quantique prend la forme d'une « tente » exponentielle." },
+  { t: "Une résonance quantique", vue: "quantique", K: 5, hb: 4 * PI, d: 12,
+    x: "Pour ħ<sub>eff</sub> = 4π, la rotation libre multiplie chaque composante par e<sup>−2iπm²</sup> = 1: tout se passe comme si les coups se suivaient sans intervalle et s'ajoutaient <b>en phase</b>. L'énergie croît alors comme n², bien plus vite que la diffusion classique: un effet purement quantique." },
+  { t: "Au laboratoire", vue: "phase", K: 1.2, mode: "carte", zoom: "ilot", suivi: null, d: 10,
+    x: "La localisation dynamique a été observée en 1995 avec des atomes de sodium refroidis, frappés par une onde lumineuse stationnaire allumée par impulsions (équipe de M. Raizen). L'application standard décrit aussi des particules dans les accélérateurs, des lignes de champ dans les tokamaks ou des comètes perturbées par Jupiter. Fin de la visite: à vous de jouer!" },
+];
+let VIS = null;
+function visite(i) {
+  if (i < 0 || i >= ETAPES.length) { finVisite(); return; }
+  const e = ETAPES[i];
+  VIS = { i, t: 0, auto: VIS ? VIS.auto : false };
+  basculerBalayage(false); apercu = false;
+  if (e.hb) cH.fixer(e.hb);
+  if (e.mode) { P.mode = e.mode; selMode.value = e.mode; }
+  cCarte.fixer(e.nCarte || 250);
+  P.vue = e.vue; cK.fixer(e.K);
+  changerVue();
+  if (e.vue === "phase") {
+    ZOOMS[e.zoom || "tout"]();
+    reinitSuivi();
+    if (e.suivi) { suivre(modT(e.suivi[0]), modP(e.suivi[1])); P.rotor = true; caseRotor.checked = true; ajouterOrbiteSiBesoin(e.suivi); }
+  }
+  if (e.a) e.a(0);
+  vBox.style.display = "block"; vTitre.textContent = (i + 1) + ". " + e.t; vCorps.innerHTML = e.x;
+  vNum.textContent = `étape ${i + 1} sur ${ETAPES.length}`; vPrec.disabled = i === 0;
+  vSuiv.textContent = i + 1 < ETAPES.length ? "Suivant ▶" : "Terminer ✓";
+  vTout.classList.toggle("actif", VIS.auto);
+  majLegende();
+}
+function ajouterOrbiteSiBesoin(s) { if (P.mode !== "carte") ajouterOrbite(s[0], s[1]); }
+function finVisite() { VIS = null; vBox.style.display = "none"; vProg.style.width = "0"; }
+vPrec.onclick = () => VIS && visite(VIS.i - 1);
+vSuiv.onclick = () => VIS && (VIS.i + 1 < ETAPES.length ? visite(VIS.i + 1) : finVisite());
+vFin.onclick = finVisite;
+vTout.onclick = () => { if (!VIS) return; VIS.auto = !VIS.auto; vTout.classList.toggle("actif", VIS.auto); };
+function avancerVisite(dt) {
+  if (!VIS) return;
+  const e = ETAPES[VIS.i], Dd = e.d || 10;
+  VIS.t += dt;
+  const u = clamp(VIS.t / Dd, 0, 1);
+  if (e.a && VIS.t <= Dd + dt) { e.a(u); if (VIS.t > Dd) { apercu = false; relancerPortrait(); } }
+  vProg.style.width = (100 * u) + "%";
+  if (VIS.auto && VIS.t > Dd + 7) { if (VIS.i + 1 < ETAPES.length) visite(VIS.i + 1); else { VIS.auto = false; vTout.classList.remove("actif"); } }
+}
+window.addEventListener("keydown", e => { if (e.key === "Escape") finVisite(); });
+const selMode = sPh.querySelector("select");
+const caseRotor = [...sPh.querySelectorAll("input[type=checkbox]")][1];
+
+// ====================================================================== boucle
+function pas(dt) {
+  if (P.balayage) {
+    const k = P.K + P.vBal * dt;
+    if (k >= P.kMax) { cK.fixer(P.kMax); basculerBalayage(false); } else { cK.fixer(k); relancerPortrait(); }
+  }
+  avancerVisite(dt);
+  if (P.vue === "phase") avancerSuivi(dt);
+  if (P.vue === "diffusion") avancerDiff(dt);
+  if (P.vue === "lyap") avancerLy(dt);
+  if (P.vue === "quantique" && Q) avancerQ(dt);
+}
+function dessiner(dt) {
+  if (attenteVue > 0) { attenteVue -= dt; if (attenteVue <= 0) fixerVue(vue); }
+  if (P.vue === "phase" || P.vue === "lyap") calculer(P.balayage ? 18 : 12);
+  C.effacer();
+  if (P.vue === "phase") dessinerPhase();
+  else if (P.vue === "diffusion") dessinerDiff();
+  else if (P.vue === "lyap") dessinerLy();
+  else if (P.vue === "quantique" && Q) dessinerQ();
+  majHud();
+}
+
+C.ajuster(); semer(); reinitSuivi(); reinitDiff(); reinitLy(); changerVue();
+ajouterOrbite(SUIVI.t0, SUIVI.p0);
+C.demarrer(pas, dessiner);
+</script>
+<script src="mobile.js"></script>
+</body>
+</html>
