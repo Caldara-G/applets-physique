@@ -63,6 +63,8 @@ button.b.actif { background: #dce7f7; border-color: #7f9fcf; }
 .haut { display: flex; justify-content: space-between; align-items: center; }
 .etiquette { font-size: 11.5px; font-weight: 600; color: #fff; background: #3b5f96;
   border-radius: 10px; padding: 2px 9px; letter-spacing: 0.02em; }
+#z_3d, #z_plan { background: #02040d; border-color: #1c2446; }
+#principal .filigrane { background: rgba(6,10,30,0.75); color: #a9bcff; border-color: rgba(140,170,240,0.45); }
 .filigrane { position: absolute; right: 16px; bottom: 14px; z-index: 5; pointer-events: none;
   font-size: 13px; font-weight: 700; color: #3b5f96; background: rgba(255,255,255,0.82);
   border: 1px solid rgba(59,95,150,0.35); border-radius: 12px; padding: 3px 11px; }
@@ -680,7 +682,8 @@ const PRESETS = [
   ["Rectiligne", 30, 0], ["Circulaire gauche", 45, 90], ["Circulaire droite", 45, -90],
   ["Elliptique", 30, 60], ["Libre", null, null]];
 const etat = { alpha: 30, phi: 0, vitesse: 1, t: 0, pause: false,
-               voirE: true, voirB: true, courbes: true };
+               voirE: true, voirB: true, courbes: true,
+               nappes: true, axe: true, sillage: true };
 const vue = { azim: -62, elev: 18, zoom: 1 };
 
 function champE(z, t) {
@@ -706,80 +709,280 @@ function nature(jx, jy) {
   return "elliptique " + sens + ", grand axe à " + fmt(psi, 0) + "° de Ox";
 }
 
-// ------------------------------------------------------------- vue 3D
-// coordonnées du graphe: X = z, Y = x, Z = y (repère direct conservé)
-const ROUGE = "#c62828", ROUGE_C = "#e57373", BLEU = "#1a3c9e", BLEU_C = "#6f8fd8";
+// ------------------------------------------------------------- thème sombre « néon »
+// coordonnées du graphe 3D: X = z, Y = x, Z = y (repère direct conservé)
+const RGB_E = "255,38,58", RGB_B = "34,229,255", RGB_AXE = "150,185,255";
+const NEON_E = "rgb(" + RGB_E + ")", NEON_B = "rgb(" + RGB_B + ")";
+const TEXTE_CLAIR = "#dbe4ff", TEXTE_DOUX = "#8fa2d0";
 
-function dessiner3D(o) {
-  const ctx = o.ctx;
-  o.effacer();
-  const P = projection3D(vue, o.w, o.h, [ZMAX / 2, 0, 0], Math.min(o.w / (ZMAX * 1.35), o.h / 3.3));
-  const prims = [];
-  const lig = (a, b, couleur, lw, alpha, tirets) => {
-    const pa = P(a), pb = P(b);
-    prims.push({ type: "ligne", pts: [pa, pb], prof: (pa[2] + pb[2]) / 2, couleur, lw, alpha, tirets });
-  };
-  const txt = (p, s, couleur) => { const q = P(p); prims.push({ type: "texte", pts: [q], prof: q[2], texte: s, couleur, taille: 15 }); };
-  // axes
-  lig([0, 0, 0], [ZMAX * 1.08, 0, 0], "#222", 1.4);
-  lig([0, 0, 0], [0, 1.3, 0], "#222", 1);
-  lig([0, 0, 0], [0, 0, 1.3], "#222", 1);
-  txt([ZMAX * 1.13, 0, 0], "z"); txt([0, 1.42, 0], "x"); txt([0, 0, 1.42], "y");
-  const t = etat.t;
-  // flèches le long de l'axe
-  for (let i = 0; i < NFL; i++) {
-    const z = ZMAX * i / (NFL - 1);
-    if (etat.voirE) { const [ex, ey] = champE(z, t); lig([z, 0, 0], [z, ex, ey], ROUGE_C, 1.3, 0.9); }
-    if (etat.voirB) { const [bx, by] = champB(z, t); lig([z, 0, 0], [z, bx, by], BLEU_C, 1.3, 0.9); }
-  }
-  // courbes des extrémités
-  if (etat.courbes) {
-    let pe = null, pb = null;
-    for (let i = 0; i < NCB; i++) {
-      const z = ZMAX * i / (NCB - 1);
-      const [ex, ey] = champE(z, t), [bx, by] = champB(z, t);
-      const qe = [z, ex, ey], qb = [z, bx, by];
-      if (i > 0) {
-        if (etat.voirE) lig(pe, qe, ROUGE, 2.2);
-        if (etat.voirB) lig(pb, qb, BLEU, 2.2);
-      }
-      pe = qe; pb = qb;
-    }
-  }
-  // vecteurs du plan z = 0
-  const fl = (v, couleur) => {
-    const a = P([0, 0, 0]), b = P([0, v[0], v[1]]);
-    prims.push({ type: "fleche", pts: [a, b], prof: (a[2] + b[2]) / 2 + 1e-3, couleur, lw: 3.5, tete: 13 });
-  };
-  if (etat.voirE) fl(champE(0, t), ROUGE);
-  if (etat.voirB) fl(champB(0, t), BLEU);
-  rendre(ctx, prims);
-  legende(ctx, 12, 12, [["E", ROUGE], ["c B", BLEU]], { taille: 13 });
-  texte(ctx, "Vue orientable à la souris (glisser), zoom à la molette", o.w - 10, o.h - 10,
-        { align: "right", taille: 11, couleur: "#777" });
+/** Générateur pseudo-aléatoire reproductible (les étoiles ne bougent pas). */
+function aleatoire(graine) {
+  let s = graine >>> 0;
+  return () => { s = (Math.imul(s, 1664525) + 1013904223) >>> 0; return s / 4294967296; };
 }
 
+/** Fond spatial: dégradé bleu nuit, nébuleuses discrètes, étoiles fixes
+    (mises en cache) et quelques étoiles scintillantes. */
+function fondCosmos(o) {
+  const dpr = window.devicePixelRatio || 1;
+  const cle = o.w + "x" + o.h + "@" + dpr;
+  if (o._fondCle !== cle) {
+    const off = document.createElement("canvas");
+    off.width = Math.max(1, Math.round(o.w * dpr)); off.height = Math.max(1, Math.round(o.h * dpr));
+    const c = off.getContext("2d");
+    c.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const R = Math.hypot(o.w, o.h) * 0.62;
+    const g = c.createRadialGradient(o.w * 0.48, o.h * 0.46, 0, o.w * 0.5, o.h * 0.5, R);
+    g.addColorStop(0, "#131c4a"); g.addColorStop(0.5, "#080d2a"); g.addColorStop(1, "#01020a");
+    c.fillStyle = g; c.fillRect(0, 0, o.w, o.h);
+    for (const [fx, fy, coul] of [[0.18, 0.22, "110,60,210"], [0.85, 0.8, "0,140,210"], [0.65, 0.12, "200,40,120"]]) {
+      const r = Math.max(o.w, o.h) * 0.42;
+      const gg = c.createRadialGradient(o.w * fx, o.h * fy, 0, o.w * fx, o.h * fy, r);
+      gg.addColorStop(0, "rgba(" + coul + ",0.11)"); gg.addColorStop(1, "rgba(" + coul + ",0)");
+      c.fillStyle = gg; c.fillRect(0, 0, o.w, o.h);
+    }
+    const rnd = aleatoire(20261204);
+    const n = Math.round(o.w * o.h / 2200);
+    for (let i = 0; i < n; i++) {
+      const x = rnd() * o.w, y = rnd() * o.h;
+      const r = rnd() < 0.93 ? 0.35 + rnd() * 0.65 : 1 + rnd() * 0.9;
+      c.fillStyle = "rgba(" + (205 + 50 * rnd() | 0) + "," + (215 + 40 * rnd() | 0) + ",255," + (0.2 + 0.6 * rnd()).toFixed(2) + ")";
+      c.beginPath(); c.arc(x, y, r, 0, 2 * Math.PI); c.fill();
+    }
+    o._scint = [];
+    for (let i = 0; i < Math.round(n / 14); i++) o._scint.push([rnd() * o.w, rnd() * o.h, 0.7 + rnd() * 1.1, rnd() * 6.283, 0.6 + rnd() * 1.8]);
+    o._fond = off; o._fondCle = cle;
+  }
+  const ctx = o.ctx;
+  ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(o._fond, 0, 0); ctx.restore();
+  const tt = performance.now() / 1000;
+  ctx.save();
+  for (const [x, y, r, ph, f] of o._scint) {
+    const a = 0.3 + 0.4 * Math.max(0, Math.sin(tt * f + ph));
+    const g = ctx.createRadialGradient(x, y, 0, x, y, r * 3.5);
+    g.addColorStop(0, "rgba(235,242,255," + a.toFixed(2) + ")"); g.addColorStop(1, "rgba(235,242,255,0)");
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r * 3.5, 0, 2 * Math.PI); ctx.fill();
+  }
+  ctx.restore();
+}
+
+/** Trait lumineux (effet néon) le long d'un Path2D: halo large + cœur blanc. */
+function traitNeon(ctx, chemin, rgb, lw, intensite) {
+  const k = intensite === undefined ? 1 : intensite;
+  ctx.save();
+  ctx.globalCompositeOperation = "lighter";
+  ctx.lineCap = "round"; ctx.lineJoin = "round";
+  for (const [l, a] of [[lw * 6, 0.05], [lw * 3, 0.14], [lw * 1.6, 0.35], [lw, 0.9]]) {
+    ctx.lineWidth = l; ctx.strokeStyle = "rgba(" + rgb + "," + (a * k).toFixed(3) + ")"; ctx.stroke(chemin);
+  }
+  ctx.lineWidth = Math.max(0.6, lw * 0.35);
+  ctx.strokeStyle = "rgba(255,255,255," + (0.4 * k).toFixed(3) + ")"; ctx.stroke(chemin);
+  ctx.restore();
+}
+
+/** Flèche lumineuse (coordonnées écran). */
+function flecheNeon(ctx, x0, y0, x1, y1, rgb, lw, tete) {
+  const dx = x1 - x0, dy = y1 - y0, L = Math.hypot(dx, dy);
+  if (L < 0.5) return;
+  const t = Math.min(tete, 0.45 * L), ux = dx / L, uy = dy / L;
+  const tige = new Path2D();
+  tige.moveTo(x0, y0); tige.lineTo(x1 - ux * t * 0.8, y1 - uy * t * 0.8);
+  traitNeon(ctx, tige, rgb, lw);
+  const pointe = new Path2D();
+  pointe.moveTo(x1, y1);
+  pointe.lineTo(x1 - ux * t - uy * t * 0.48, y1 - uy * t + ux * t * 0.48);
+  pointe.lineTo(x1 - ux * t + uy * t * 0.48, y1 - uy * t - ux * t * 0.48);
+  pointe.closePath();
+  ctx.save();
+  ctx.globalCompositeOperation = "lighter";
+  ctx.shadowColor = "rgb(" + rgb + ")"; ctx.shadowBlur = 16;
+  ctx.fillStyle = "rgb(" + rgb + ")"; ctx.fill(pointe);
+  ctx.shadowBlur = 0; ctx.fillStyle = "rgba(255,255,255,0.45)"; ctx.fill(pointe);
+  ctx.restore();
+}
+
+/** Point lumineux (halo radial). */
+function pointNeon(ctx, x, y, r, rgb, a) {
+  const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+  g.addColorStop(0, "rgba(255,255,255," + a + ")");
+  g.addColorStop(0.25, "rgba(" + rgb + "," + (0.8 * a).toFixed(3) + ")");
+  g.addColorStop(1, "rgba(" + rgb + ",0)");
+  ctx.save(); ctx.globalCompositeOperation = "lighter";
+  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r, 0, 2 * Math.PI); ctx.fill();
+  ctx.restore();
+}
+
+/** Légende sur fond sombre translucide. */
+function legendeSombre(ctx, x, y, items, o) {
+  o = o || {};
+  ctx.save();
+  ctx.font = (o.taille || 12) + "px system-ui, sans-serif";
+  const larg = Math.max(...items.map((it) => ctx.measureText(it[0]).width)) + 40;
+  const h = items.length * 19 + 8;
+  if (o.droite) x -= larg;
+  ctx.fillStyle = "rgba(6,10,30,0.72)";
+  ctx.strokeStyle = "rgba(140,170,240,0.35)";
+  ctx.beginPath(); ctx.roundRect(x, y, larg, h, 6); ctx.fill(); ctx.stroke();
+  items.forEach(([txt, rgb, tirets], i) => {
+    const yy = y + 13 + 19 * i;
+    const p = new Path2D(); p.moveTo(x + 8, yy); p.lineTo(x + 30, yy);
+    if (tirets) {
+      ctx.save(); ctx.setLineDash(tirets); ctx.lineWidth = 1.5;
+      ctx.strokeStyle = "rgba(" + rgb + ",0.8)"; ctx.stroke(p); ctx.restore();
+    } else traitNeon(ctx, p, rgb, 2);
+    ctx.fillStyle = TEXTE_CLAIR; ctx.textBaseline = "middle";
+    ctx.fillText(txt, x + 36, yy);
+  });
+  ctx.restore();
+}
+
+// ------------------------------------------------------------- vue 3D
+function dessiner3D(o) {
+  const ctx = o.ctx;
+  fondCosmos(o);
+  const P = projection3D(vue, o.w, o.h, [ZMAX / 2, 0, 0], Math.min(o.w / (ZMAX * 1.35), o.h / 3.3));
+  const t = etat.t;
+  const chemin = (pts) => { const c = new Path2D(); c.moveTo(pts[0][0], pts[0][1]); for (let i = 1; i < pts.length; i++) c.lineTo(pts[i][0], pts[i][1]); return c; };
+  const ecrire = (p, s) => {
+    const q = P(p);
+    ctx.save(); ctx.font = "15px system-ui, sans-serif"; ctx.fillStyle = TEXTE_CLAIR;
+    ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.shadowColor = "rgba(150,185,255,0.9)"; ctx.shadowBlur = 8;
+    ctx.fillText(s, q[0], q[1]); ctx.restore();
+  };
+  // axes x et y (discrets)
+  ctx.save();
+  ctx.strokeStyle = "rgba(170,190,235,0.5)"; ctx.lineWidth = 1;
+  for (const b of [[0, 1.3, 0], [0, 0, 1.3]]) {
+    const a = P([0, 0, 0]), q = P(b);
+    ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(q[0], q[1]); ctx.stroke();
+  }
+  ctx.restore();
+  ecrire([0, 1.42, 0], "x"); ecrire([0, 0, 1.42], "y");
+  // axe z lumineux: faisceau, flèche de direction et impulsions qui avancent à c
+  if (etat.axe) {
+    const zf = ZMAX * 1.12;
+    const a = P([-0.08 * ZMAX, 0, 0]), b = P([zf, 0, 0]);
+    traitNeon(ctx, chemin([a, b]), RGB_AXE, 1.3, 0.8);
+    const b0 = P([zf - 0.12, 0, 0]);
+    flecheNeon(ctx, b0[0], b0[1], b[0] + (b[0] - b0[0]) * 0.6, b[1] + (b[1] - b0[1]) * 0.6, RGB_AXE, 1.6, 14);
+    const pas = 0.5 * LAMBDA, dec = ((t / T) * LAMBDA) % pas;
+    for (let z = dec; z < zf; z += pas) {
+      const bord = Math.min(1, z / 0.3, (zf - z) / 0.3);
+      const q = P([z, 0, 0]);
+      pointNeon(ctx, q[0], q[1], 11, RGB_AXE, (0.75 * bord).toFixed(3));
+    }
+  } else {
+    const a = P([0, 0, 0]), b = P([ZMAX * 1.08, 0, 0]);
+    ctx.save(); ctx.strokeStyle = "rgba(170,190,235,0.6)"; ctx.lineWidth = 1.3;
+    ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke(); ctx.restore();
+  }
+  ecrire([ZMAX * 1.17, 0, 0.12], "z");
+  // champs: nappes translucides, vecteurs, courbes des extrémités
+  const champs = [];
+  if (etat.voirB) champs.push([champB, RGB_B]);
+  if (etat.voirE) champs.push([champE, RGB_E]);
+  for (const [F, rgb] of champs) {
+    const axe = [], bout = [], amp = [];
+    for (let i = 0; i < NCB; i++) {
+      const z = ZMAX * i / (NCB - 1), f = F(z, t);
+      axe.push(P([z, 0, 0])); bout.push(P([z, f[0], f[1]])); amp.push(Math.hypot(f[0], f[1]));
+    }
+    if (etat.nappes) {
+      ctx.save(); ctx.globalCompositeOperation = "lighter";
+      for (let i = 0; i < NCB - 1; i++) {
+        const m = 0.5 * (amp[i] + amp[i + 1]);
+        ctx.fillStyle = "rgba(" + rgb + "," + (0.07 + 0.2 * m).toFixed(3) + ")";
+        ctx.beginPath();
+        ctx.moveTo(axe[i][0], axe[i][1]); ctx.lineTo(bout[i][0], bout[i][1]);
+        ctx.lineTo(bout[i + 1][0], bout[i + 1][1]); ctx.lineTo(axe[i + 1][0], axe[i + 1][1]);
+        ctx.closePath(); ctx.fill();
+      }
+      ctx.restore();
+    }
+    ctx.save(); ctx.globalCompositeOperation = "lighter";
+    ctx.strokeStyle = "rgba(" + rgb + ",0.45)"; ctx.lineWidth = 1.1; ctx.lineCap = "round";
+    ctx.beginPath();
+    for (let j = 0; j < NFL; j++) {
+      const i = Math.round(j * (NCB - 1) / (NFL - 1));
+      ctx.moveTo(axe[i][0], axe[i][1]); ctx.lineTo(bout[i][0], bout[i][1]);
+    }
+    ctx.stroke(); ctx.restore();
+    if (etat.courbes) traitNeon(ctx, chemin(bout), rgb, 2.2);
+  }
+  // vecteurs du plan z = 0
+  const o0 = P([0, 0, 0]);
+  if (etat.voirB) { const b = champB(0, t), q = P([0, b[0], b[1]]); flecheNeon(ctx, o0[0], o0[1], q[0], q[1], RGB_B, 3.2, 15); }
+  if (etat.voirE) { const e = champE(0, t), q = P([0, e[0], e[1]]); flecheNeon(ctx, o0[0], o0[1], q[0], q[1], RGB_E, 3.2, 15); }
+  legendeSombre(ctx, 12, 12, [["E", RGB_E], ["c B", RGB_B]], { taille: 13 });
+  texte(ctx, "Vue orientable à la souris (glisser), zoom à la molette", o.w - 10, o.h - 10,
+        { align: "right", taille: 11, couleur: TEXTE_DOUX });
+}
+
+// ------------------------------------------------------------- plan z = 0
 function dessinerPlan(o) {
   const ctx = o.ctx;
-  o.effacer();
-  const c = Math.min(o.w - 70, o.h - 110);
-  const R = repere(ctx, { x: (o.w - c) / 2 + 10, y: 62, w: c, h: c }, -1.25, 1.25, -1.25, 1.25,
-                   { xlabel: "x", ylabel: "y", decY: 32 });
-  texte(ctx, "Plan z = 0, vu par l'observateur", o.w / 2, 22, { align: "center", gras: true });
-  texte(ctx, "qui reçoit l'onde (u_z pointe vers lui)", o.w / 2, 40, { align: "center", gras: true });
-  ctx.save(); clipper(ctx, R);
-  ctx.strokeStyle = "#999"; ctx.lineWidth = 1;
-  ctx.beginPath(); ctx.moveTo(R.X(-1.25), R.Y(0)); ctx.lineTo(R.X(1.25), R.Y(0));
-  ctx.moveTo(R.X(0), R.Y(-1.25)); ctx.lineTo(R.X(0), R.Y(1.25)); ctx.stroke();
+  fondCosmos(o);
+  const c = Math.min(o.w - 70, o.h - 110), L = 1.25;
+  const cad = { x: (o.w - c) / 2 + 10, y: 62, w: c, h: c };
+  const X = (u) => cad.x + (u + L) / (2 * L) * c, Y = (v) => cad.y + c - (v + L) / (2 * L) * c;
+  // titre
+  ctx.save();
+  ctx.font = "bold 12.5px system-ui, sans-serif"; ctx.fillStyle = TEXTE_CLAIR; ctx.textAlign = "center";
+  ctx.fillText("Plan z = 0, vu par l'observateur", o.w / 2, 22);
+  ctx.fillText("qui reçoit l'onde (u_z pointe vers lui)", o.w / 2, 40);
   ctx.restore();
-  const xs = [], ys = [];
-  for (let i = 0; i <= 200; i++) { const [ex, ey] = champE(0, T * i / 200); xs.push(ex); ys.push(ey); }
-  courbe(ctx, R, xs, ys, ROUGE, 1.2, [5, 4]);
+  // cadre, grille et graduations
+  ctx.save();
+  ctx.fillStyle = "rgba(4,8,26,0.55)"; ctx.fillRect(cad.x, cad.y, c, c);
+  const g = graduations(-L, L, Math.max(2, c / 85));
+  ctx.strokeStyle = "rgba(120,150,235,0.13)"; ctx.lineWidth = 1;
+  ctx.beginPath();
+  for (const v of g.vals) {
+    const px = Math.round(X(v)) + 0.5, py = Math.round(Y(v)) + 0.5;
+    ctx.moveTo(px, cad.y); ctx.lineTo(px, cad.y + c); ctx.moveTo(cad.x, py); ctx.lineTo(cad.x + c, py);
+  }
+  ctx.stroke();
+  ctx.strokeStyle = "rgba(170,190,235,0.45)";
+  ctx.beginPath(); ctx.moveTo(X(-L), Y(0)); ctx.lineTo(X(L), Y(0)); ctx.moveTo(X(0), Y(-L)); ctx.lineTo(X(0), Y(L)); ctx.stroke();
+  ctx.strokeStyle = "rgba(140,170,240,0.4)"; ctx.strokeRect(cad.x + 0.5, cad.y + 0.5, c, c);
+  ctx.fillStyle = TEXTE_DOUX; ctx.font = "11px system-ui, sans-serif";
+  ctx.textAlign = "center"; ctx.textBaseline = "top";
+  for (const v of g.vals) ctx.fillText(fmt(v, g.dec), X(v), cad.y + c + 3);
+  ctx.textAlign = "right"; ctx.textBaseline = "middle";
+  for (const v of g.vals) ctx.fillText(fmt(v, g.dec), cad.x - 4, Y(v));
+  ctx.font = "12px system-ui, sans-serif"; ctx.fillStyle = TEXTE_CLAIR;
+  ctx.textAlign = "center"; ctx.textBaseline = "top"; ctx.fillText("x", cad.x + c / 2, cad.y + c + 18);
+  ctx.textAlign = "right"; ctx.textBaseline = "middle"; ctx.fillText("y", cad.x - 32, cad.y + c / 2);
+  ctx.restore();
+  ctx.save();
+  ctx.beginPath(); ctx.rect(cad.x, cad.y, c, c); ctx.clip();
+  // trajectoire complète de l'extrémité de E (pointillés discrets)
+  ctx.save();
+  ctx.setLineDash([5, 5]); ctx.lineWidth = 1.2; ctx.strokeStyle = "rgba(" + RGB_E + ",0.4)";
+  ctx.beginPath();
+  for (let i = 0; i <= 200; i++) { const [ex, ey] = champE(0, T * i / 200); if (i) ctx.lineTo(X(ex), Y(ey)); else ctx.moveTo(X(ex), Y(ey)); }
+  ctx.stroke(); ctx.restore();
+  // sillage de l'extrémité de E (positions aux instants précédents)
+  if (etat.voirE && etat.sillage) {
+    const N = 70, D = 0.6 * T;
+    let prec = champE(0, etat.t);
+    for (let j = 1; j <= N; j++) {
+      const f = 1 - j / N, q = champE(0, etat.t - D * j / N);
+      const p = new Path2D(); p.moveTo(X(prec[0]), Y(prec[1])); p.lineTo(X(q[0]), Y(q[1]));
+      traitNeon(ctx, p, RGB_E, 1 + 3.5 * f, f * f);
+      prec = q;
+    }
+  }
   const e = champE(0, etat.t), b = champB(0, etat.t);
-  if (etat.voirB) fleche(ctx, R.X(0), R.Y(0), R.X(b[0]), R.Y(b[1]), "#1f63c6", 3, 13);
-  if (etat.voirE) fleche(ctx, R.X(0), R.Y(0), R.X(e[0]), R.Y(e[1]), "#d32f2f", 3, 13);
-  legende(ctx, R.cadre.x + R.cadre.w - 6, R.cadre.y + 6,
-          [["E", "#d32f2f"], ["c B", "#1f63c6"], ["trajectoire de E", ROUGE, [5, 4]]], { droite: true });
+  if (etat.voirB) flecheNeon(ctx, X(0), Y(0), X(b[0]), Y(b[1]), RGB_B, 3, 14);
+  if (etat.voirE) {
+    flecheNeon(ctx, X(0), Y(0), X(e[0]), Y(e[1]), RGB_E, 3, 14);
+    pointNeon(ctx, X(e[0]), Y(e[1]), 14, RGB_E, 0.9);
+  }
+  ctx.restore();
+  legendeSombre(ctx, cad.x + c - 6, cad.y + 6,
+    [["E", RGB_E], ["c B", RGB_B], ["trajectoire de E", RGB_E, [5, 4]]], { droite: true });
 }
 
 // ------------------------------------------------------------- interface
@@ -801,8 +1004,9 @@ const cA = curseur(sP, { label: "α (°): tan α = E<sub>0y</sub>/E<sub>0x</sub>
 const cP = curseur(sP, { label: "φ (°): déphasage de E<sub>y</sub>", min: -180, max: 180,
   val: etat.phi, pas: 1, onchange: (v) => { etat.phi = v; rPre.set(4, true); maj(); } });
 const info = el("div", { class: "info" }, sP);
-cases(panneau, "Affichage", [["champ E", true], ["champ B", true], ["courbes des extrémités", true]],
-  (i, b) => { etat[["voirE", "voirB", "courbes"][i]] = b; dessiner3D(cv3); dessinerPlan(cvP); });
+cases(panneau, "Affichage", [["champ E", true], ["champ B", true], ["courbes des extrémités", true],
+  ["nappes translucides", true], ["axe z lumineux", true], ["sillage de E (plan d'onde)", true]],
+  (i, b) => { etat[["voirE", "voirB", "courbes", "nappes", "axe", "sillage"][i]] = b; dessiner3D(cv3); dessinerPlan(cvP); });
 const sA = section(panneau, "Animation");
 curseur(sA, { label: "vitesse", min: 0.1, max: 3, val: 1, pas: 0.1, onchange: (v) => { etat.vitesse = v; } });
 const bb = boutons(sA);
