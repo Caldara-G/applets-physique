@@ -80,6 +80,7 @@ button.b:disabled { opacity: 0.45; cursor: default; }
   </div>
   <div id="panneau"></div>
 </div>
+<script src="neon.js"></script>
 <script>
 "use strict";
 /* ======================================================================
@@ -261,9 +262,10 @@ function canevas(conteneur, dessiner) {
     if (obj.dessiner) obj.dessiner(obj);
   }
   obj.effacer = (fond) => {
-    ctx.fillStyle = fond || "#fff";
-    ctx.fillRect(0, 0, obj.w, obj.h);
+    if (fond && fond !== "#fff") { neonRemplir(ctx, fond); ctx.fillRect(0, 0, obj.w, obj.h); }
+    else fondNuit(obj);
   };
+  neonInscrire(obj);
   new ResizeObserver(taille).observe(conteneur);
   taille();
   return obj;
@@ -348,9 +350,9 @@ const cv = canevas(document.getElementById("z_vue"), () => {});
 let V = null;
 function cadrer() { const k = Math.min(cv.w / 11.5, cv.h / 6); V = { k, X: (P) => [cv.w / 2 + k * P[0], cv.h * 0.42 - k * P[1]] }; }
 function poly(ctx, pts, coul, larg, tirets, fermer, fond) {
-  ctx.save(); ctx.strokeStyle = coul; ctx.lineWidth = larg; ctx.setLineDash(tirets || []); ctx.beginPath();
+  ctx.save(); neonTrace(ctx, coul); ctx.lineWidth = larg; ctx.setLineDash(tirets || []); ctx.beginPath();
   pts.forEach((P, i) => { const [x, y] = V.X(P); if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y); });
-  if (fermer) ctx.closePath(); if (fond) { ctx.fillStyle = fond; ctx.fill(); } if (coul) ctx.stroke(); ctx.restore();
+  if (fermer) ctx.closePath(); if (fond) { neonRemplir(ctx, fond); ctx.fill(); } if (coul) ctx.stroke(); ctx.restore();
 }
 /** Contour de la portion de conduite entre s1 et s2. */
 function contour(s1, s2) {
@@ -360,7 +362,7 @@ function contour(s1, s2) {
 }
 function fl(ctx, A, B, coul, larg, texte) {
   const [x1, y1] = V.X(A), [x2, y2] = V.X(B), a = Math.atan2(y2 - y1, x2 - x1);
-  ctx.save(); ctx.strokeStyle = coul; ctx.fillStyle = coul; ctx.lineWidth = larg;
+  ctx.save(); neonTrace(ctx, coul); neonRemplir(ctx, coul); ctx.lineWidth = larg;
   ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2 - 9 * Math.cos(a), y2 - 9 * Math.sin(a)); ctx.stroke();
   ctx.beginPath(); ctx.moveTo(x2, y2); ctx.lineTo(x2 - 13 * Math.cos(a - 0.4), y2 - 13 * Math.sin(a - 0.4));
   ctx.lineTo(x2 - 13 * Math.cos(a + 0.4), y2 - 13 * Math.sin(a + 0.4)); ctx.closePath(); ctx.fill();
@@ -380,7 +382,7 @@ function texteIndices(ctx, x, y, t, police) {
   let xx = x - L / 2; ctx.textAlign = "left";
   morceaux.forEach(([m, ind]) => { ctx.font = ind ? petite : police; ctx.fillText(m, xx, y + (ind ? taille * 0.3 : 0)); xx += ctx.measureText(m).width; });
 }
-function lab(ctx, P, t, coul, police) { const [x, y] = V.X(P); ctx.save(); ctx.fillStyle = coul; texteIndices(ctx, x, y, t, police || "bold 14px system-ui"); ctx.restore(); }
+function lab(ctx, P, t, coul, police) { const [x, y] = V.X(P); ctx.save(); neonRemplir(ctx, coul); texteIndices(ctx, x, y, t, police || "bold 14px system-ui"); ctx.restore(); }
 
 function dessiner() {
   const ctx = cv.ctx; cv.effacer("#fff"); cadrer();
@@ -399,7 +401,7 @@ function dessiner() {
     const s = s0 + dec + (dy + 0.3) * 0.15; if (s < 0 || s > LT) continue;
     const C = cE(s), [x, y] = V.X([C[0], C[1] + dy]);
     const dansEtoile = e >= 1 && s0 + (dy + 0.3) * 0.15 >= SE - D && s0 + (dy + 0.3) * 0.15 <= SS;
-    ctx.fillStyle = dansEtoile ? COUL.etoile : COUL.part; ctx.globalAlpha = dansEtoile ? 1 : 0.55;
+    neonRemplir(ctx, dansEtoile ? COUL.etoile : COUL.part); ctx.globalAlpha = dansEtoile ? 1 : 0.55;
     ctx.beginPath(); ctx.arc(x, y, 3, 0, 2 * Math.PI); ctx.fill(); ctx.globalAlpha = 1;
   }
   // parois
@@ -408,12 +410,12 @@ function dessiner() {
   poly(ctx, haut, COUL.tube, 3); poly(ctx, bas, COUL.tube, 3);
   // machine
   const [mx1, my1] = V.X([-1.4, 1.75]), [mx2, my2] = V.X([1.4, -0.95]);
-  ctx.save(); ctx.globalAlpha = 0.85; ctx.fillStyle = "#f5f5f5"; ctx.fillRect(mx1, my1, mx2 - mx1, my2 - my1); ctx.globalAlpha = 1;
-  ctx.strokeStyle = "#777"; ctx.lineWidth = 2; ctx.strokeRect(mx1, my1, mx2 - mx1, my2 - my1);
-  ctx.fillStyle = "#555"; ctx.font = "bold 14px system-ui"; ctx.textAlign = "center"; ctx.fillText("machine", (mx1 + mx2) / 2, my1 + 20);
+  ctx.save(); ctx.globalAlpha = 0.85; neonRemplir(ctx, "#f5f5f5"); ctx.fillRect(mx1, my1, mx2 - mx1, my2 - my1); ctx.globalAlpha = 1;
+  neonTrace(ctx, "#777"); ctx.lineWidth = 2; ctx.strokeRect(mx1, my1, mx2 - mx1, my2 - my1);
+  neonRemplir(ctx, "#555"); ctx.font = "bold 14px system-ui"; ctx.textAlign = "center"; ctx.fillText("machine", (mx1 + mx2) / 2, my1 + 20);
   // hélice
   const [hx, hy] = V.X([0, 0.25]), ang = p.t * 3;
-  for (let k = 0; k < 3; k++) { const a = ang + k * 2 * Math.PI / 3; ctx.beginPath(); ctx.ellipse(hx + 18 * Math.cos(a), hy + 18 * Math.sin(a), 16, 6, a, 0, 2 * Math.PI); ctx.fillStyle = "#b0bec5"; ctx.fill(); }
+  for (let k = 0; k < 3; k++) { const a = ang + k * 2 * Math.PI / 3; ctx.beginPath(); ctx.ellipse(hx + 18 * Math.cos(a), hy + 18 * Math.sin(a), 16, 6, a, 0, 2 * Math.PI); neonRemplir(ctx, "#b0bec5"); ctx.fill(); }
   ctx.restore();
   // Σ (volume de contrôle)
   const sig = contour(SE, SS);
@@ -433,7 +435,7 @@ function dessiner() {
   if (e === 3) {
     const pts = contour(SE, SS); ctx.save(); ctx.beginPath();
     pts.forEach((P, i) => { const [x, y] = V.X(P); if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y); }); ctx.closePath(); ctx.clip();
-    ctx.strokeStyle = "rgba(46,125,50,0.35)"; ctx.lineWidth = 1;
+    neonTrace(ctx, "rgba(46,125,50,0.35)"); ctx.lineWidth = 1;
     for (let x = -cv.h; x < cv.w; x += 12) { ctx.beginPath(); ctx.moveTo(x, cv.h); ctx.lineTo(x + cv.h, 0); ctx.stroke(); }
     ctx.restore();
     lab(ctx, [0, -2.05], "contenu de Σ: identique à t et t + dt", COUL.sig, "13px system-ui");
@@ -447,9 +449,9 @@ function dessiner() {
     fl(ctx, [1.95, 1.6], [1.45, 1.2], COUL.q, 3, ""); lab(ctx, [2.3, 1.7], "q", COUL.q);
   }
   if (e === 5) {
-    ctx.save(); ctx.fillStyle = "#fffbe6"; ctx.strokeStyle = "#e0c060"; const bx = cv.w / 2 - 190, by = cv.h - 70;
+    ctx.save(); neonRemplir(ctx, "#fffbe6"); neonTrace(ctx, "#e0c060"); const bx = cv.w / 2 - 190, by = cv.h - 70;
     ctx.fillRect(bx, by, 380, 46); ctx.strokeRect(bx, by, 380, 46);
-    ctx.fillStyle = "#222"; texteIndices(ctx, cv.w / 2, by + 30, "Δh + Δe_c + Δe_p = w_u + q", "bold 19px 'Times New Roman', serif"); ctx.restore();
+    neonRemplir(ctx, "#222"); texteIndices(ctx, cv.w / 2, by + 30, "Δh + Δe_c + Δe_p = w_u + q", "bold 19px 'Times New Roman', serif"); ctx.restore();
   }
 }
 

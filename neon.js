@@ -38,8 +38,7 @@ function neonBasculer(sombre) {
   neonAppliquer();
   NEON_RAPPELS.forEach(function (f) { f(); });
   NEON_CANEVAS.forEach(function (o) { o._fondCle = null; if (o.dessiner) o.dessiner(o); });
-  var b = document.querySelector(".neon-bascule");
-  if (b) neonMajBouton(b);
+  neonMajBoutons();
 }
 
 // ------------------------------------------------------------------ correspondances de couleurs
@@ -177,6 +176,17 @@ function cl(c) {
 }
 /** Couleur d'ombre portée (halo de texte): aucune en thème clair. */
 function ombre(c) { return NEON_SOMBRE ? c : "rgba(0,0,0,0)"; }
+
+/** [palette d'origine] couleur de trait + lueur (ombre colorée) si la couleur est vive, en thème sombre.
+    Pour les applets qui dessinent directement avec ctx.stroke(). */
+function neonTrace(ctx, c) {
+  ctx.strokeStyle = nc(c);
+  var n = rgbNeon(c);
+  if (n) { ctx.shadowColor = "rgba(" + n[0] + "," + Math.min(1, 0.9 * n[1]) + ")"; ctx.shadowBlur = 9; }
+  else ctx.shadowBlur = 0;
+}
+/** [palette d'origine] couleur de remplissage, sans lueur. */
+function neonRemplir(ctx, c) { ctx.fillStyle = nc(c); ctx.shadowBlur = 0; }
 
 // ------------------------------------------------------------------ fonds
 function neonCache(o, dessin) {
@@ -342,37 +352,128 @@ function legendeSombre(ctx, x, y, items, o) {
   ctx.restore();
 }
 
-// ------------------------------------------------------------------ interrupteur clair / sombre
+// ------------------------------------------------------------------ mode vidéoprojecteur
+/* Traits et textes des canevas agrandis (pour la lecture au fond de la salle), panneau de réglages
+   masquable. Réalisé une fois pour toutes en interceptant ctx.lineWidth et ctx.font. */
+var NEON_OPTS = (document.currentScript && document.currentScript.dataset) || {};
+var NEON_PROJ = (function () { try { return localStorage.getItem("mpm-proj") === "1"; } catch (e) { return false; } })();
+var NEON_K_TRAIT = 1.6, NEON_K_TEXTE = 1.3;
 (function () {
-  var css = document.createElement("style");
-  css.textContent = [
-    "html:not(.theme-clair) .zone{background:#02040d;border-color:#1c2446}",
-    "html:not(.theme-clair) #principal .filigrane{background:rgba(6,10,30,0.75);color:#a9bcff;border-color:rgba(140,170,240,0.45)}",
+  var P = window.CanvasRenderingContext2D && CanvasRenderingContext2D.prototype;
+  if (!P) return;
+  var dl = Object.getOwnPropertyDescriptor(P, "lineWidth"), df = Object.getOwnPropertyDescriptor(P, "font");
+  if (!dl || !df || !dl.set || !df.set) return;
+  Object.defineProperty(P, "lineWidth", { configurable: true, enumerable: dl.enumerable,
+    get: function () { var v = dl.get.call(this); return NEON_PROJ ? v / NEON_K_TRAIT : v; },
+    set: function (v) { dl.set.call(this, NEON_PROJ && isFinite(v) ? v * NEON_K_TRAIT : v); } });
+  var origine = new Map();   // police agrandie (normalisée par le navigateur) -> police demandée
+  Object.defineProperty(P, "font", { configurable: true, enumerable: df.enumerable,
+    get: function () { var f = df.get.call(this); return origine.get(f) || f; },
+    set: function (v) {
+      if (!NEON_PROJ || typeof v !== "string") { df.set.call(this, v); return; }
+      df.set.call(this, v.replace(/(\d+(?:\.\d+)?)px/, function (m, n) { return (n * NEON_K_TEXTE).toFixed(1) + "px"; }));
+      var f = df.get.call(this);
+      if (origine.size < 2000 && f !== v) origine.set(f, v);
+    } });
+})();
+function neonToutRedessiner() {
+  NEON_RAPPELS.forEach(function (f) { f(); });
+  NEON_CANEVAS.forEach(function (o) { o._fondCle = null; if (o.dessiner) o.dessiner(o); });
+  window.dispatchEvent(new Event("resize"));   // applets qui se redessinent au redimensionnement
+}
+function neonProjecteur(on) {
+  NEON_PROJ = on;
+  try { localStorage.setItem("mpm-proj", on ? "1" : "0"); } catch (e) { /* stockage indisponible */ }
+  document.documentElement.classList.toggle("neon-proj", on);
+  if (!on) document.body.classList.remove("neon-sans-panneau");
+  neonMajBoutons();
+  neonToutRedessiner();
+}
+document.documentElement.classList.toggle("neon-proj", NEON_PROJ);
+
+// ------------------------------------------------------------------ boutons
+(function () {
+  var regles = [
     ".neon-bascule{display:inline-flex;align-items:center;justify-content:center;flex:none;width:26px;height:22px;padding:0;",
     "  font:inherit;font-size:13px;line-height:1;color:#3b5f96;background:#fff;border:1px solid #c9d3e2;border-radius:12px;cursor:pointer}",
     ".neon-bascule:hover{border-color:#7f9fcf}",
     ".neon-bascule svg{width:14px;height:14px}",
+    ".neon-bascule[aria-pressed=true]{background:#dce7f7;border-color:#7f9fcf}",
     "#panneau .haut{gap:5px}",
     "#panneau .haut .retour,#panneau .haut .etiquette{white-space:nowrap}",
-    "#panneau .haut .mt-bascule .mt-txt{display:none}"   /* place pour le bouton clair/sombre: icône seule (infobulle conservée) */
-  ].join("\n");
+    "#panneau .haut .mt-bascule .mt-txt{display:none}",
+    ".neon-panneau{position:fixed;left:10px;bottom:10px;z-index:60;display:none;font:13px system-ui,sans-serif;padding:5px 10px;",
+    "  border-radius:14px;border:1px solid rgba(140,170,240,0.5);background:rgba(6,10,30,0.7);color:#cfdcff;cursor:pointer;opacity:.55}",
+    ".neon-panneau:hover{opacity:1}",
+    "html.theme-clair .neon-panneau{background:rgba(255,255,255,0.85);color:#3b5f96;border-color:#c9d3e2}",
+    "html.neon-proj .neon-panneau{display:block}",
+    "body.neon-sans-panneau #panneau{display:none !important}",
+    ".neon-reglages{display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center;margin:6px 0 14px;padding:8px 12px;",
+    "  background:#fff;border:1px solid #dfe3ea;border-radius:8px;font-size:13.5px;color:#333}",
+    ".neon-reglages b{color:#3b5f96}",
+    ".neon-reglages label{display:inline-flex;align-items:center;gap:6px;cursor:pointer}",
+    ".neon-reglages small{color:#777;flex-basis:100%}"
+  ];
+  if (!NEON_OPTS.sansTheme && NEON_OPTS.mode !== "sommaire") regles.push(
+    "html:not(.theme-clair) .zone{background:#02040d;border-color:#1c2446}",
+    "html:not(.theme-clair) #principal .filigrane{background:rgba(6,10,30,0.75);color:#a9bcff;border-color:rgba(140,170,240,0.45)}");
+  var css = document.createElement("style");
+  css.textContent = regles.join("\n");
   document.head.appendChild(css);
 })();
 var NEON_LUNE = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10.5 1.5a6.5 6.5 0 1 0 4 11.6A6 6 0 0 1 10.5 1.5z" fill="#1d2a52"/></svg>';
 var NEON_SOLEIL = '<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="3.2" fill="#f2a900"/>' +
   '<g stroke="#f2a900" stroke-width="1.5" stroke-linecap="round"><path d="M8 1v2M8 13v2M1 8h2M13 8h2M3 3l1.4 1.4M11.6 11.6L13 13M3 13l1.4-1.4M11.6 4.4L13 3"/></g></svg>';
-function neonMajBouton(b) {
+var NEON_PROJO = '<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="1.5" y="5" width="10" height="7" rx="1.5" fill="none" stroke="#3b5f96" stroke-width="1.4"/>' +
+  '<circle cx="5.5" cy="8.5" r="1.8" fill="#3b5f96"/><path d="M11.5 7l3.5-2v7l-3.5-2z" fill="#3b5f96"/></svg>';
+function neonMajBouton(b) {   // bouton clair / sombre
   b.innerHTML = NEON_SOMBRE ? NEON_SOLEIL : NEON_LUNE;
   b.title = NEON_SOMBRE ? "Passer en thème clair (fond blanc)" : "Passer en thème sombre (néon)";
   b.setAttribute("aria-label", b.title);
 }
-document.addEventListener("DOMContentLoaded", function () {
-  var haut = document.querySelector("#panneau .haut") || document.querySelector(".haut");
-  if (!haut) return;
+function neonMajBoutons() {
+  var b = document.querySelector(".neon-bascule.theme"); if (b) neonMajBouton(b);
+  var p = document.querySelector(".neon-bascule.projo");
+  if (p) { p.setAttribute("aria-pressed", NEON_PROJ ? "true" : "false");
+    p.title = NEON_PROJ ? "Quitter le mode vidéoprojecteur" : "Mode vidéoprojecteur: traits épais, textes agrandis, panneau masquable"; }
+  var q = document.querySelector(".neon-panneau");
+  if (q) q.textContent = document.body.classList.contains("neon-sans-panneau") ? "☰ Réglages" : "Masquer les réglages ⇥";
+  var c1 = document.getElementById("neon-c-theme"); if (c1) c1.checked = NEON_SOMBRE;
+  var c2 = document.getElementById("neon-c-proj"); if (c2) c2.checked = NEON_PROJ;
+}
+function neonBouton(cls, onclick) {
   var b = document.createElement("button");
-  b.type = "button"; b.className = "neon-bascule";
-  neonMajBouton(b);
-  b.addEventListener("click", function () { neonBasculer(!NEON_SOMBRE); });
-  var et = haut.querySelector(".etiquette");
-  if (et && et.parentNode === haut) haut.insertBefore(b, et); else haut.appendChild(b);
+  b.type = "button"; b.className = "neon-bascule " + cls;
+  b.addEventListener("click", onclick);
+  return b;
+}
+document.addEventListener("DOMContentLoaded", function () {
+  if (NEON_OPTS.mode === "sommaire") {   // index.html, animations.html: réglages communs à toutes les applets
+    var h1 = document.querySelector("h1"); if (!h1) return;
+    var r = document.createElement("div"); r.className = "neon-reglages";
+    r.innerHTML = '<b>Réglages des applets</b>' +
+      '<label><input type="checkbox" id="neon-c-theme"> thème sombre (néon)</label>' +
+      '<label><input type="checkbox" id="neon-c-proj"> mode vidéoprojecteur</label>' +
+      '<small>Mémorisés dans ce navigateur pour toutes les applets; modifiables aussi dans chaque applet (☀/☾ et 📽).</small>';
+    var apres = h1.nextElementSibling && h1.nextElementSibling.classList.contains("sous") ? h1.nextElementSibling : h1;
+    apres.parentNode.insertBefore(r, apres.nextSibling);
+    document.getElementById("neon-c-theme").addEventListener("change", function (e) { neonBasculer(e.target.checked); });
+    document.getElementById("neon-c-proj").addEventListener("change", function (e) { neonProjecteur(e.target.checked); });
+    neonMajBoutons();
+    return;
+  }
+  var haut = document.querySelector("#panneau .haut") || document.querySelector(".haut");
+  if (haut) {
+    var et = haut.querySelector(".etiquette");
+    var poser = function (b) { if (et && et.parentNode === haut) haut.insertBefore(b, et); else haut.appendChild(b); };
+    if (!NEON_OPTS.sansTheme) poser(neonBouton("theme", function () { neonBasculer(!NEON_SOMBRE); }));
+    var pj = neonBouton("projo", function () { neonProjecteur(!NEON_PROJ); });
+    pj.innerHTML = NEON_PROJO; poser(pj);
+  }
+  if (document.getElementById("panneau")) {
+    var q = document.createElement("button"); q.type = "button"; q.className = "neon-panneau";
+    q.addEventListener("click", function () { document.body.classList.toggle("neon-sans-panneau"); neonMajBoutons(); window.dispatchEvent(new Event("resize")); });
+    document.body.appendChild(q);
+  }
+  neonMajBoutons();
 });

@@ -80,6 +80,7 @@ button.b:disabled { opacity: 0.45; cursor: default; }
   </div>
   <div id="panneau"></div>
 </div>
+<script src="neon.js"></script>
 <script>
 "use strict";
 /* ======================================================================
@@ -261,9 +262,10 @@ function canevas(conteneur, dessiner) {
     if (obj.dessiner) obj.dessiner(obj);
   }
   obj.effacer = (fond) => {
-    ctx.fillStyle = fond || "#fff";
-    ctx.fillRect(0, 0, obj.w, obj.h);
+    if (fond && fond !== "#fff") { ctx.fillStyle = nc(fond); ctx.fillRect(0, 0, obj.w, obj.h); }
+    else fondNuit(obj);
   };
+  neonInscrire(obj);
   new ResizeObserver(taille).observe(conteneur);
   taille();
   return obj;
@@ -292,24 +294,47 @@ function texteIndices(ctx, x, y, t, police, aligne) {
   let xx = aligne === "g" ? x : aligne === "d" ? x - L : x - L / 2; ctx.textAlign = "left";
   morceaux.forEach(([m, ind]) => { ctx.font = ind ? petite : police; ctx.fillText(m, xx, y + (ind ? taille * 0.3 : 0)); xx += ctx.measureText(m).width; });
 }
-function txt(ctx, x, y, t, coul, police, aligne) { ctx.save(); ctx.fillStyle = coul; texteIndices(ctx, x, y, t, police || "bold 14px system-ui", aligne); ctx.restore(); }
+function txt(ctx, x, y, t, coul, police, aligne) {
+  ctx.save();
+  const n = rgbNeon(coul);
+  if (n) { ctx.shadowColor = "rgba(" + n[0] + ",0.7)"; ctx.shadowBlur = 6; }
+  ctx.fillStyle = nc(coul); texteIndices(ctx, x, y, t, police || "bold 14px system-ui", aligne); ctx.restore();
+}
 function fleche(ctx, x1, y1, x2, y2, coul, larg) {
   const a = Math.atan2(y2 - y1, x2 - x1), L = Math.hypot(x2 - x1, y2 - y1);
   if (L < 2) return;
-  const t = Math.min(12, L * 0.6);
-  ctx.save(); ctx.strokeStyle = coul; ctx.fillStyle = coul; ctx.lineWidth = larg || 2;
-  ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2 - 0.7 * t * Math.cos(a), y2 - 0.7 * t * Math.sin(a)); ctx.stroke();
-  ctx.beginPath(); ctx.moveTo(x2, y2); ctx.lineTo(x2 - t * Math.cos(a - 0.4), y2 - t * Math.sin(a - 0.4));
-  ctx.lineTo(x2 - t * Math.cos(a + 0.4), y2 - t * Math.sin(a + 0.4)); ctx.closePath(); ctx.fill(); ctx.restore();
+  const t = Math.min(12, L * 0.6), n = rgbNeon(coul);
+  const tige = new Path2D(); tige.moveTo(x1, y1); tige.lineTo(x2 - 0.7 * t * Math.cos(a), y2 - 0.7 * t * Math.sin(a));
+  const pointe = new Path2D(); pointe.moveTo(x2, y2); pointe.lineTo(x2 - t * Math.cos(a - 0.4), y2 - t * Math.sin(a - 0.4));
+  pointe.lineTo(x2 - t * Math.cos(a + 0.4), y2 - t * Math.sin(a + 0.4)); pointe.closePath();
+  ctx.save();
+  if (n) {
+    traitNeon(ctx, tige, n[0], larg || 2, n[1]);
+    ctx.globalCompositeOperation = "lighter"; ctx.globalAlpha *= Math.min(1, n[1] * 1.3);
+    ctx.shadowColor = "rgb(" + n[0] + ")"; ctx.shadowBlur = 12;
+    ctx.fillStyle = "rgb(" + n[0] + ")"; ctx.fill(pointe);
+    ctx.shadowBlur = 0; ctx.fillStyle = "rgba(255,255,255,0.4)"; ctx.fill(pointe);
+  } else {
+    ctx.strokeStyle = nc(coul); ctx.fillStyle = nc(coul); ctx.lineWidth = larg || 2;
+    ctx.stroke(tige); ctx.fill(pointe);
+  }
+  ctx.restore();
 }
 function trace(ctx, pts, coul, larg, tirets) {
   if (pts.length < 2) return;
-  ctx.save(); ctx.strokeStyle = coul; ctx.lineWidth = larg; ctx.setLineDash(tirets || []); ctx.beginPath();
-  pts.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); ctx.stroke(); ctx.restore();
+  const chemin = new Path2D();
+  pts.forEach(([x, y], i) => i ? chemin.lineTo(x, y) : chemin.moveTo(x, y));
+  const n = rgbNeon(coul);
+  ctx.save(); ctx.setLineDash(tirets || []);
+  if (n) traitNeon(ctx, chemin, n[0], larg, n[1] * (tirets ? 0.75 : 1));
+  else { ctx.strokeStyle = nc(coul); ctx.lineWidth = larg; ctx.stroke(chemin); }
+  ctx.restore();
 }
 function seg(ctx, A, B, coul, larg, tirets) { trace(ctx, [A, B], coul, larg, tirets); }
 function point(ctx, P, n, coul, dx, dy, r) {
-  ctx.save(); ctx.fillStyle = coul; ctx.beginPath(); ctx.arc(P[0], P[1], r || 4, 0, 2 * Math.PI); ctx.fill(); ctx.restore();
+  const q = rgbNeon(coul);
+  if (q) pointNeon(ctx, P[0], P[1], (r || 4) * 3, q[0], 0.9);
+  ctx.save(); ctx.fillStyle = nc(coul); ctx.beginPath(); ctx.arc(P[0], P[1], r || 4, 0, 2 * Math.PI); ctx.fill(); ctx.restore();
   if (n) txt(ctx, P[0] + (dx || 0), P[1] + (dy || 0), n, coul, "bold 14px system-ui");
 }
 /** Glissière sans affichage de valeur numérique. */
@@ -403,8 +428,8 @@ function dessiner() {
   const larg = (x1 - x0) * (1 - 2 * cl), X0 = x0 + (x1 - x0) * cl;
   const Tmin = Math.min(p.Te, p.Ti) - 2, Tmax = Math.max(p.Te, p.Ti) + 2, Y = (T) => y1 - (y1 - y0) * (T - Tmin) / (Tmax - Tmin);
   let xs = X0; const bords = [X0];
-  couches.forEach(([mat], k) => { const w = larg * p.ep[k] / etot; ctx.fillStyle = COULMAT[mat]; ctx.fillRect(xs, y0 - 10, w, y1 - y0 + 20);
-    ctx.strokeStyle = "#90a4ae"; ctx.strokeRect(xs, y0 - 10, w, y1 - y0 + 20);
+  couches.forEach(([mat], k) => { const w = larg * p.ep[k] / etot; ctx.fillStyle = nc(COULMAT[mat]); ctx.fillRect(xs, y0 - 10, w, y1 - y0 + 20);
+    ctx.strokeStyle = nc("#90a4ae"); ctx.strokeRect(xs, y0 - 10, w, y1 - y0 + 20);
     if (w > 50) txt(ctx, xs + w / 2, y1 + 26, mat, "#555", "12px system-ui"); xs += w; bords.push(xs); });
   txt(ctx, x0 + 6, y0 - 18, "intérieur", "#c62828", "bold 14px system-ui", "g"); txt(ctx, x1 - 6, y0 - 18, "extérieur", "#1565c0", "bold 14px system-ui", "d");
   // températures
@@ -426,7 +451,7 @@ function dessiner() {
   seg(ctx, [ex0 - 10, ye], [ex1 + 10, ye], "#333", 2);
   P.R.forEach((r, k) => {
     const cx = ex0 + lw * (k + 0.5), w = Math.min(lw * 0.7, 120);
-    ctx.fillStyle = r.conv ? "#eceff1" : COULMAT[r.mat]; ctx.fillRect(cx - w / 2, ye - 12, w, 24); ctx.strokeStyle = "#333"; ctx.lineWidth = 1.5; ctx.strokeRect(cx - w / 2, ye - 12, w, 24);
+    ctx.fillStyle = nc(r.conv ? "#eceff1" : COULMAT[r.mat]); ctx.fillRect(cx - w / 2, ye - 12, w, 24); ctx.strokeStyle = nc("#333"); ctx.lineWidth = 1.5; ctx.strokeRect(cx - w / 2, ye - 12, w, 24);
     txt(ctx, cx, ye + 34, r.nom, "#333", "13px system-ui"); txt(ctx, cx, ye + 52, fmt(r.v, 3) + " K/W", "#555", "12px system-ui");
   });
   txt(ctx, ex0 - 14, ye + 5, "T_i", "#c62828", "bold 14px system-ui", "d"); txt(ctx, ex1 + 14, ye + 5, "T_e", "#1565c0", "bold 14px system-ui", "g");

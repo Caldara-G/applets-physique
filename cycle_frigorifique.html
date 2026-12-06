@@ -85,6 +85,7 @@ button.b:disabled { opacity: 0.45; cursor: default; }
   <div id="panneau"></div>
 </div>
 <script src="thermo_ph.js"></script>
+<script src="neon.js"></script>
 <script>
 "use strict";
 /* ======================================================================
@@ -266,9 +267,10 @@ function canevas(conteneur, dessiner) {
     if (obj.dessiner) obj.dessiner(obj);
   }
   obj.effacer = (fond) => {
-    ctx.fillStyle = fond || "#fff";
-    ctx.fillRect(0, 0, obj.w, obj.h);
+    if (fond && fond !== "#fff") { neonRemplir(ctx, fond); ctx.fillRect(0, 0, obj.w, obj.h); }
+    else fondNuit(obj);
   };
+  neonInscrire(obj);
   new ResizeObserver(taille).observe(conteneur);
   taille();
   return obj;
@@ -460,16 +462,16 @@ function texteIndices(ctx, x, y, t, police, aligne) {
   let xx = aligne === "g" ? x : aligne === "d" ? x - L : x - L / 2; ctx.textAlign = "left";
   morceaux.forEach(([m, ind]) => { ctx.font = ind ? petite : police; ctx.fillText(m, xx, y + (ind ? taille * 0.3 : 0)); xx += ctx.measureText(m).width; });
 }
-function txt(ctx, x, y, t, coul, police, aligne) { ctx.save(); ctx.fillStyle = coul; texteIndices(ctx, x, y, t, police || "bold 14px system-ui", aligne); ctx.restore(); }
+function txt(ctx, x, y, t, coul, police, aligne) { ctx.save(); neonRemplir(ctx, coul); texteIndices(ctx, x, y, t, police || "bold 14px system-ui", aligne); ctx.restore(); }
 function fleche(ctx, x1, y1, x2, y2, coul, larg) {
   const a = Math.atan2(y2 - y1, x2 - x1);
-  ctx.save(); ctx.strokeStyle = coul; ctx.fillStyle = coul; ctx.lineWidth = larg || 2;
+  ctx.save(); neonTrace(ctx, coul); neonRemplir(ctx, coul); ctx.lineWidth = larg || 2;
   ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2 - 8 * Math.cos(a), y2 - 8 * Math.sin(a)); ctx.stroke();
   ctx.beginPath(); ctx.moveTo(x2, y2); ctx.lineTo(x2 - 12 * Math.cos(a - 0.4), y2 - 12 * Math.sin(a - 0.4));
   ctx.lineTo(x2 - 12 * Math.cos(a + 0.4), y2 - 12 * Math.sin(a + 0.4)); ctx.closePath(); ctx.fill(); ctx.restore();
 }
 function trace(ctx, pts, coul, larg, tirets) {
-  ctx.save(); ctx.strokeStyle = coul; ctx.lineWidth = larg; ctx.setLineDash(tirets || []); ctx.beginPath();
+  ctx.save(); neonTrace(ctx, coul); ctx.lineWidth = larg; ctx.setLineDash(tirets || []); ctx.beginPath();
   pts.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); ctx.stroke(); ctx.restore();
 }
 function couleurFluide(x) {   // x = titre en vapeur: liquide foncé → vapeur claire
@@ -492,7 +494,7 @@ function schema(ctx, R, k, u) {
   const serp = (yc, coul, j) => {
     const pts = []; const a = g + w * 0.12, b = d - w * 0.12;
     for (let i = 0; i <= 60; i++) { const xx = a + (b - a) * i / 60; pts.push([xx, yc + 9 * Math.sin(i / 60 * 8 * Math.PI)]); }
-    ctx.save(); ctx.fillStyle = actif(j) ? "#fff3e0" : "#f7f7f7"; ctx.strokeStyle = actif(j) ? coul : "#aaa"; ctx.lineWidth = 2;
+    ctx.save(); neonRemplir(ctx, actif(j) ? "#fff3e0" : "#f7f7f7"); neonTrace(ctx, actif(j) ? coul : "#aaa"); ctx.lineWidth = 2;
     ctx.fillRect(a - 8, yc - 20, b - a + 16, 40); ctx.strokeRect(a - 8, yc - 20, b - a + 16, 40); ctx.restore();
     trace(ctx, pts, coul, 2.5);
   };
@@ -501,12 +503,12 @@ function schema(ctx, R, k, u) {
   txt(ctx, (g + d) / 2, bb + 36, "évaporateur", "#444", "13px system-ui");
   // compresseur
   const yc = (hh + bb) / 2, r = Math.min(26, w * 0.07);
-  ctx.save(); ctx.fillStyle = actif(0) ? "#f3e5f5" : "#f7f7f7"; ctx.strokeStyle = actif(0) ? COUL.w : "#888"; ctx.lineWidth = 2.5;
+  ctx.save(); neonRemplir(ctx, actif(0) ? "#f3e5f5" : "#f7f7f7"); neonTrace(ctx, actif(0) ? COUL.w : "#888"); ctx.lineWidth = 2.5;
   ctx.beginPath(); ctx.arc(d, yc, r, 0, 2 * Math.PI); ctx.fill(); ctx.stroke();
   ctx.beginPath(); ctx.moveTo(d - r * 0.7, yc + r * 0.55); ctx.lineTo(d + r * 0.7, yc + r * 0.55); ctx.lineTo(d, yc - r * 0.75); ctx.closePath(); ctx.stroke(); ctx.restore();
   txt(ctx, d, yc + r + 18, "compresseur", "#444", "13px system-ui");
   // détendeur (vanne en nœud papillon)
-  ctx.save(); ctx.fillStyle = actif(2) ? "#e0f2f1" : "#f7f7f7"; ctx.strokeStyle = actif(2) ? "#00897b" : "#888"; ctx.lineWidth = 2.5;
+  ctx.save(); neonRemplir(ctx, actif(2) ? "#e0f2f1" : "#f7f7f7"); neonTrace(ctx, actif(2) ? "#00897b" : "#888"); ctx.lineWidth = 2.5;
   ctx.beginPath(); ctx.moveTo(g - 14, yc - 16); ctx.lineTo(g + 14, yc - 16); ctx.lineTo(g - 14, yc + 16); ctx.lineTo(g + 14, yc + 16); ctx.closePath();
   ctx.fill(); ctx.stroke(); ctx.restore();
   txt(ctx, g + 20, yc + 5, "détendeur", "#444", "13px system-ui", "g");
@@ -518,7 +520,7 @@ function schema(ctx, R, k, u) {
   if (k === 3 || k === 4) { fleche(ctx, (g + d) / 2, y + h * 0.94, (g + d) / 2, bb + 44, COUL.q, 3); txt(ctx, (g + d) / 2 + 14, bb + 62, "q_f", COUL.q, "bold 14px system-ui", "g"); }
   if (k === 0 || k === 4) { fleche(ctx, d + r + 50, yc + 24, d + r + 4, yc + 14, COUL.w, 3); txt(ctx, d + r + 54, yc + 30, "w_u", COUL.w, "bold 14px system-ui", "g"); }
   // numéros des états
-  const num = (n, xx, yy) => { ctx.save(); ctx.fillStyle = "#fff"; ctx.strokeStyle = "#222"; ctx.lineWidth = 1.5;
+  const num = (n, xx, yy) => { ctx.save(); neonRemplir(ctx, "#fff"); neonTrace(ctx, "#222"); ctx.lineWidth = 1.5;
     ctx.beginPath(); ctx.arc(xx, yy, 11, 0, 2 * Math.PI); ctx.fill(); ctx.stroke(); ctx.restore(); txt(ctx, xx, yy + 5, n, "#222", "bold 13px system-ui"); };
   num("1", d + 14, bb + 14); num("2", d + 14, hh - 14); num("3", g - 14, hh - 14); num("4", g - 14, bb + 14);
   // particule de fluide
@@ -530,7 +532,7 @@ function schema(ctx, R, k, u) {
     else if (kk === 2) P = [g, hh + (bb - hh) * uu];
     else P = [g + (d - g) * uu, bb];
     const [hc, Pc2] = pointCycle(kk, uu), ph = phase(hc, Pc2);
-    ctx.save(); ctx.fillStyle = couleurFluide(ph.x); ctx.strokeStyle = "#111"; ctx.lineWidth = 1.5;
+    ctx.save(); neonRemplir(ctx, couleurFluide(ph.x)); neonTrace(ctx, "#111"); ctx.lineWidth = 1.5;
     ctx.beginPath(); ctx.arc(P[0], P[1], 9, 0, 2 * Math.PI); ctx.fill(); ctx.stroke(); ctx.restore();
   }
 }
@@ -555,7 +557,7 @@ function diagramme(ctx, R, k, u) {
   if (p.etape === 1) {
     const hm = S.hL + 0.62 * (S.hV - S.hL), yy = Y(Pm);
     V.trace(ctx, [[S.hL, Pm], [S.hV, Pm]], COUL.iso, 2.5);
-    ctx.save(); ctx.fillStyle = "#222"; ctx.beginPath(); ctx.arc(X(hm), yy, 5, 0, 2 * Math.PI); ctx.fill(); ctx.restore();
+    ctx.save(); neonRemplir(ctx, "#222"); ctx.beginPath(); ctx.arc(X(hm), yy, 5, 0, 2 * Math.PI); ctx.fill(); ctx.restore();
     txt(ctx, X(hm), yy - 10, "M", "#222", "bold 13px system-ui");
     txt(ctx, X(S.hL) - 4, yy - 8, "L", COUL.liq, "bold 13px system-ui", "d"); txt(ctx, X(S.hV) + 4, yy - 8, "V", "#3d6fb3", "bold 13px system-ui", "g");
     trace(ctx, [[X(S.hL), yy + 14], [X(hm), yy + 14]], "#555", 1.5); trace(ctx, [[X(hm), yy + 18], [X(S.hV), yy + 18]], "#999", 1.5);
@@ -587,13 +589,13 @@ function diagramme(ctx, R, k, u) {
   const pts4 = [[CY.H1, CY.PB, "1", 14, 20], [CY.H2, CY.PH, "2", 14, -8], [CY.H3, CY.PH, "3", -14, -8], [CY.H4, CY.PB, "4", -14, 20]];
   pts4.forEach(([hh, P, n, dx, dy], j) => {
     if (j > nb + 1 && !(k === 4) && !(j === 0)) return;
-    const [a, b] = Q([hh, P]); ctx.save(); ctx.fillStyle = "#222"; ctx.beginPath(); ctx.arc(a, b, 4.5, 0, 2 * Math.PI); ctx.fill(); ctx.restore();
+    const [a, b] = Q([hh, P]); ctx.save(); neonRemplir(ctx, "#222"); ctx.beginPath(); ctx.arc(a, b, 4.5, 0, 2 * Math.PI); ctx.fill(); ctx.restore();
     txt(ctx, a + dx, b + dy, n, "#222", "bold 15px system-ui");
   });
   // point mobile
   const kk = k === 4 ? Math.floor(u * 4) % 4 : k, uu = k === 4 ? (u * 4) % 1 : Math.min(1, u);
   const M = pointCycle(kk, uu), ph = phase(M[0], M[1]), [mx, my] = Q(M);
-  ctx.save(); ctx.fillStyle = couleurFluide(ph.x); ctx.strokeStyle = "#111"; ctx.lineWidth = 1.5;
+  ctx.save(); neonRemplir(ctx, couleurFluide(ph.x)); neonTrace(ctx, "#111"); ctx.lineWidth = 1.5;
   ctx.beginPath(); ctx.arc(mx, my, 7, 0, 2 * Math.PI); ctx.fill(); ctx.stroke(); ctx.restore();
   etat.innerHTML = "<b>" + ph.nom + "</b>" + (ph.e.zone === "LV" ? " — titre en vapeur x<sub>V</sub> = " + PH.fmt(ph.e.x, 2) : "") +
     "<br>P = " + PH.fmtS(M[1], 3) + " bar, T = " + PH.fmt(ph.e.T, 1) + " °C, h = " + PH.fmt(M[0], 1) + " kJ/kg, s = " + PH.fmt(ph.e.s, 3) + " kJ/(kg·K)";

@@ -81,6 +81,7 @@ button.b:disabled { opacity: 0.45; cursor: default; }
   </div>
   <div id="panneau"></div>
 </div>
+<script src="neon.js"></script>
 <script>
 "use strict";
 /* ======================================================================
@@ -262,9 +263,10 @@ function canevas(conteneur, dessiner) {
     if (obj.dessiner) obj.dessiner(obj);
   }
   obj.effacer = (fond) => {
-    ctx.fillStyle = fond || "#fff";
-    ctx.fillRect(0, 0, obj.w, obj.h);
+    if (fond && fond !== "#fff") { neonRemplir(ctx, fond); ctx.fillRect(0, 0, obj.w, obj.h); }
+    else fondNuit(obj);
   };
+  neonInscrire(obj);
   new ResizeObserver(taille).observe(conteneur);
   taille();
   return obj;
@@ -384,11 +386,11 @@ function vue(cv) {
 function cercle(ctx, V, C, r, trait, fond, larg) {
   const [x, y] = V.X(C);
   ctx.beginPath(); ctx.arc(x, y, r * V.k, 0, 2 * Math.PI);
-  if (fond) { ctx.fillStyle = fond; ctx.fill(); }
-  if (trait) { ctx.strokeStyle = trait; ctx.lineWidth = larg || 1.5; ctx.stroke(); }
+  if (fond) { neonRemplir(ctx, fond); ctx.fill(); }
+  if (trait) { neonTrace(ctx, trait); ctx.lineWidth = larg || 1.5; ctx.stroke(); }
 }
 function ligne(ctx, V, pts, coul, larg, tirets) {
-  ctx.save(); ctx.strokeStyle = coul; ctx.lineWidth = larg || 1.5; ctx.setLineDash(tirets || []);
+  ctx.save(); neonTrace(ctx, coul); ctx.lineWidth = larg || 1.5; ctx.setLineDash(tirets || []);
   ctx.beginPath(); pts.forEach((P, i) => { const [x, y] = V.X(P); if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y); });
   ctx.stroke(); ctx.restore();
 }
@@ -397,7 +399,7 @@ function vecteur(ctx, V, A, u, coul, texte) {
   const [x1, y1] = V.X(A), [x2, y2] = V.X(B), L = Math.hypot(x2 - x1, y2 - y1);
   if (L < 3) return;
   const a = Math.atan2(y2 - y1, x2 - x1);
-  ctx.save(); ctx.strokeStyle = coul; ctx.fillStyle = coul; ctx.lineWidth = 2.4;
+  ctx.save(); neonTrace(ctx, coul); neonRemplir(ctx, coul); ctx.lineWidth = 2.4;
   ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2 - 8 * Math.cos(a), y2 - 8 * Math.sin(a)); ctx.stroke();
   ctx.beginPath(); ctx.moveTo(x2, y2); ctx.lineTo(x2 - 12 * Math.cos(a - 0.4), y2 - 12 * Math.sin(a - 0.4));
   ctx.lineTo(x2 - 12 * Math.cos(a + 0.4), y2 - 12 * Math.sin(a + 0.4)); ctx.closePath(); ctx.fill();
@@ -406,7 +408,7 @@ function vecteur(ctx, V, A, u, coul, texte) {
   ctx.restore();
 }
 function titre(cv, txt) {
-  const ctx = cv.ctx; ctx.save(); ctx.fillStyle = "#333"; ctx.font = "bold 14px system-ui, sans-serif";
+  const ctx = cv.ctx; ctx.save(); neonRemplir(ctx, "#333"); ctx.font = "bold 14px system-ui, sans-serif";
   ctx.textAlign = "left"; ctx.fillText(txt, 12, 20); ctx.restore();
 }
 /** Manège: disque avec rayons, tourné de l'angle phi. */
@@ -426,8 +428,8 @@ function sol(ctx, V, phi) {
   for (let k = 0; k < 6; k++) {
     const a = phi + k * Math.PI / 3, P = [1.18 * Math.cos(a), 1.18 * Math.sin(a)];
     const [x, y] = V.X(P);
-    ctx.save(); ctx.fillStyle = "#8d6e63"; ctx.fillRect(x - 2, y - 2, 4, 8);
-    ctx.fillStyle = "#43a047"; ctx.beginPath(); ctx.arc(x, y - 5, 6, 0, 2 * Math.PI); ctx.fill(); ctx.restore();
+    ctx.save(); neonRemplir(ctx, "#8d6e63"); ctx.fillRect(x - 2, y - 2, 4, 8);
+    neonRemplir(ctx, "#43a047"); ctx.beginPath(); ctx.arc(x, y - 5, 6, 0, 2 * Math.PI); ctx.fill(); ctx.restore();
   }
 }
 function trace(f, t, n) {
@@ -445,11 +447,11 @@ function dessiner() {
     if (dansR) { sol(ctx, V, 0); manege(ctx, V, W * t); }
     else { sol(ctx, V, -W * t); manege(ctx, V, 0); }
     // flèche indiquant la rotation
-    ctx.save(); ctx.strokeStyle = "#999"; ctx.lineWidth = 1.2;
+    ctx.save(); neonTrace(ctx, "#999"); ctx.lineWidth = 1.2;
     const [cx, cy] = V.X([0, 0]), sgn = dansR ? Math.sign(W) : -Math.sign(W);
     if (W !== 0) { ctx.beginPath(); ctx.arc(cx, cy, 1.32 * V.k, -0.3, 0.3); ctx.stroke();
       const a = sgn > 0 ? -0.3 : 0.3, xa = cx + 1.32 * V.k * Math.cos(a), ya = cy + 1.32 * V.k * Math.sin(a);
-      ctx.fillStyle = "#999"; ctx.beginPath(); ctx.arc(xa, ya, 3.5, 0, 2 * Math.PI); ctx.fill();
+      neonRemplir(ctx, "#999"); ctx.beginPath(); ctx.arc(xa, ya, 3.5, 0, 2 * Math.PI); ctx.fill();
       ctx.font = "13px system-ui"; ctx.fillText(dansR ? "manège: Ω" : "sol: −Ω", cx + 1.36 * V.k, cy + 4); }
     ctx.restore();
     if (e === 0) continue;

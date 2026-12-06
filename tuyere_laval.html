@@ -126,6 +126,7 @@ table.val td:last-child { text-align: right; font-weight: 600; font-variant-nume
   </div>
 </div>
 
+<script src="neon.js"></script>
 <script>
 "use strict";
 (() => {
@@ -227,7 +228,8 @@ table.val td:last-child { text-align: right; font-weight: 600; font-variant-nume
     }
     const ctx = cv.getContext("2d");
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.clearRect(0, 0, w, h);
+    cv._neon = cv._neon || {}; cv._neon.ctx = ctx; cv._neon.w = w; cv._neon.h = h;
+    fondNuit(cv._neon);   // bleu nuit (sombre) ou blanc (clair), voir neon.js
     return {ctx, w, h};
   }
   function legende(ctx, x, y, items) {
@@ -236,9 +238,9 @@ table.val td:last-child { text-align: right; font-weight: 600; font-variant-nume
     for (const [txt, col, pointille] of items) {
       const larg = 21 + ctx.measureText(txt).width;
       if (X > x && X + larg > W - 8) { X = x; y += 16; }
-      ctx.strokeStyle = col; ctx.lineWidth = 2.5; ctx.setLineDash(pointille ? [4, 3] : []);
+      neonTrace(ctx, col); ctx.lineWidth = 2.5; ctx.setLineDash(pointille ? [4, 3] : []);
       ctx.beginPath(); ctx.moveTo(X, y); ctx.lineTo(X + 16, y); ctx.stroke(); ctx.setLineDash([]);
-      ctx.fillStyle = "#444"; ctx.fillText(txt, X + 21, y);
+      neonRemplir(ctx, "#444"); ctx.fillText(txt, X + 21, y);
       X += 21 + ctx.measureText(txt).width + 16;
     }
     ctx.textBaseline = "alphabetic";
@@ -246,15 +248,15 @@ table.val td:last-child { text-align: right; font-weight: 600; font-variant-nume
   function axes(ctx, w, h, pad, xr, yr, xl, yl, xt, yt, dx, dy) {
     const X = x => pad.l + (x - xr[0]) / (xr[1] - xr[0]) * (w - pad.l - pad.r);
     const Y = y => h - pad.b - (y - yr[0]) / (yr[1] - yr[0]) * (h - pad.t - pad.b);
-    ctx.font = "11px system-ui, sans-serif"; ctx.fillStyle = "#555"; ctx.lineWidth = 1;
-    ctx.strokeStyle = "#eceef1";
+    ctx.font = "11px system-ui, sans-serif"; neonRemplir(ctx, "#555"); ctx.lineWidth = 1;
+    neonTrace(ctx, "#eceef1");
     ctx.textAlign = "center";
     for (const v of xt) { ctx.beginPath(); ctx.moveTo(X(v), Y(yr[0])); ctx.lineTo(X(v), Y(yr[1])); ctx.stroke(); ctx.fillText(fmt(v, dx), X(v), h - pad.b + 14); }
     ctx.textAlign = "right";
     for (const v of yt) { ctx.beginPath(); ctx.moveTo(X(xr[0]), Y(v)); ctx.lineTo(X(xr[1]), Y(v)); ctx.stroke(); ctx.fillText(fmt(v, dy), pad.l - 5, Y(v) + 4); }
-    ctx.strokeStyle = "#555"; ctx.lineWidth = 1.2;
+    neonTrace(ctx, "#555"); ctx.lineWidth = 1.2;
     ctx.beginPath(); ctx.moveTo(X(xr[0]), Y(yr[1])); ctx.lineTo(X(xr[0]), Y(yr[0])); ctx.lineTo(X(xr[1]), Y(yr[0])); ctx.stroke();
-    ctx.fillStyle = "#222"; ctx.font = "12px system-ui, sans-serif"; ctx.textAlign = "center";
+    neonRemplir(ctx, "#222"); ctx.font = "12px system-ui, sans-serif"; ctx.textAlign = "center";
     ctx.fillText(xl, (pad.l + w - pad.r) / 2, h - pad.b + 30);
     ctx.save(); ctx.translate(14, (pad.t + h - pad.b) / 2); ctx.rotate(-Math.PI / 2); ctx.fillText(yl, 0, 0); ctx.restore();
     return {X, Y};
@@ -274,12 +276,12 @@ table.val td:last-child { text-align: right; font-weight: 600; font-variant-nume
   function dessinerTuyere() {
     const z = prep(cT); if (!z) return;
     const {ctx, w, h} = z, G = geomTuyere(w, h), P = mod.pts;
-    ctx.fillStyle = "#222"; ctx.font = "600 13px system-ui, sans-serif"; ctx.textAlign = "left";
+    neonRemplir(ctx, "#222"); ctx.font = "600 13px system-ui, sans-serif"; ctx.textAlign = "left";
     ctx.fillText("Profil de la tuyère et écoulement", 12, 20);
     legende(ctx, 12, 36, [["subsonique (Ma < 1)", "#2f6fc4"], ["supersonique (Ma > 1)", "#cd3e2c"], ["col: Ma = 1", "#7a3fc2", true]]);
     for (let i = 0; i < P.length - 1; i++) {
       const a = P[i], b = P[i + 1];
-      ctx.fillStyle = couleurMach(0.5 * (a.Ma + b.Ma), 0.15);
+      neonRemplir(ctx, couleurMach(0.5 * (a.Ma + b.Ma), 0.15));
       ctx.beginPath();
       ctx.moveTo(G.X(a.x), G.yc - a.r * G.sc); ctx.lineTo(G.X(b.x), G.yc - b.r * G.sc);
       ctx.lineTo(G.X(b.x), G.yc + b.r * G.sc); ctx.lineTo(G.X(a.x), G.yc + a.r * G.sc);
@@ -287,35 +289,35 @@ table.val td:last-child { text-align: right; font-weight: 600; font-variant-nume
     }
     for (const p of particules) {
       const s = echantillon(p.x);
-      ctx.fillStyle = couleurMach(s.Ma, 0.85);
+      neonRemplir(ctx, couleurMach(s.Ma, 0.85));
       ctx.beginPath(); ctx.arc(G.X(p.x), G.yc - p.y * s.r * G.sc, 2.1, 0, 2 * Math.PI); ctx.fill();
     }
-    ctx.lineWidth = 4; ctx.strokeStyle = "#3b4252"; ctx.lineCap = "round";
+    ctx.lineWidth = 4; neonTrace(ctx, "#3b4252"); ctx.lineCap = "round";
     for (const sg of [-1, 1]) {
       ctx.beginPath();
       P.forEach((p, i) => { const X = G.X(p.x), Y = G.yc + sg * p.r * G.sc; i ? ctx.lineTo(X, Y) : ctx.moveTo(X, Y); });
       ctx.stroke();
     }
-    ctx.setLineDash([6, 5]); ctx.lineWidth = 1; ctx.strokeStyle = "#9aa3b5";
+    ctx.setLineDash([6, 5]); ctx.lineWidth = 1; neonTrace(ctx, "#9aa3b5");
     ctx.beginPath(); ctx.moveTo(G.padL - 10, G.yc); ctx.lineTo(w - G.padR + 5, G.yc); ctx.stroke(); ctx.setLineDash([]);
     if (mod.laval) {
       const Xt = G.X(mod.xt);
-      ctx.strokeStyle = "#7a3fc2"; ctx.lineWidth = 2; ctx.setLineDash([4, 4]);
+      neonTrace(ctx, "#7a3fc2"); ctx.lineWidth = 2; ctx.setLineDash([4, 4]);
       ctx.beginPath(); ctx.moveTo(Xt, G.yc - G.sc - 6); ctx.lineTo(Xt, G.yc + G.sc + 6); ctx.stroke(); ctx.setLineDash([]);
-      ctx.fillStyle = "#7a3fc2"; ctx.font = "600 12px system-ui, sans-serif"; ctx.textAlign = "center";
+      neonRemplir(ctx, "#7a3fc2"); ctx.font = "600 12px system-ui, sans-serif"; ctx.textAlign = "center";
       ctx.fillText("col", Xt, G.yc + G.sc + 20);
     }
-    ctx.font = "12px system-ui, sans-serif"; ctx.fillStyle = "#555";
+    ctx.font = "12px system-ui, sans-serif"; neonRemplir(ctx, "#555");
     const etroit = w < 620;
     ctx.textAlign = "left"; ctx.fillText(etroit ? "entrée" : "entrée: P₀, T₀, v ≈ 0", G.padL, h - 10);
     ctx.textAlign = "right"; ctx.fillText(etroit ? "sortie" : "sortie: Pₛ", w - G.padR - (etroit ? 120 : 150), h - 10);
-    ctx.strokeStyle = "#555"; ctx.lineWidth = 1.5;
+    neonTrace(ctx, "#555"); ctx.lineWidth = 1.5;
     ctx.beginPath(); ctx.moveTo(8, G.yc); ctx.lineTo(30, G.yc); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(32, G.yc); ctx.lineTo(25, G.yc - 4); ctx.lineTo(25, G.yc + 4); ctx.closePath(); ctx.fillStyle = "#555"; ctx.fill();
+    ctx.beginPath(); ctx.moveTo(32, G.yc); ctx.lineTo(25, G.yc - 4); ctx.lineTo(25, G.yc + 4); ctx.closePath(); neonRemplir(ctx, "#555"); ctx.fill();
     const s = echantillon(xc), Xc = G.X(xc);
-    ctx.strokeStyle = "#222"; ctx.lineWidth = 1.5;
+    neonTrace(ctx, "#222"); ctx.lineWidth = 1.5;
     ctx.beginPath(); ctx.moveTo(Xc, G.padT - 2); ctx.lineTo(Xc, h - G.padB + 6); ctx.stroke();
-    ctx.fillStyle = "#222"; ctx.beginPath(); ctx.arc(Xc, G.padT - 2, 5, 0, 2 * Math.PI); ctx.fill();
+    neonRemplir(ctx, "#222"); ctx.beginPath(); ctx.arc(Xc, G.padT - 2, 5, 0, 2 * Math.PI); ctx.fill();
     ctx.font = "600 12px system-ui, sans-serif"; ctx.textAlign = xc > 0.75 ? "right" : "left";
     ctx.fillText(`Ma = ${fmt(s.Ma, 2)}`, Xc + (xc > 0.75 ? -9 : 9), G.padT + 10);
   }
@@ -325,26 +327,26 @@ table.val td:last-child { text-align: right; font-weight: 600; font-variant-nume
   function dessinerF() {
     const z = prep(cF); if (!z) return;
     const {ctx, w, h} = z, g = mod.g, fmax = fpsi(mod.ps, g);
-    ctx.fillStyle = "#222"; ctx.font = "600 13px system-ui, sans-serif"; ctx.textAlign = "left";
+    neonRemplir(ctx, "#222"); ctx.font = "600 13px system-ui, sans-serif"; ctx.textAlign = "left";
     ctx.fillText("Débit surfacique: Dₘ = S α f(ψ)", 12, 20);
     legende(ctx, 12, 36, [["f(ψ)/f(ψ*)", "#8a93a8"], ["états parcourus", "#3b6fb6"]]);
     const pad = {l: 46, r: 16, t: 52, b: 42};
     const {X, Y} = axes(ctx, w, h, pad, [0, 1], [0, 1.08], "ψ = P/P₀", "f(ψ)/f(ψ*)", [0, 0.2, 0.4, 0.6, 0.8, 1], [0, 0.25, 0.5, 0.75, 1], 1, 2);
-    ctx.strokeStyle = "#8a93a8"; ctx.lineWidth = 2; ctx.beginPath();
+    neonTrace(ctx, "#8a93a8"); ctx.lineWidth = 2; ctx.beginPath();
     for (let i = 0; i <= 400; i++) { const p = i / 400, y = fpsi(p, g) / fmax; i ? ctx.lineTo(X(p), Y(y)) : ctx.moveTo(X(p), Y(y)); }
     ctx.stroke();
-    ctx.setLineDash([4, 4]); ctx.strokeStyle = "#7a3fc2"; ctx.lineWidth = 1.3;
+    ctx.setLineDash([4, 4]); neonTrace(ctx, "#7a3fc2"); ctx.lineWidth = 1.3;
     ctx.beginPath(); ctx.moveTo(X(mod.ps), Y(0)); ctx.lineTo(X(mod.ps), Y(1)); ctx.stroke(); ctx.setLineDash([]);
-    ctx.fillStyle = "#7a3fc2"; ctx.font = "600 12px system-ui, sans-serif"; ctx.textAlign = "left";
+    neonRemplir(ctx, "#7a3fc2"); ctx.font = "600 12px system-ui, sans-serif"; ctx.textAlign = "left";
     ctx.fillText(`ψ* = ${fmt(mod.ps, 3)}`, X(mod.ps) + 5, Y(1.045));
     const p0 = mod.psiE, p1 = st.psis;
-    ctx.strokeStyle = "#3b6fb6"; ctx.lineWidth = 5; ctx.globalAlpha = 0.75; ctx.beginPath();
+    neonTrace(ctx, "#3b6fb6"); ctx.lineWidth = 5; ctx.globalAlpha = 0.75; ctx.beginPath();
     for (let i = 0; i <= 200; i++) { const p = lerp(p0, p1, i / 200), y = fpsi(p, g) / fmax; i ? ctx.lineTo(X(p), Y(y)) : ctx.moveTo(X(p), Y(y)); }
     ctx.stroke(); ctx.globalAlpha = 1;
     const s = echantillon(xc);
-    ctx.fillStyle = couleurMach(s.Ma); ctx.strokeStyle = "#fff"; ctx.lineWidth = 2;
+    neonRemplir(ctx, couleurMach(s.Ma)); neonTrace(ctx, "#fff"); ctx.lineWidth = 2;
     ctx.beginPath(); ctx.arc(X(s.psi), Y(fpsi(s.psi, g) / fmax), 6, 0, 2 * Math.PI); ctx.fill(); ctx.stroke();
-    ctx.fillStyle = "#222"; ctx.font = "12px system-ui, sans-serif"; ctx.textAlign = "left";
+    neonRemplir(ctx, "#222"); ctx.font = "12px system-ui, sans-serif"; ctx.textAlign = "left";
     ctx.fillText(`au curseur: S/S* = f(ψ*)/f(ψ) = ${fmt(s.A, 2)}`, pad.l + 8, h - pad.b - 8);
   }
 
@@ -353,28 +355,28 @@ table.val td:last-child { text-align: right; font-weight: 600; font-variant-nume
   function dessinerProfils() {
     const z = prep(cP); if (!z) return;
     const {ctx, w, h} = z;
-    ctx.fillStyle = "#222"; ctx.font = "600 13px system-ui, sans-serif"; ctx.textAlign = "left";
+    neonRemplir(ctx, "#222"); ctx.font = "600 13px system-ui, sans-serif"; ctx.textAlign = "left";
     ctx.fillText("Évolution le long de la tuyère", 12, 20);
     legende(ctx, 12, 36, [["P/P₀ = ψ", "#2f6fc4"], ["T/T₀", "#e08a1e"], ["ρ/ρ₀", "#1f8a4c"], ["Ma (droite)", "#cd3e2c"]]);
     const pad = {l: 46, r: 40, t: 52, b: 42};
     const {X, Y} = axes(ctx, w, h, pad, [0, 1], [0, 1.05], "position le long de la tuyère (unité arbitraire)", "P/P₀, T/T₀, ρ/ρ₀", [0, 0.25, 0.5, 0.75, 1], [0, 0.25, 0.5, 0.75, 1], 2, 2);
     const MaMax = Math.max(1.2, Math.ceil(mod.MaS * 1.1 * 2) / 2);
     const YM = m => h - pad.b - m / MaMax * (h - pad.t - pad.b);
-    ctx.fillStyle = "#cd3e2c"; ctx.font = "11px system-ui, sans-serif"; ctx.textAlign = "left";
+    neonRemplir(ctx, "#cd3e2c"); ctx.font = "11px system-ui, sans-serif"; ctx.textAlign = "left";
     const pas = MaMax > 3 ? 1 : 0.5;
     for (let m = 0; m <= MaMax + 1e-9; m += pas) ctx.fillText(fmt(m, pas < 1 ? 1 : 0), w - pad.r + 5, YM(m) + 4);
-    ctx.setLineDash([4, 4]); ctx.strokeStyle = "rgba(205,62,44,0.5)"; ctx.lineWidth = 1;
+    ctx.setLineDash([4, 4]); neonTrace(ctx, "rgba(205,62,44,0.5)"); ctx.lineWidth = 1;
     ctx.beginPath(); ctx.moveTo(X(0), YM(1)); ctx.lineTo(X(1), YM(1)); ctx.stroke(); ctx.setLineDash([]);
     for (const [k, col, YY] of [["psi", "#2f6fc4", Y], ["T", "#e08a1e", Y], ["rho", "#1f8a4c", Y], ["Ma", "#cd3e2c", YM]]) {
-      ctx.strokeStyle = col; ctx.lineWidth = 2.2; ctx.beginPath();
+      neonTrace(ctx, col); ctx.lineWidth = 2.2; ctx.beginPath();
       mod.pts.forEach((p, i) => { const xx = X(p.x), yy = YY(p[k]); i ? ctx.lineTo(xx, yy) : ctx.moveTo(xx, yy); });
       ctx.stroke();
     }
     if (mod.laval) {
-      ctx.setLineDash([4, 4]); ctx.strokeStyle = "#7a3fc2"; ctx.lineWidth = 1.3;
+      ctx.setLineDash([4, 4]); neonTrace(ctx, "#7a3fc2"); ctx.lineWidth = 1.3;
       ctx.beginPath(); ctx.moveTo(X(mod.xt), Y(0)); ctx.lineTo(X(mod.xt), Y(1.05)); ctx.stroke(); ctx.setLineDash([]);
     }
-    ctx.strokeStyle = "#222"; ctx.lineWidth = 1.2;
+    neonTrace(ctx, "#222"); ctx.lineWidth = 1.2;
     ctx.beginPath(); ctx.moveTo(X(xc), Y(0)); ctx.lineTo(X(xc), Y(1.05)); ctx.stroke();
   }
 
@@ -462,6 +464,7 @@ table.val td:last-child { text-align: right; font-weight: 600; font-variant-nume
     requestAnimationFrame(boucle);
   }
 
+  neonSurChangement(() => toutDessiner());   // redessin au changement de thème
   appliquer("air");
   $("r_psi").value = versCurseur(0.1); st.psis = versPsi(+$("r_psi").value);
   maj();

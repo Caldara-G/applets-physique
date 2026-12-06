@@ -262,7 +262,7 @@ function canevas(conteneur, dessiner) {
     if (obj.dessiner) obj.dessiner(obj);
   }
   obj.effacer = (fond) => {
-    if (fond && fond !== "#fff") { ctx.fillStyle = nc(fond); ctx.fillRect(0, 0, obj.w, obj.h); }
+    if (fond && fond !== "#fff") { neonRemplir(ctx, fond); ctx.fillRect(0, 0, obj.w, obj.h); }
     else fondNuit(obj);
   };
   neonInscrire(obj);
@@ -383,7 +383,7 @@ function fl(ctx, A, B, coul, larg, texte, alpha) {
   const [x1, y1] = V.X(A), [x2, y2] = V.X(B), L = Math.hypot(x2 - x1, y2 - y1);
   if (L < 3) return;
   const a = Math.atan2(y2 - y1, x2 - x1), h = Math.min(13, 0.45 * L);
-  ctx.save(); ctx.globalAlpha = alpha === undefined ? 1 : alpha; ctx.strokeStyle = nc(coul); ctx.fillStyle = nc(coul); ctx.lineWidth = larg || 2;
+  ctx.save(); ctx.globalAlpha = alpha === undefined ? 1 : alpha; neonTrace(ctx, coul); neonRemplir(ctx, coul); ctx.lineWidth = larg || 2;
   ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2 - 0.7 * h * Math.cos(a), y2 - 0.7 * h * Math.sin(a)); ctx.stroke();
   ctx.beginPath(); ctx.moveTo(x2, y2); ctx.lineTo(x2 - h * Math.cos(a - 0.4), y2 - h * Math.sin(a - 0.4));
   ctx.lineTo(x2 - h * Math.cos(a + 0.4), y2 - h * Math.sin(a + 0.4)); ctx.closePath(); ctx.fill();
@@ -392,16 +392,16 @@ function fl(ctx, A, B, coul, larg, texte, alpha) {
   ctx.restore();
 }
 function txt(ctx, P, t, coul, police, dx, dy) {
-  const [x, y] = V.X(P); ctx.save(); ctx.fillStyle = nc(coul); ctx.font = police || "bold 14px system-ui";
+  const [x, y] = V.X(P); ctx.save(); neonRemplir(ctx, coul); ctx.font = police || "bold 14px system-ui";
   ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(t, x + (dx || 0), y + (dy || 0)); ctx.restore();
 }
 /** Petit graphe qualitatif (sans graduations) d'une grandeur f(u), u ∈ [0, 1], tracé jusqu'à u0. */
 function graphe(ctx, x0, y0, w, h, f, u0, titre, coul) {
-  ctx.save(); ctx.strokeStyle = nc("#999"); ctx.lineWidth = 1;
+  ctx.save(); neonTrace(ctx, "#999"); ctx.lineWidth = 1;
   ctx.beginPath(); ctx.moveTo(x0, y0 - h / 2); ctx.lineTo(x0 + w, y0 - h / 2); ctx.moveTo(x0, y0 - h); ctx.lineTo(x0, y0); ctx.stroke();
-  ctx.fillStyle = nc("#555"); ctx.font = "13px system-ui"; ctx.fillText(titre, x0 + 6, y0 - h - 4);
+  neonRemplir(ctx, "#555"); ctx.font = "13px system-ui"; ctx.fillText(titre, x0 + 6, y0 - h - 4);
   ctx.fillText("t", x0 + w - 8, y0 - h / 2 + 14);
-  ctx.strokeStyle = nc(coul); ctx.lineWidth = 2.2; ctx.beginPath();
+  neonTrace(ctx, coul); ctx.lineWidth = 2.2; ctx.beginPath();
   for (let i = 0; i <= 100; i++) { const u = u0 * i / 100, x = x0 + w * u, y = y0 - h / 2 - 0.45 * h * f(u); if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y); }
   ctx.stroke(); ctx.restore();
 }
@@ -413,7 +413,7 @@ function Baxe(x) { return 1 / Math.pow(x * x + R_SP * R_SP, 1.5); }          // 
 function lignesAimant(ctx, xa) {
   // dipôle centré au milieu de l'aimant, lignes r = L sin²θ
   const c = xa + 0.9;
-  ctx.save(); ctx.strokeStyle = nc(COUL.B); ctx.globalAlpha = 0.45; ctx.lineWidth = 1.3;
+  ctx.save(); neonTrace(ctx, COUL.B); ctx.globalAlpha = 0.45; ctx.lineWidth = 1.3;
   ctx.beginPath(); ctx.rect(0, 0, cv.w, cv.h * 0.66); ctx.clip();
   for (const L0 of [1.3, 2.0, 2.9]) for (const sg of [1, -1]) {
     ctx.beginPath();
@@ -431,18 +431,18 @@ function dessinerAimant(ctx) {
   // aimant: de xa à xa + 1.8, pôle tourné vers la spire à gauche
   const [x1, y1] = V.X([xa, 0.35]), [x2, y2] = V.X([xa + 1.8, -0.35]), xm = (x1 + x2) / 2;
   const gauche = p.pole > 0 ? "#d32f2f" : "#1565c0", droite = p.pole > 0 ? "#1565c0" : "#d32f2f";
-  ctx.fillStyle = nc(gauche); ctx.fillRect(x1, y1, xm - x1, y2 - y1);
-  ctx.fillStyle = nc(droite); ctx.fillRect(xm, y1, x2 - xm, y2 - y1);
-  ctx.fillStyle = nc("#fff"); ctx.font = "bold 16px system-ui"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+  neonRemplir(ctx, gauche); ctx.fillRect(x1, y1, xm - x1, y2 - y1);
+  neonRemplir(ctx, droite); ctx.fillRect(xm, y1, x2 - xm, y2 - y1);
+  neonRemplir(ctx, "#fff"); ctx.font = "bold 16px system-ui"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
   ctx.fillText(p.pole > 0 ? "N" : "S", (x1 + xm) / 2, (y1 + y2) / 2); ctx.fillText(p.pole > 0 ? "S" : "N", (xm + x2) / 2, (y1 + y2) / 2);
   fl(ctx, [xa + 0.9, 0.7], [xa + 0.9 - 0.8 * p.mouv, 0.7], "#555", 2, p.mouv > 0 ? "v" : "v", 1);
   // spire (vue en perspective: ellipse)
   const [cx, cy] = V.X([0, 0]);
   // flux: disque coloré dont l'intensité suit |B|
-  if (e >= 1) { ctx.save(); ctx.globalAlpha = Math.min(0.85, 0.15 + 2.2 * Baxe(xa)); ctx.fillStyle = nc(COUL.flux);
+  if (e >= 1) { ctx.save(); ctx.globalAlpha = Math.min(0.85, 0.15 + 2.2 * Baxe(xa)); neonRemplir(ctx, COUL.flux);
     ctx.beginPath(); ctx.ellipse(cx, cy, 0.28 * V.k, R_SP * V.k, 0, 0, 2 * Math.PI); ctx.fill(); ctx.restore();
   }
-  ctx.save(); ctx.strokeStyle = nc(COUL.circ); ctx.lineWidth = 3; ctx.beginPath(); ctx.ellipse(cx, cy, 0.28 * V.k, R_SP * V.k, 0, 0, 2 * Math.PI); ctx.stroke(); ctx.restore();
+  ctx.save(); neonTrace(ctx, COUL.circ); ctx.lineWidth = 3; ctx.beginPath(); ctx.ellipse(cx, cy, 0.28 * V.k, R_SP * V.k, 0, 0, 2 * Math.PI); ctx.stroke(); ctx.restore();
   // champ de l'aimant au centre de la spire
   if (e >= 1) fl(ctx, [0, 0], [s.Bx * Math.min(2.2, 0.4 + 3 * Baxe(xa)), 0], COUL.B, 3, "B");
   if (e >= 2) { fl(ctx, [0, -R_SP - 0.25], [0.8, -R_SP - 0.25], COUL.n, 2.5, "n");
@@ -468,7 +468,7 @@ function courantSpire(ctx, sg, coul, alpha) {
   // projection: le point (0, y, z) de la spire est dessiné en (0,28 z, y), z vers l'observateur.
   // Sens positif (n = +ux): t = n ∧ u_r, vers le bas en z > 0 (à droite de l'ellipse), vers le haut en z < 0.
   const [cx, cy] = V.X([0, 0]), a = 0.28 * V.k, b = R_SP * V.k;
-  ctx.save(); ctx.globalAlpha = alpha; ctx.fillStyle = nc(coul); ctx.strokeStyle = nc(coul); ctx.lineWidth = 2;
+  ctx.save(); ctx.globalAlpha = alpha; neonRemplir(ctx, coul); neonTrace(ctx, coul); ctx.lineWidth = 2;
   for (const th of [0, Math.PI]) {
     const x = cx + a * Math.cos(th), y = cy + b * Math.sin(th);
     const dir = (th === 0 ? 1 : -1) * sg;              // +1: vers le bas à l'écran (avant de la spire: z > 0)
@@ -485,31 +485,31 @@ function dessinerRail(ctx) {
   // champ B (points ou croix)
   for (let i = -5; i <= 5; i++) for (let j = -2; j <= 2; j++) {
     const [x, y] = V.X([i * 0.95, j * 0.9]);
-    ctx.save(); ctx.strokeStyle = nc(COUL.B); ctx.fillStyle = nc(COUL.B); ctx.globalAlpha = 0.45; ctx.lineWidth = 1.3;
+    ctx.save(); neonTrace(ctx, COUL.B); neonRemplir(ctx, COUL.B); ctx.globalAlpha = 0.45; ctx.lineWidth = 1.3;
     ctx.beginPath(); ctx.arc(x, y, 6, 0, 2 * Math.PI); ctx.stroke();
     if (p.sensB > 0) { ctx.beginPath(); ctx.arc(x, y, 1.8, 0, 2 * Math.PI); ctx.fill(); }
     else { ctx.beginPath(); ctx.moveTo(x - 4, y - 4); ctx.lineTo(x + 4, y + 4); ctx.moveTo(x + 4, y - 4); ctx.lineTo(x - 4, y + 4); ctx.stroke(); }
     ctx.restore();
   }
   // surface du circuit
-  if (e >= 1) { const [a1, b1] = V.X([x0, yh]), [a2, b2] = V.X([xb, yb]); ctx.save(); ctx.globalAlpha = 0.35; ctx.fillStyle = nc(COUL.flux);
+  if (e >= 1) { const [a1, b1] = V.X([x0, yh]), [a2, b2] = V.X([xb, yb]); ctx.save(); ctx.globalAlpha = 0.35; neonRemplir(ctx, COUL.flux);
     ctx.fillRect(a1, b1, a2 - a1, b2 - b1); ctx.restore(); }
   // rails, résistance, tige
-  ctx.save(); ctx.strokeStyle = nc(COUL.circ); ctx.lineWidth = 3;
+  ctx.save(); neonTrace(ctx, COUL.circ); ctx.lineWidth = 3;
   for (const y of [yh, yb]) { const [a1, b1] = V.X([x0, y]), [a2] = V.X([5, y]); ctx.beginPath(); ctx.moveTo(a1, b1); ctx.lineTo(a2, b1); ctx.stroke(); }
   const [rx, ry1] = V.X([x0, yh]), [, ry2] = V.X([x0, yb]);
   ctx.beginPath(); ctx.moveTo(rx, ry1); ctx.lineTo(rx, ry2); ctx.stroke();
-  ctx.fillStyle = nc("#fff"); ctx.fillRect(rx - 9, (ry1 + ry2) / 2 - 22, 18, 44); ctx.strokeRect(rx - 9, (ry1 + ry2) / 2 - 22, 18, 44);
-  ctx.fillStyle = nc("#333"); ctx.font = "bold 14px system-ui"; ctx.fillText("R", rx - 32, (ry1 + ry2) / 2 + 5);
+  neonRemplir(ctx, "#fff"); ctx.fillRect(rx - 9, (ry1 + ry2) / 2 - 22, 18, 44); ctx.strokeRect(rx - 9, (ry1 + ry2) / 2 - 22, 18, 44);
+  neonRemplir(ctx, "#333"); ctx.font = "bold 14px system-ui"; ctx.fillText("R", rx - 32, (ry1 + ry2) / 2 + 5);
   const [bx, by1] = V.X([xb, yh + 0.25]), [, by2] = V.X([xb, yb - 0.25]);
-  ctx.strokeStyle = nc("#8d6e63"); ctx.lineWidth = 7; ctx.beginPath(); ctx.moveTo(bx, by1); ctx.lineTo(bx, by2); ctx.stroke();
+  neonTrace(ctx, "#8d6e63"); ctx.lineWidth = 7; ctx.beginPath(); ctx.moveTo(bx, by1); ctx.lineTo(bx, by2); ctx.stroke();
   ctx.restore();
   fl(ctx, [xb, yh + 0.55], [xb + 0.9 * p.sensV, yh + 0.55], "#555", 2, "v");
   if (e >= 2) { // orientation trigonométrique
-    ctx.save(); ctx.strokeStyle = nc(COUL.n); ctx.lineWidth = 2; const [cx, cy] = V.X([(x0 + xb) / 2, 0]);
+    ctx.save(); neonTrace(ctx, COUL.n); ctx.lineWidth = 2; const [cx, cy] = V.X([(x0 + xb) / 2, 0]);
     ctx.beginPath(); ctx.arc(cx, cy, 0.55 * V.k, 0.3, 2 * Math.PI - 0.3); ctx.stroke();
     const ang = 0.3, xa = cx + 0.55 * V.k * Math.cos(ang), ya = cy + 0.55 * V.k * Math.sin(ang);
-    ctx.fillStyle = nc(COUL.n); ctx.beginPath(); ctx.moveTo(xa, ya - 9); ctx.lineTo(xa - 6, ya + 3); ctx.lineTo(xa + 6, ya + 3); ctx.closePath(); ctx.fill();
+    neonRemplir(ctx, COUL.n); ctx.beginPath(); ctx.moveTo(xa, ya - 9); ctx.lineTo(xa - 6, ya + 3); ctx.lineTo(xa + 6, ya + 3); ctx.closePath(); ctx.fill();
     ctx.font = "bold 14px system-ui"; ctx.fillText("+  (n ⊙)", cx - 26, cy + 5); ctx.restore();
   }
   if (e >= 3) { // courant: sens trigo si i > 0 → monte dans la tige (à droite)

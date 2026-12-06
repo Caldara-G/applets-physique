@@ -262,7 +262,7 @@ function canevas(conteneur, dessiner) {
     if (obj.dessiner) obj.dessiner(obj);
   }
   obj.effacer = (fond) => {
-    if (fond && fond !== "#fff") { ctx.fillStyle = nc(fond); ctx.fillRect(0, 0, obj.w, obj.h); }
+    if (fond && fond !== "#fff") { neonRemplir(ctx, fond); ctx.fillRect(0, 0, obj.w, obj.h); }
     else fondNuit(obj);
   };
   neonInscrire(obj);
@@ -401,14 +401,14 @@ const add = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
 const mul = (a, s) => [a[0] * s, a[1] * s, a[2] * s];
 function seg(ctx, A, B, coul, larg, tirets, alpha) {
   const [x1, y1] = proj(A), [x2, y2] = proj(B);
-  ctx.save(); ctx.globalAlpha = alpha === undefined ? 1 : alpha; ctx.strokeStyle = nc(coul); ctx.lineWidth = larg || 1.5;
+  ctx.save(); ctx.globalAlpha = alpha === undefined ? 1 : alpha; neonTrace(ctx, coul); ctx.lineWidth = larg || 1.5;
   ctx.setLineDash(tirets || []); ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke(); ctx.restore();
 }
 function fleche(ctx, A, u, coul, larg, texte, alpha) {
   const B = add(A, u), [x1, y1] = proj(A), [x2, y2] = proj(B);
   const L = Math.hypot(x2 - x1, y2 - y1); if (L < 4) return;
   const a = Math.atan2(y2 - y1, x2 - x1), h = Math.min(13, 0.4 * L);
-  ctx.save(); ctx.globalAlpha = alpha === undefined ? 1 : alpha; ctx.strokeStyle = nc(coul); ctx.fillStyle = nc(coul); ctx.lineWidth = larg || 2;
+  ctx.save(); ctx.globalAlpha = alpha === undefined ? 1 : alpha; neonTrace(ctx, coul); neonRemplir(ctx, coul); ctx.lineWidth = larg || 2;
   ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2 - h * 0.7 * Math.cos(a), y2 - h * 0.7 * Math.sin(a)); ctx.stroke();
   ctx.beginPath(); ctx.moveTo(x2, y2); ctx.lineTo(x2 - h * Math.cos(a - 0.38), y2 - h * Math.sin(a - 0.38));
   ctx.lineTo(x2 - h * Math.cos(a + 0.38), y2 - h * Math.sin(a + 0.38)); ctx.closePath(); ctx.fill();
@@ -417,16 +417,16 @@ function fleche(ctx, A, u, coul, larg, texte, alpha) {
   ctx.restore();
 }
 function texte3(ctx, P, t, coul, dx, dy, police) {
-  const [x, y] = proj(P); ctx.save(); ctx.fillStyle = nc(coul); ctx.font = police || "italic 15px 'Times New Roman', serif";
+  const [x, y] = proj(P); ctx.save(); neonRemplir(ctx, coul); ctx.font = police || "italic 15px 'Times New Roman', serif";
   ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(t, x + (dx || 0), y + (dy || 0)); ctx.restore();
 }
 function signe(ctx, P, coul) {
-  const [x, y] = proj(P); ctx.save(); ctx.strokeStyle = nc(coul); ctx.lineWidth = 1.8;
+  const [x, y] = proj(P); ctx.save(); neonTrace(ctx, coul); ctx.lineWidth = 1.8;
   ctx.beginPath(); ctx.moveTo(x - 4, y); ctx.lineTo(x + 4, y); ctx.moveTo(x, y - 4); ctx.lineTo(x, y + 4); ctx.stroke(); ctx.restore();
 }
 function cercle3(ctx, C, R, coul, larg, n) {
   const pts = []; for (let i = 0; i <= (n || 60); i++) { const t = 2 * Math.PI * i / (n || 60); pts.push(add(C, [R * Math.cos(t), R * Math.sin(t), 0])); }
-  ctx.save(); ctx.strokeStyle = nc(coul); ctx.lineWidth = larg || 2; ctx.beginPath();
+  ctx.save(); neonTrace(ctx, coul); ctx.lineWidth = larg || 2; ctx.beginPath();
   pts.forEach((P, i) => { const [x, y] = proj(P); if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y); }); ctx.stroke(); ctx.restore();
 }
 /** Plan passant par M, de normale n, dessiné comme un carré translucide de demi-côté h. */
@@ -435,7 +435,7 @@ function plan(ctx, M, n, coul, h, alpha) {
   const u = [n[1] * t[2] - n[2] * t[1], n[2] * t[0] - n[0] * t[2], n[0] * t[1] - n[1] * t[0]];
   const w = [n[1] * u[2] - n[2] * u[1], n[2] * u[0] - n[0] * u[2], n[0] * u[1] - n[1] * u[0]];
   const c = [[1, 1], [1, -1], [-1, -1], [-1, 1]].map(([a, b]) => proj(add(M, add(mul(u, a * h), mul(w, b * h)))));
-  ctx.save(); ctx.globalAlpha = alpha; ctx.fillStyle = nc(coul); ctx.strokeStyle = nc(coul); ctx.lineWidth = 1.5;
+  ctx.save(); ctx.globalAlpha = alpha; neonRemplir(ctx, coul); neonTrace(ctx, coul); ctx.lineWidth = 1.5;
   ctx.beginPath(); c.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y))); ctx.closePath(); ctx.fill();
   ctx.globalAlpha = Math.min(1, alpha * 3); ctx.stroke(); ctx.restore();
 }
@@ -499,7 +499,7 @@ function dessiner() {
   }
   // point M et base locale
   const [xm, ym] = proj(M);
-  ctx.fillStyle = nc(COUL.M); ctx.beginPath(); ctx.arc(xm, ym, 4, 0, 2 * Math.PI); ctx.fill();
+  neonRemplir(ctx, COUL.M); ctx.beginPath(); ctx.arc(xm, ym, 4, 0, 2 * Math.PI); ctx.fill();
   texte3(ctx, M, "M", COUL.M, -12, 12);
   if (e <= 1) c.base.forEach(([n, u]) => fleche(ctx, M, mul(u, 0.55), "#666", 1.5, n.replace("_", "")));
   // champ
@@ -515,7 +515,7 @@ function dessiner() {
       texte3(ctx, add(M, mul(n, 0.95)), p.champ + " ⊥ plan", COUL.champ, 0, 0, "bold 13px system-ui"); }
     else texte3(ctx, add(M, [0, 0, -0.55]), p.champ + " dans le plan", COUL.champ, 0, 0, "bold 13px system-ui");
   }
-  ctx.save(); ctx.fillStyle = nc("#333"); ctx.font = "bold 14px system-ui"; ctx.fillText(c.nom + " — champ " + p.champ, 12, 20); ctx.restore();
+  ctx.save(); neonRemplir(ctx, "#333"); ctx.font = "bold 14px system-ui"; ctx.fillText(c.nom + " — champ " + p.champ, 12, 20); ctx.restore();
 }
 
 // ---------------------------------------------------------------- souris
