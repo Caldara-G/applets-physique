@@ -66,8 +66,6 @@ button.b.actif { background: #dce7f7; border-color: #7f9fcf; }
 .filigrane { position: absolute; right: 16px; bottom: 14px; z-index: 5; pointer-events: none;
   font-size: 13px; font-weight: 700; color: #3b5f96; background: rgba(255,255,255,0.82);
   border: 1px solid rgba(59,95,150,0.35); border-radius: 12px; padding: 3px 11px; }
-#z_onde, #z_disp { background: #02040d; border-color: #1c2446; }
-#principal .filigrane { background: rgba(6,10,30,0.75); color: #a9bcff; border-color: rgba(140,170,240,0.45); }
 </style>
 <link rel="stylesheet" href="domaines.css">
 </head>
@@ -79,6 +77,7 @@ button.b.actif { background: #dce7f7; border-color: #7f9fcf; }
   </div>
   <div id="panneau"></div>
 </div>
+<script src="neon.js"></script>
 <script>
 "use strict";
 /* ======================================================================
@@ -263,6 +262,7 @@ function canevas(conteneur, dessiner) {
     if (fond) { ctx.fillStyle = fond; ctx.fillRect(0, 0, obj.w, obj.h); }
     else fondNuit(obj);
   };
+  neonInscrire(obj);
   new ResizeObserver(taille).observe(conteneur);
   taille();
   return obj;
@@ -296,23 +296,23 @@ function repere(ctx, cadre, xmin, xmax, ymin, ymax, o) {
     invY: (py) => ymin + (y + h - py) / h * (ymax - ymin),
   };
   ctx.save();
-  ctx.fillStyle = o.fond || "rgba(4,8,26,0.55)";
+  ctx.fillStyle = o.fond || cl("rgba(4,8,26,0.55)");
   ctx.fillRect(x, y, w, h);
   const gx = graduations(xmin, xmax, o.nx || Math.max(2, w / 85));
   const gy = graduations(ymin, ymax, o.ny || Math.max(2, h / 45));
   ctx.lineWidth = 1;
   if (o.grille !== false) {
-    ctx.strokeStyle = "rgba(120,150,235,0.13)";
+    ctx.strokeStyle = cl("rgba(120,150,235,0.13)");
     ctx.beginPath();
     for (const v of gx.vals) { const p = Math.round(R.X(v)) + 0.5; ctx.moveTo(p, y); ctx.lineTo(p, y + h); }
     for (const v of gy.vals) { const p = Math.round(R.Y(v)) + 0.5; ctx.moveTo(x, p); ctx.lineTo(x + w, p); }
     ctx.stroke();
   }
   if (o.zero && ymin < 0 && ymax > 0) {
-    ctx.strokeStyle = "rgba(170,190,235,0.45)";
+    ctx.strokeStyle = cl("rgba(170,190,235,0.45)");
     ctx.beginPath(); ctx.moveTo(x, R.Y(0)); ctx.lineTo(x + w, R.Y(0)); ctx.stroke();
   }
-  ctx.strokeStyle = "rgba(140,170,240,0.4)";
+  ctx.strokeStyle = cl("rgba(140,170,240,0.4)");
   ctx.strokeRect(x + 0.5, y + 0.5, w, h);
   ctx.fillStyle = TEXTE_DOUX;
   ctx.font = "11px system-ui, sans-serif";
@@ -898,58 +898,6 @@ function largeur(x, zr, zi) {
 const RGB_ONDE = "34,229,255", RGB_ENV = "205,218,255", RGB_VG = "60,255,130",
       RGB_VPHI = "255,38,58", RGB_SPECTRE = "255,160,40", RGB_IM = "255,70,225",
       RGB_SANS = "175,160,240", RGB_VIDE = "255,196,120";
-const TEXTE_CLAIR = "#dbe4ff", TEXTE_DOUX = "#8fa2d0";
-
-/** Fond bleu nuit: dégradé radial et nébuleuses discrètes (sans étoiles,
-    pour ne pas gêner la lecture des courbes), mis en cache. */
-function fondNuit(o) {
-  const dpr = window.devicePixelRatio || 1;
-  const cle = o.w + "x" + o.h + "@" + dpr;
-  if (o._fondCle !== cle) {
-    const off = document.createElement("canvas");
-    off.width = Math.max(1, Math.round(o.w * dpr)); off.height = Math.max(1, Math.round(o.h * dpr));
-    const c = off.getContext("2d");
-    c.setTransform(dpr, 0, 0, dpr, 0, 0);
-    const R = Math.hypot(o.w, o.h) * 0.62;
-    const g = c.createRadialGradient(o.w * 0.48, o.h * 0.46, 0, o.w * 0.5, o.h * 0.5, R);
-    g.addColorStop(0, "#131c4a"); g.addColorStop(0.5, "#080d2a"); g.addColorStop(1, "#01020a");
-    c.fillStyle = g; c.fillRect(0, 0, o.w, o.h);
-    for (const [fx, fy, coul] of [[0.18, 0.22, "110,60,210"], [0.85, 0.8, "0,140,210"], [0.65, 0.12, "200,40,120"]]) {
-      const r = Math.max(o.w, o.h) * 0.42;
-      const gg = c.createRadialGradient(o.w * fx, o.h * fy, 0, o.w * fx, o.h * fy, r);
-      gg.addColorStop(0, "rgba(" + coul + ",0.11)"); gg.addColorStop(1, "rgba(" + coul + ",0)");
-      c.fillStyle = gg; c.fillRect(0, 0, o.w, o.h);
-    }
-    o._fond = off; o._fondCle = cle;
-  }
-  const ctx = o.ctx;
-  ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(o._fond, 0, 0); ctx.restore();
-}
-
-/** Trait lumineux (effet néon) le long d'un Path2D: halo large + cœur blanc. */
-function traitNeon(ctx, chemin, rgb, lw, intensite) {
-  const k = intensite === undefined ? 1 : intensite;
-  ctx.save();
-  ctx.globalCompositeOperation = "lighter";
-  ctx.lineCap = "round"; ctx.lineJoin = "round";
-  for (const [l, a] of [[lw * 6, 0.05], [lw * 3, 0.14], [lw * 1.6, 0.35], [lw, 0.9]]) {
-    ctx.lineWidth = l; ctx.strokeStyle = "rgba(" + rgb + "," + (a * k).toFixed(3) + ")"; ctx.stroke(chemin);
-  }
-  ctx.lineWidth = Math.max(0.6, lw * 0.35);
-  ctx.strokeStyle = "rgba(255,255,255," + (0.4 * k).toFixed(3) + ")"; ctx.stroke(chemin);
-  ctx.restore();
-}
-
-/** Point lumineux (halo radial). */
-function pointNeon(ctx, x, y, r, rgb, a) {
-  const g = ctx.createRadialGradient(x, y, 0, x, y, r);
-  g.addColorStop(0, "rgba(255,255,255," + a + ")");
-  g.addColorStop(0.25, "rgba(" + rgb + "," + (0.8 * a).toFixed(3) + ")");
-  g.addColorStop(1, "rgba(" + rgb + ",0)");
-  ctx.save(); ctx.globalCompositeOperation = "lighter";
-  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r, 0, 2 * Math.PI); ctx.fill();
-  ctx.restore();
-}
 
 /** Courbe y(x) en néon dans le repère R (valeurs non finies: tracé interrompu). */
 function courbeNeon(ctx, R, xs, ys, rgb, lw, tirets, intensite) {
@@ -964,35 +912,6 @@ function courbeNeon(ctx, R, xs, ys, rgb, lw, tirets, intensite) {
   ctx.save(); clipper(ctx, R);
   if (tirets) ctx.setLineDash(tirets);
   traitNeon(ctx, p, rgb, lw, intensite);
-  ctx.restore();
-}
-
-/** Légende sur fond sombre translucide.
-    items = [[texte, rgb, tirets|"point"|"bande"], ...] */
-function legendeSombre(ctx, x, y, items, o) {
-  o = o || {};
-  ctx.save();
-  ctx.font = (o.taille || 12) + "px system-ui, sans-serif";
-  const larg = Math.max(...items.map((it) => ctx.measureText(it[0]).width)) + 40;
-  const h = items.length * 19 + 8;
-  if (o.droite) x -= larg;
-  ctx.fillStyle = "rgba(6,10,30,0.72)";
-  ctx.strokeStyle = "rgba(140,170,240,0.35)";
-  ctx.beginPath(); ctx.roundRect(x, y, larg, h, 6); ctx.fill(); ctx.stroke();
-  items.forEach(([txt, rgb, style], i) => {
-    const yy = y + 13 + 19 * i;
-    const p = new Path2D(); p.moveTo(x + 8, yy); p.lineTo(x + 30, yy);
-    if (style === "bande") {
-      ctx.fillStyle = "rgba(" + rgb + ",0.3)"; ctx.fillRect(x + 8, yy - 6, 22, 12);
-      ctx.strokeStyle = "rgba(" + rgb + ",0.9)"; ctx.lineWidth = 1; ctx.strokeRect(x + 8.5, yy - 5.5, 21, 11);
-    } else if (style === "point") {
-      pointNeon(ctx, x + 19, yy, 8, rgb, 1);
-    } else {
-      ctx.save(); if (style) ctx.setLineDash(style); traitNeon(ctx, p, rgb, 1.8, 0.9); ctx.restore();
-    }
-    ctx.fillStyle = TEXTE_CLAIR; ctx.textBaseline = "middle";
-    ctx.fillText(txt, x + 36, yy);
-  });
   ctx.restore();
 }
 
@@ -1079,7 +998,7 @@ function dessinerDispersion(o) {
   const R = repere(ctx, { x: 55, y: 28, w: o.w - 75, h: o.h - 72 }, 0, kx, 0, wtop,
     { xlabel: "k (Re k et |Im k|)", ylabel: "ω", titre: "Relation de dispersion" });
   ctx.save(); clipper(ctx, R);
-  ctx.fillStyle = "rgba(" + RGB_SPECTRE + ",0.16)";
+  ctx.fillStyle = cl("rgba(" + RGB_SPECTRE + ",0.16)");
   const bords = new Path2D();
   if (etat.mode === 0) {
     const yb = R.Y(Math.max(etat.w0 - etat.dw, 0)), yh = R.Y(etat.w0 + etat.dw);

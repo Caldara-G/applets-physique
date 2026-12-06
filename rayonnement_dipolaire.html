@@ -66,8 +66,6 @@ button.b.actif { background: #dce7f7; border-color: #7f9fcf; }
 .filigrane { position: absolute; right: 16px; bottom: 14px; z-index: 5; pointer-events: none;
   font-size: 13px; font-weight: 700; color: #3b5f96; background: rgba(255,255,255,0.82);
   border: 1px solid rgba(59,95,150,0.35); border-radius: 12px; padding: 3px 11px; }
-#z_vue { background: #02040d; border-color: #1c2446; }
-#principal .filigrane { background: rgba(6,10,30,0.75); color: #a9bcff; border-color: rgba(140,170,240,0.45); }
 .etapes { display: flex; flex-direction: column; gap: 3px; margin-bottom: 4px; }
 button.b.etape { text-align: left; padding: 4px 8px; }
 button.b:disabled { opacity: 0.45; cursor: default; }
@@ -82,6 +80,7 @@ button.b:disabled { opacity: 0.45; cursor: default; }
   </div>
   <div id="panneau"></div>
 </div>
+<script src="neon.js"></script>
 <script>
 "use strict";
 /* ======================================================================
@@ -266,6 +265,7 @@ function canevas(conteneur, dessiner) {
     if (fond && fond !== "#fff") { ctx.fillStyle = nc(fond); ctx.fillRect(0, 0, obj.w, obj.h); }
     else fondNuit(obj);
   };
+  neonInscrire(obj);
   new ResizeObserver(taille).observe(conteneur);
   taille();
   return obj;
@@ -280,102 +280,6 @@ function boucle(pas) {
     requestAnimationFrame(image);
   }
   requestAnimationFrame(image);
-}
-// ---------------------------------------------------------------- thème sombre « néon »
-// (même style que onde_em_polarisee.html: fond bleu nuit, traits lumineux)
-const TEXTE_CLAIR = "#dbe4ff", TEXTE_DOUX = "#8fa2d0";
-/** Couleurs vives -> triplet RVB néon (E rouge, B cyan, comme dans onde_em_polarisee). */
-const NEON = { "#c62828": "255,38,58", "#1565c0": "34,229,255", "#2e7d32": "60,255,130",
-  "#e67e22": "255,160,40", "#7b2d8e": "190,140,255" };
-const NEON_RGB = { "198,40,40": "255,38,58", "21,101,192": "34,229,255", "46,125,50": "60,255,130",
-  "230,126,34": "255,160,40", "123,45,142": "190,140,255" };
-/** Couleurs neutres (textes, axes, fonds clairs) -> équivalent sur fond sombre. */
-const SOMBRE = { "#111": TEXTE_CLAIR, "#222": TEXTE_CLAIR, "#333": TEXTE_CLAIR, "#455a64": "#b9c8ec",
-  "#555": "#b9c8ec", "#777": TEXTE_DOUX, "#888": TEXTE_DOUX, "#999": TEXTE_DOUX, "#9e9e9e": TEXTE_DOUX,
-  "#7b8794": "#a9b8e0", "#bbb": "rgba(143,162,208,0.6)", "#eee": "rgba(143,162,208,0.3)",
-  "#fff": "#02040d", "#eceff1": "#1a2233", "#cfd8dc": "rgba(150,175,230,0.07)",
-  "#f3e5f5": "rgba(150,90,230,0.10)", "#c8e6c9": "#0f3344" };
-/** Couleur d'origine -> couleur CSS adaptée au fond sombre. */
-function nc(c) {
-  if (typeof c !== "string") return c;
-  const k = c.toLowerCase();
-  if (NEON[k]) return "rgb(" + NEON[k] + ")";
-  if (SOMBRE[k] !== undefined) return SOMBRE[k];
-  const m = k.match(/^rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?\)$/);
-  if (m && NEON_RGB[m[1] + "," + m[2] + "," + m[3]]) return "rgba(" + NEON_RGB[m[1] + "," + m[2] + "," + m[3]] + "," + (m[4] === undefined ? 1 : m[4]) + ")";
-  return c;
-}
-/** Triplet RVB d'une couleur vive (null pour une couleur neutre: tracé sans halo). */
-function rgbNeon(c) {
-  if (typeof c !== "string") return null;
-  const k = c.toLowerCase();
-  if (NEON[k]) return [NEON[k], 1];
-  const m = k.match(/^rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?\)$/);
-  if (m && NEON_RGB[m[1] + "," + m[2] + "," + m[3]]) return [NEON_RGB[m[1] + "," + m[2] + "," + m[3]], m[4] === undefined ? 1 : +m[4]];
-  return null;
-}
-/** Fond bleu nuit (dégradé et nébuleuses discrètes, sans étoiles), mis en cache. */
-function fondNuit(o) {
-  const dpr = window.devicePixelRatio || 1;
-  const cle = o.w + "x" + o.h + "@" + dpr;
-  if (o._fondCle !== cle) {
-    const off = document.createElement("canvas");
-    off.width = Math.max(1, Math.round(o.w * dpr)); off.height = Math.max(1, Math.round(o.h * dpr));
-    const c = off.getContext("2d");
-    c.setTransform(dpr, 0, 0, dpr, 0, 0);
-    const R = Math.hypot(o.w, o.h) * 0.62;
-    const g = c.createRadialGradient(o.w * 0.48, o.h * 0.46, 0, o.w * 0.5, o.h * 0.5, R);
-    g.addColorStop(0, "#131c4a"); g.addColorStop(0.5, "#080d2a"); g.addColorStop(1, "#01020a");
-    c.fillStyle = g; c.fillRect(0, 0, o.w, o.h);
-    for (const [fx, fy, coul] of [[0.18, 0.22, "110,60,210"], [0.85, 0.8, "0,140,210"], [0.65, 0.12, "200,40,120"]]) {
-      const r = Math.max(o.w, o.h) * 0.42;
-      const gg = c.createRadialGradient(o.w * fx, o.h * fy, 0, o.w * fx, o.h * fy, r);
-      gg.addColorStop(0, "rgba(" + coul + ",0.11)"); gg.addColorStop(1, "rgba(" + coul + ",0)");
-      c.fillStyle = gg; c.fillRect(0, 0, o.w, o.h);
-    }
-    o._fond = off; o._fondCle = cle;
-  }
-  const ctx = o.ctx;
-  ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(o._fond, 0, 0); ctx.restore();
-}
-/** Trait lumineux (effet néon) le long d'un Path2D: halo large + cœur blanc. */
-function traitNeon(ctx, chemin, rgb, lw, intensite) {
-  const k = intensite === undefined ? 1 : intensite;
-  ctx.save();
-  ctx.globalCompositeOperation = "lighter";
-  ctx.lineCap = "round"; ctx.lineJoin = "round";
-  for (const [l, a] of [[lw * 6, 0.05], [lw * 3, 0.14], [lw * 1.6, 0.35], [lw, 0.9]]) {
-    ctx.lineWidth = l; ctx.strokeStyle = "rgba(" + rgb + "," + (a * k).toFixed(3) + ")"; ctx.stroke(chemin);
-  }
-  ctx.lineWidth = Math.max(0.6, lw * 0.35);
-  ctx.strokeStyle = "rgba(255,255,255," + (0.4 * k).toFixed(3) + ")"; ctx.stroke(chemin);
-  ctx.restore();
-}
-/** Point lumineux (halo radial). */
-function pointNeon(ctx, x, y, r, rgb, a) {
-  const g = ctx.createRadialGradient(x, y, 0, x, y, r);
-  g.addColorStop(0, "rgba(255,255,255," + a + ")");
-  g.addColorStop(0.25, "rgba(" + rgb + "," + (0.8 * a).toFixed(3) + ")");
-  g.addColorStop(1, "rgba(" + rgb + ",0)");
-  ctx.save(); ctx.globalCompositeOperation = "lighter";
-  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r, 0, 2 * Math.PI); ctx.fill();
-  ctx.restore();
-}
-/** Conducteur: métal sombre bleuté (dégradé, reflet, hachures très discrètes). */
-function metal(ctx, x, y, w, h) {
-  ctx.save();
-  const g = ctx.createLinearGradient(x, y, x + w, y + h);
-  g.addColorStop(0, "#2a3550"); g.addColorStop(0.35, "#1a2236"); g.addColorStop(0.6, "#232d45"); g.addColorStop(1, "#111727");
-  ctx.fillStyle = g; ctx.fillRect(x, y, w, h);
-  const r = ctx.createLinearGradient(x, y, x + Math.min(w, 140), y);
-  r.addColorStop(0, "rgba(170,200,255,0.16)"); r.addColorStop(1, "rgba(170,200,255,0)");
-  ctx.fillStyle = r; ctx.fillRect(x, y, w, h);
-  ctx.beginPath(); ctx.rect(x, y, w, h); ctx.clip();
-  ctx.strokeStyle = "rgba(160,185,240,0.06)"; ctx.lineWidth = 1;
-  ctx.beginPath();
-  for (let s = x - h; s < x + w; s += 22) { ctx.moveTo(s, y + h); ctx.lineTo(s + h, y); }
-  ctx.stroke();
-  ctx.restore();
 }
 // ---------------------------------------------------------------- outils communs de dessin
 function texteIndices(ctx, x, y, t, police, aligne) {
@@ -515,6 +419,12 @@ function carte(ctx, cx, cy, s, ph, lam) {
     let v = 0;
     if (r > 0.15) { const st = Math.abs(x) / r; v = -st * Math.cos(ph - k * r) / Math.max(r, 0.6) * 1.6 * (r < 0.6 ? r / 0.6 : 1); }
     v = Math.max(-1, Math.min(1, v));
+    if (!NEON_SOMBRE) {   // thème clair: rouge et bleu sur fond blanc
+      const a = Math.abs(v);
+      if (v > 0) { im.data[q] = 255; im.data[q + 1] = 255 * (1 - a * 0.85); im.data[q + 2] = 255 * (1 - a * 0.85); }
+      else { im.data[q] = 255 * (1 - a * 0.85); im.data[q + 1] = 255 * (1 - a * 0.7); im.data[q + 2] = 255; }
+      im.data[q + 3] = 255; continue;
+    }
     // rouge néon (v > 0) / cyan néon (v < 0) sur fond sombre, blanchi au maximum
     const a = Math.pow(Math.abs(v), 0.8), bl = Math.max(0, a - 0.7) / 0.3;
     const [cr, cg, cb] = v > 0 ? [255, 38, 58] : [34, 229, 255];

@@ -63,8 +63,6 @@ button.b.actif { background: #dce7f7; border-color: #7f9fcf; }
 .haut { display: flex; justify-content: space-between; align-items: center; }
 .etiquette { font-size: 11.5px; font-weight: 600; color: #fff; background: #3b5f96;
   border-radius: 10px; padding: 2px 9px; letter-spacing: 0.02em; }
-#z_3d, #z_plan { background: #02040d; border-color: #1c2446; }
-#principal .filigrane { background: rgba(6,10,30,0.75); color: #a9bcff; border-color: rgba(140,170,240,0.45); }
 .filigrane { position: absolute; right: 16px; bottom: 14px; z-index: 5; pointer-events: none;
   font-size: 13px; font-weight: 700; color: #3b5f96; background: rgba(255,255,255,0.82);
   border: 1px solid rgba(59,95,150,0.35); border-radius: 12px; padding: 3px 11px; }
@@ -85,6 +83,7 @@ button.b.actif { background: #dce7f7; border-color: #7f9fcf; }
   </div>
   <div id="panneau"></div>
 </div>
+<script src="neon.js"></script>
 <script>
 "use strict";
 /* ======================================================================
@@ -269,6 +268,7 @@ function canevas(conteneur, dessiner) {
     ctx.fillStyle = fond || "#fff";
     ctx.fillRect(0, 0, obj.w, obj.h);
   };
+  neonInscrire(obj);
   new ResizeObserver(taille).observe(conteneur);
   taille();
   return obj;
@@ -799,149 +799,22 @@ function expressionsHTML() {
 
 // ------------------------------------------------------------- thème sombre « néon »
 const RGB_E = "255,38,58", RGB_B = "34,229,255", RGB_AXE = "150,185,255", RGB_PLAN = "190,140,255";
-const TEXTE_CLAIR = "#dbe4ff", TEXTE_DOUX = "#8fa2d0";
-
-/** Générateur pseudo-aléatoire reproductible (les étoiles ne bougent pas). */
-function aleatoire(graine) {
-  let s = graine >>> 0;
-  return () => { s = (Math.imul(s, 1664525) + 1013904223) >>> 0; return s / 4294967296; };
-}
-
-/** Fond spatial: dégradé bleu nuit, nébuleuses discrètes, étoiles fixes
-    (mises en cache) et quelques étoiles scintillantes. */
-function fondCosmos(o) {
-  const dpr = window.devicePixelRatio || 1;
-  const cle = o.w + "x" + o.h + "@" + dpr;
-  if (o._fondCle !== cle) {
-    const off = document.createElement("canvas");
-    off.width = Math.max(1, Math.round(o.w * dpr)); off.height = Math.max(1, Math.round(o.h * dpr));
-    const c = off.getContext("2d");
-    c.setTransform(dpr, 0, 0, dpr, 0, 0);
-    const R = Math.hypot(o.w, o.h) * 0.62;
-    const g = c.createRadialGradient(o.w * 0.48, o.h * 0.46, 0, o.w * 0.5, o.h * 0.5, R);
-    g.addColorStop(0, "#131c4a"); g.addColorStop(0.5, "#080d2a"); g.addColorStop(1, "#01020a");
-    c.fillStyle = g; c.fillRect(0, 0, o.w, o.h);
-    for (const [fx, fy, coul] of [[0.18, 0.22, "110,60,210"], [0.85, 0.8, "0,140,210"], [0.65, 0.12, "200,40,120"]]) {
-      const r = Math.max(o.w, o.h) * 0.42;
-      const gg = c.createRadialGradient(o.w * fx, o.h * fy, 0, o.w * fx, o.h * fy, r);
-      gg.addColorStop(0, "rgba(" + coul + ",0.11)"); gg.addColorStop(1, "rgba(" + coul + ",0)");
-      c.fillStyle = gg; c.fillRect(0, 0, o.w, o.h);
-    }
-    const rnd = aleatoire(20261204);
-    const n = Math.round(o.w * o.h / 2200);
-    for (let i = 0; i < n; i++) {
-      const x = rnd() * o.w, y = rnd() * o.h;
-      const r = rnd() < 0.93 ? 0.35 + rnd() * 0.65 : 1 + rnd() * 0.9;
-      c.fillStyle = "rgba(" + (205 + 50 * rnd() | 0) + "," + (215 + 40 * rnd() | 0) + ",255," + (0.2 + 0.6 * rnd()).toFixed(2) + ")";
-      c.beginPath(); c.arc(x, y, r, 0, 2 * Math.PI); c.fill();
-    }
-    o._scint = [];
-    for (let i = 0; i < Math.round(n / 14); i++) o._scint.push([rnd() * o.w, rnd() * o.h, 0.7 + rnd() * 1.1, rnd() * 6.283, 0.6 + rnd() * 1.8]);
-    o._fond = off; o._fondCle = cle;
-  }
-  const ctx = o.ctx;
-  ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(o._fond, 0, 0); ctx.restore();
-  const tt = performance.now() / 1000;
-  ctx.save();
-  for (const [x, y, r, ph, f] of o._scint) {
-    const a = 0.3 + 0.4 * Math.max(0, Math.sin(tt * f + ph));
-    const g = ctx.createRadialGradient(x, y, 0, x, y, r * 3.5);
-    g.addColorStop(0, "rgba(235,242,255," + a.toFixed(2) + ")"); g.addColorStop(1, "rgba(235,242,255,0)");
-    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r * 3.5, 0, 2 * Math.PI); ctx.fill();
-  }
-  ctx.restore();
-}
-
-/** Trait lumineux (effet néon) le long d'un Path2D: halo large + cœur blanc. */
-function traitNeon(ctx, chemin, rgb, lw, intensite) {
-  const k = intensite === undefined ? 1 : intensite;
-  ctx.save();
-  ctx.globalCompositeOperation = "lighter";
-  ctx.lineCap = "round"; ctx.lineJoin = "round";
-  for (const [l, a] of [[lw * 6, 0.05], [lw * 3, 0.14], [lw * 1.6, 0.35], [lw, 0.9]]) {
-    ctx.lineWidth = l; ctx.strokeStyle = "rgba(" + rgb + "," + (a * k).toFixed(3) + ")"; ctx.stroke(chemin);
-  }
-  ctx.lineWidth = Math.max(0.6, lw * 0.35);
-  ctx.strokeStyle = "rgba(255,255,255," + (0.4 * k).toFixed(3) + ")"; ctx.stroke(chemin);
-  ctx.restore();
-}
-
-/** Flèche lumineuse (coordonnées écran). */
-function flecheNeon(ctx, x0, y0, x1, y1, rgb, lw, tete, intensite) {
-  const k = intensite === undefined ? 1 : intensite;
-  const dx = x1 - x0, dy = y1 - y0, L = Math.hypot(dx, dy);
-  if (L < 0.5) return;
-  const t = Math.min(tete, 0.45 * L), ux = dx / L, uy = dy / L;
-  const tige = new Path2D();
-  tige.moveTo(x0, y0); tige.lineTo(x1 - ux * t * 0.8, y1 - uy * t * 0.8);
-  traitNeon(ctx, tige, rgb, lw, k);
-  const pointe = new Path2D();
-  pointe.moveTo(x1, y1);
-  pointe.lineTo(x1 - ux * t - uy * t * 0.48, y1 - uy * t + ux * t * 0.48);
-  pointe.lineTo(x1 - ux * t + uy * t * 0.48, y1 - uy * t - ux * t * 0.48);
-  pointe.closePath();
-  ctx.save();
-  ctx.globalCompositeOperation = "lighter";
-  ctx.globalAlpha = Math.min(1, k);
-  ctx.shadowColor = "rgb(" + rgb + ")"; ctx.shadowBlur = 16;
-  ctx.fillStyle = "rgb(" + rgb + ")"; ctx.fill(pointe);
-  ctx.shadowBlur = 0; ctx.fillStyle = "rgba(255,255,255,0.45)"; ctx.fill(pointe);
-  ctx.restore();
-}
-
-/** Point lumineux (halo radial). */
-function pointNeon(ctx, x, y, r, rgb, a) {
-  const g = ctx.createRadialGradient(x, y, 0, x, y, r);
-  g.addColorStop(0, "rgba(255,255,255," + a + ")");
-  g.addColorStop(0.25, "rgba(" + rgb + "," + (0.8 * a).toFixed(3) + ")");
-  g.addColorStop(1, "rgba(" + rgb + ",0)");
-  ctx.save(); ctx.globalCompositeOperation = "lighter";
-  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r, 0, 2 * Math.PI); ctx.fill();
-  ctx.restore();
-}
-
-/** Légende sur fond sombre translucide. items = [[texte, rgb, tirets|"plan"], ...] */
-function legendeSombre(ctx, x, y, items, o) {
-  o = o || {};
-  ctx.save();
-  ctx.font = (o.taille || 12) + "px system-ui, sans-serif";
-  const larg = Math.max(...items.map((it) => ctx.measureText(it[0]).width)) + 40;
-  const h = items.length * 19 + 8;
-  if (o.droite) x -= larg;
-  ctx.fillStyle = "rgba(6,10,30,0.72)";
-  ctx.strokeStyle = "rgba(140,170,240,0.35)";
-  ctx.beginPath(); ctx.roundRect(x, y, larg, h, 6); ctx.fill(); ctx.stroke();
-  items.forEach(([txt, rgb, style], i) => {
-    const yy = y + 13 + 19 * i;
-    const p = new Path2D(); p.moveTo(x + 8, yy); p.lineTo(x + 30, yy);
-    if (style === "plan") {
-      ctx.fillStyle = "rgba(" + rgb + ",0.35)"; ctx.fillRect(x + 8, yy - 6, 22, 12);
-      ctx.strokeStyle = "rgba(" + rgb + ",0.9)"; ctx.lineWidth = 1; ctx.strokeRect(x + 8.5, yy - 5.5, 21, 11);
-    } else if (style) {
-      ctx.save(); ctx.setLineDash(style); ctx.lineWidth = 1.5;
-      ctx.strokeStyle = "rgba(" + rgb + ",0.8)"; ctx.stroke(p); ctx.restore();
-    } else traitNeon(ctx, p, rgb, 2);
-    ctx.fillStyle = TEXTE_CLAIR; ctx.textBaseline = "middle";
-    ctx.fillText(txt, x + 36, yy);
-  });
-  ctx.restore();
-}
 
 /** Petit œil stylisé (observateur qui reçoit l'onde), centré en (x, y). */
 function oeil(ctx, x, y, r) {
   ctx.save();
-  ctx.globalCompositeOperation = "lighter";
-  ctx.shadowColor = "rgba(255,230,150,0.9)"; ctx.shadowBlur = 10;
-  ctx.strokeStyle = "rgba(255,236,180,0.95)"; ctx.lineWidth = 1.6;
+  ctx.globalCompositeOperation = LUMIERE;
+  ctx.shadowColor = ombre("rgba(255,230,150,0.9)"); ctx.shadowBlur = 10;
+  ctx.strokeStyle = cl("rgba(255,236,180,0.95)"); ctx.lineWidth = 1.6;
   ctx.beginPath();
   ctx.moveTo(x - r, y); ctx.quadraticCurveTo(x, y - 0.95 * r, x + r, y);
   ctx.quadraticCurveTo(x, y + 0.95 * r, x - r, y); ctx.stroke();
-  ctx.fillStyle = "rgba(120,200,255,0.9)";
+  ctx.fillStyle = cl("rgba(120,200,255,0.9)");
   ctx.beginPath(); ctx.arc(x, y, 0.34 * r, 0, 2 * Math.PI); ctx.fill();
-  ctx.fillStyle = "rgba(10,10,30,1)"; ctx.shadowBlur = 0;
+  ctx.fillStyle = cl("rgba(10,10,30,1)"); ctx.shadowBlur = 0;
   ctx.globalCompositeOperation = "source-over";
   ctx.beginPath(); ctx.arc(x, y, 0.15 * r, 0, 2 * Math.PI); ctx.fill();
-  ctx.font = "11px system-ui, sans-serif"; ctx.fillStyle = TEXTE_DOUX;
+  ctx.font = "11px system-ui, sans-serif"; ctx.fillStyle = cl(TEXTE_DOUX);
   ctx.textAlign = "center"; ctx.textBaseline = "top";
   ctx.fillText("observateur", x, y + 0.75 * r + 3);
   ctx.restore();
@@ -971,9 +844,9 @@ function dessiner3D(o) {
   const chemin = (pts) => { const c = new Path2D(); c.moveTo(pts[0][0], pts[0][1]); for (let i = 1; i < pts.length; i++) c.lineTo(pts[i][0], pts[i][1]); return c; };
   const ecrire = (p, s, coul) => {
     const q = P(p);
-    ctx.save(); ctx.font = "15px system-ui, sans-serif"; ctx.fillStyle = coul || TEXTE_CLAIR;
+    ctx.save(); ctx.font = "15px system-ui, sans-serif"; ctx.fillStyle = cl(coul || TEXTE_CLAIR);
     ctx.textAlign = "center"; ctx.textBaseline = "middle";
-    ctx.shadowColor = "rgba(150,185,255,0.9)"; ctx.shadowBlur = 8;
+    ctx.shadowColor = ombre("rgba(150,185,255,0.9)"); ctx.shadowBlur = 8;
     ctx.fillText(s, q[0], q[1]); ctx.restore();
   };
   // trièdre fixe (x, y, z): partie positive pleine, partie négative en tirets
@@ -981,10 +854,10 @@ function dessiner3D(o) {
   ctx.save();
   for (let i = 0; i < 3; i++) {
     const a = P([0, 0, 0]), q = P(AXES[i].map((v) => v * LA)), m = P(AXES[i].map((v) => -v * LA));
-    ctx.strokeStyle = "rgba(170,190,235,0.28)"; ctx.lineWidth = 1; ctx.setLineDash([4, 4]);
+    ctx.strokeStyle = cl("rgba(170,190,235,0.28)"); ctx.lineWidth = 1; ctx.setLineDash([4, 4]);
     ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(m[0], m[1]); ctx.stroke();
     ctx.setLineDash([]);
-    fleche(ctx, a[0], a[1], q[0], q[1], "rgba(190,205,240,0.7)", 1.2, 8);
+    fleche(ctx, a[0], a[1], q[0], q[1], cl("rgba(190,205,240,0.7)"), 1.2, 8);
   }
   ctx.restore();
   for (let i = 0; i < 3; i++) ecrire(AXES[i].map((v) => v * (LA + 0.13)), NOMS[i]);
@@ -998,8 +871,8 @@ function dessiner3D(o) {
       const bord = Math.min(1, (s + ZMAX / 2) / 0.25, (ZMAX / 2 - s) / 0.25);
       const c = [[1, 1], [-1, 1], [-1, -1], [1, -1]].map(([a, b]) => P(comb(1, pt(s, [0, 0, 0]), hp, comb(a, geo.e1, b, geo.f))));
       const ch = chemin(c); ch.closePath();
-      ctx.save(); ctx.globalCompositeOperation = "lighter";
-      ctx.fillStyle = "rgba(" + RGB_PLAN + "," + (0.09 * bord).toFixed(3) + ")"; ctx.fill(ch);
+      ctx.save(); ctx.globalCompositeOperation = LUMIERE;
+      ctx.fillStyle = cl("rgba(" + RGB_PLAN + "," + (0.09 * bord).toFixed(3) + ")"); ctx.fill(ch);
       ctx.restore();
       traitNeon(ctx, ch, RGB_PLAN, 1, 0.55 * bord);
     }
@@ -1017,12 +890,12 @@ function dessiner3D(o) {
     }
   } else {
     const a = P(pt(s0, [0, 0, 0])), b = P(pt(s1, [0, 0, 0]));
-    ctx.save(); ctx.strokeStyle = "rgba(170,190,235,0.6)"; ctx.lineWidth = 1.3;
+    ctx.save(); ctx.strokeStyle = cl("rgba(170,190,235,0.6)"); ctx.lineWidth = 1.3;
     ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke(); ctx.restore();
   }
   const b0 = P(pt(s1 - 0.12, [0, 0, 0])), b1 = P(pt(s1 + 0.06, [0, 0, 0]));
   flecheNeon(ctx, b0[0], b0[1], b1[0], b1[1], RGB_AXE, 1.6, 14);
-  ecrire(pt(s1 + 0.12, comb(-0.16, geo.f, 0, u)), "u", "#c9d6ff");
+  ecrire(pt(s1 + 0.12, comb(-0.16, geo.f, 0, u)), "u", cl("#c9d6ff"));
   const qo = P(pt(s1 + 0.78, [0, 0, 0]));
   oeil(ctx, qo[0], qo[1], 13);
 
@@ -1040,10 +913,10 @@ function dessiner3D(o) {
         axe.push(P(p)); bout.push(P(comb(1, p, 1, f))); amp.push(Math.hypot(f[0], f[1], f[2]));
       }
       if (etat.nappes && !multi) {
-        ctx.save(); ctx.globalCompositeOperation = "lighter";
+        ctx.save(); ctx.globalCompositeOperation = LUMIERE;
         for (let i = 0; i < N - 1; i++) {
           const m = 0.5 * (amp[i] + amp[i + 1]);
-          ctx.fillStyle = "rgba(" + rgb + "," + (0.07 + 0.2 * m).toFixed(3) + ")";
+          ctx.fillStyle = cl("rgba(" + rgb + "," + (0.07 + 0.2 * m).toFixed(3) + ")");
           ctx.beginPath();
           ctx.moveTo(axe[i][0], axe[i][1]); ctx.lineTo(bout[i][0], bout[i][1]);
           ctx.lineTo(bout[i + 1][0], bout[i + 1][1]); ctx.lineTo(axe[i + 1][0], axe[i + 1][1]);
@@ -1051,8 +924,8 @@ function dessiner3D(o) {
         }
         ctx.restore();
       }
-      ctx.save(); ctx.globalCompositeOperation = "lighter";
-      ctx.strokeStyle = "rgba(" + rgb + "," + (multi ? 0.55 : 0.45) + ")"; ctx.lineWidth = 1.1; ctx.lineCap = "round";
+      ctx.save(); ctx.globalCompositeOperation = LUMIERE;
+      ctx.strokeStyle = cl("rgba(" + rgb + "," + (multi ? 0.55 : 0.45) + ")"); ctx.lineWidth = 1.1; ctx.lineCap = "round";
       ctx.beginPath();
       for (let j = 0; j < NF; j++) {
         const i = Math.round(j * (N - 1) / (NF - 1));
@@ -1063,7 +936,7 @@ function dessiner3D(o) {
     }
     if (multi) {   // droite support discrète
       const a = P(pt(-ZMAX / 2, d)), b = P(pt(ZMAX / 2, d));
-      ctx.save(); ctx.strokeStyle = "rgba(170,190,235,0.35)"; ctx.lineWidth = 1;
+      ctx.save(); ctx.strokeStyle = cl("rgba(170,190,235,0.35)"); ctx.lineWidth = 1;
       ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke(); ctx.restore();
     }
     // vecteurs dans le plan d'onde passant par O
@@ -1087,35 +960,35 @@ function dessinerPlan(o) {
   const X = (u) => cad.x + (u + L) / (2 * L) * c, Y = (v) => cad.y + c - (v + L) / (2 * L) * c;
   const nH = nomAxe(geo.e1), nV = nomAxe(geo.f);
   ctx.save();
-  ctx.font = "bold 12.5px system-ui, sans-serif"; ctx.fillStyle = TEXTE_CLAIR; ctx.textAlign = "center";
+  ctx.font = "bold 12.5px system-ui, sans-serif"; ctx.fillStyle = cl(TEXTE_CLAIR); ctx.textAlign = "center";
   ctx.fillText("Plan d'onde passant par O, vu par l'observateur", o.w / 2, 22);
   ctx.fillText("qui reçoit l'onde (u pointe vers lui)", o.w / 2, 40);
   ctx.restore();
   // cadre, grille et graduations
   ctx.save();
-  ctx.fillStyle = "rgba(4,8,26,0.55)"; ctx.fillRect(cad.x, cad.y, c, c);
+  ctx.fillStyle = cl("rgba(4,8,26,0.55)"); ctx.fillRect(cad.x, cad.y, c, c);
   const g = graduations(-L, L, Math.max(2, c / 85));
-  ctx.strokeStyle = "rgba(120,150,235,0.13)"; ctx.lineWidth = 1;
+  ctx.strokeStyle = cl("rgba(120,150,235,0.13)"); ctx.lineWidth = 1;
   ctx.beginPath();
   for (const v of g.vals) {
     const px = Math.round(X(v)) + 0.5, py = Math.round(Y(v)) + 0.5;
     ctx.moveTo(px, cad.y); ctx.lineTo(px, cad.y + c); ctx.moveTo(cad.x, py); ctx.lineTo(cad.x + c, py);
   }
   ctx.stroke();
-  ctx.strokeStyle = "rgba(170,190,235,0.45)";
+  ctx.strokeStyle = cl("rgba(170,190,235,0.45)");
   ctx.beginPath(); ctx.moveTo(X(-L), Y(0)); ctx.lineTo(X(L), Y(0)); ctx.moveTo(X(0), Y(-L)); ctx.lineTo(X(0), Y(L)); ctx.stroke();
-  ctx.strokeStyle = "rgba(140,170,240,0.4)"; ctx.strokeRect(cad.x + 0.5, cad.y + 0.5, c, c);
-  ctx.fillStyle = TEXTE_DOUX; ctx.font = "11px system-ui, sans-serif";
+  ctx.strokeStyle = cl("rgba(140,170,240,0.4)"); ctx.strokeRect(cad.x + 0.5, cad.y + 0.5, c, c);
+  ctx.fillStyle = cl(TEXTE_DOUX); ctx.font = "11px system-ui, sans-serif";
   ctx.textAlign = "center"; ctx.textBaseline = "top";
   for (const v of g.vals) ctx.fillText(fmt(v, g.dec), X(v), cad.y + c + 3);
   ctx.textAlign = "right"; ctx.textBaseline = "middle";
   for (const v of g.vals) ctx.fillText(fmt(v, g.dec), cad.x - 4, Y(v));
-  ctx.font = "13px system-ui, sans-serif"; ctx.fillStyle = TEXTE_CLAIR;
+  ctx.font = "13px system-ui, sans-serif"; ctx.fillStyle = cl(TEXTE_CLAIR);
   ctx.textAlign = "center"; ctx.textBaseline = "top";
   ctx.fillText(nH ? nH : "e₁", cad.x + c / 2, cad.y + c + 18);
   ctx.textAlign = "right"; ctx.textBaseline = "middle";
   ctx.fillText(nV ? nV : "u∧e₁", cad.x - 32, cad.y + c / 2);
-  ctx.font = "11px system-ui, sans-serif"; ctx.fillStyle = TEXTE_DOUX; ctx.textAlign = "center";
+  ctx.font = "11px system-ui, sans-serif"; ctx.fillStyle = cl(TEXTE_DOUX); ctx.textAlign = "center";
   ctx.fillText("axe horizontal: " + (nH || "e₁") + ", axe vertical: " + (nV || "u ∧ e₁") + " (vers le haut)",
                o.w / 2, cad.y + c + 42);
   ctx.restore();
@@ -1123,7 +996,7 @@ function dessinerPlan(o) {
   ctx.beginPath(); ctx.rect(cad.x, cad.y, c, c); ctx.clip();
   // trajectoire complète de l'extrémité de E (pointillés discrets)
   ctx.save();
-  ctx.setLineDash([5, 5]); ctx.lineWidth = 1.2; ctx.strokeStyle = "rgba(" + RGB_E + ",0.4)";
+  ctx.setLineDash([5, 5]); ctx.lineWidth = 1.2; ctx.strokeStyle = cl("rgba(" + RGB_E + ",0.4)");
   ctx.beginPath();
   for (let i = 0; i <= 200; i++) { const [ex, ey] = compObs(0, T * i / 200); if (i) ctx.lineTo(X(ex), Y(ey)); else ctx.moveTo(X(ex), Y(ey)); }
   ctx.stroke(); ctx.restore();
