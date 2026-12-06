@@ -80,6 +80,7 @@ button.b:disabled { opacity: 0.45; cursor: default; }
   </div>
   <div id="panneau"></div>
 </div>
+<script src="neon.js"></script>
 <script>
 "use strict";
 /* ======================================================================
@@ -261,9 +262,10 @@ function canevas(conteneur, dessiner) {
     if (obj.dessiner) obj.dessiner(obj);
   }
   obj.effacer = (fond) => {
-    ctx.fillStyle = fond || "#fff";
-    ctx.fillRect(0, 0, obj.w, obj.h);
+    if (fond && fond !== "#fff") { ctx.fillStyle = nc(fond); ctx.fillRect(0, 0, obj.w, obj.h); }
+    else fondNuit(obj);
   };
+  neonInscrire(obj);
   new ResizeObserver(taille).observe(conteneur);
   taille();
   return obj;
@@ -345,14 +347,14 @@ function dessiner() {
   const e = p.etape, t = p.t, x0 = 60, x1 = cv.w - 40, ym = cv.h * 0.5, A = cv.h * 0.14;
   const X = (x) => x0 + (x1 - x0) * x / L, Y = (y) => ym - A * y;
   // axe et supports
-  ctx.strokeStyle = "#ccc"; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(x0, ym); ctx.lineTo(x1, ym); ctx.stroke();
-  ctx.fillStyle = "#777";
+  ctx.strokeStyle = nc("#ccc"); ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(x0, ym); ctx.lineTo(x1, ym); ctx.stroke();
+  ctx.fillStyle = nc("#777");
   if (e >= 1) { ctx.fillRect(x1, ym - 60, 8, 120); }
   if (e === 4) { ctx.fillRect(x0 - 8, ym - 60, 8, 120); }
-  ctx.font = "14px 'Times New Roman', serif"; ctx.fillStyle = "#555"; ctx.textAlign = "center";
+  ctx.font = "14px 'Times New Roman', serif"; ctx.fillStyle = nc("#555"); ctx.textAlign = "center";
   ctx.fillText("x = 0", x0, ym + 80); ctx.fillText("x = L", x1, ym + 80);
   const courbe = (f, coul, larg, alpha, tirets) => {
-    ctx.save(); ctx.globalAlpha = alpha; ctx.strokeStyle = coul; ctx.lineWidth = larg; ctx.setLineDash(tirets || []);
+    ctx.save(); ctx.globalAlpha = alpha; ctx.strokeStyle = nc(coul); ctx.lineWidth = larg; ctx.setLineDash(tirets || []);
     ctx.beginPath(); for (let i = 0; i <= 600; i++) { const x = L * i / 600, yy = f(x); if (i) ctx.lineTo(X(x), Y(yy)); else ctx.moveTo(X(x), Y(yy)); }
     ctx.stroke(); ctx.restore();
   };
@@ -371,24 +373,24 @@ function dessiner() {
   if (e >= 2) courbe((x) => som(x, t), COUL.som, 3.2, 1);
   // flèches de propagation
   ctx.save(); ctx.font = "bold 14px system-ui";
-  if (e <= 1 || (p.composantes && e < 4)) { ctx.fillStyle = COUL.inc; ctx.fillText("→ c", x0 + 40, ym - 2.5 * A); }
-  if (e >= 1 && e < 4 && (e === 1 || p.composantes)) { ctx.fillStyle = COUL.ref; ctx.fillText("c ←", x0 + 110, ym - 2.5 * A); }
+  if (e <= 1 || (p.composantes && e < 4)) { ctx.fillStyle = nc(COUL.inc); ctx.fillText("→ c", x0 + 40, ym - 2.5 * A); }
+  if (e >= 1 && e < 4 && (e === 1 || p.composantes)) { ctx.fillStyle = nc(COUL.ref); ctx.fillText("c ←", x0 + 110, ym - 2.5 * A); }
   ctx.restore();
   // nœuds et ventres
   if (e >= 3) {
     const l = lam();
     for (let m = 0; L - m * l / 2 >= -1e-9; m++) {
-      const xn = L - m * l / 2; ctx.fillStyle = COUL.noeud; ctx.beginPath(); ctx.arc(X(xn), ym, 6, 0, 2 * Math.PI); ctx.fill();
+      const xn = L - m * l / 2; ctx.fillStyle = nc(COUL.noeud); ctx.beginPath(); ctx.arc(X(xn), ym, 6, 0, 2 * Math.PI); ctx.fill();
       ctx.font = "bold 12px system-ui"; ctx.fillText("N", X(xn), ym + 22);
       const xv = xn - l / 4;
-      if (xv > 0) { ctx.fillStyle = COUL.ventre; ctx.beginPath(); ctx.arc(X(xv), Y(2), 5, 0, 2 * Math.PI); ctx.fill();
+      if (xv > 0) { ctx.fillStyle = nc(COUL.ventre); ctx.beginPath(); ctx.arc(X(xv), Y(2), 5, 0, 2 * Math.PI); ctx.fill();
         ctx.beginPath(); ctx.arc(X(xv), Y(-2), 5, 0, 2 * Math.PI); ctx.fill(); ctx.fillText("V", X(xv), Y(-2) + 20); }
     }
     // λ/2
-    if (e === 3) { ctx.strokeStyle = COUL.noeud; ctx.lineWidth = 1.5; const a = X(L - l / 2), b = X(L), yy = ym + 45;
-      ctx.beginPath(); ctx.moveTo(a, yy); ctx.lineTo(b, yy); ctx.stroke(); ctx.fillStyle = COUL.noeud; ctx.fillText("λ/2", (a + b) / 2, yy - 6); }
+    if (e === 3) { ctx.strokeStyle = nc(COUL.noeud); ctx.lineWidth = 1.5; const a = X(L - l / 2), b = X(L), yy = ym + 45;
+      ctx.beginPath(); ctx.moveTo(a, yy); ctx.lineTo(b, yy); ctx.stroke(); ctx.fillStyle = nc(COUL.noeud); ctx.fillText("λ/2", (a + b) / 2, yy - 6); }
   }
-  ctx.save(); ctx.fillStyle = "#333"; ctx.font = "bold 14px system-ui"; ctx.textAlign = "left";
+  ctx.save(); ctx.fillStyle = nc("#333"); ctx.font = "bold 14px system-ui"; ctx.textAlign = "left";
   ctx.fillText(e === 4 ? "Mode n = " + p.mode + ": L = " + p.mode + " λ/2" : ETAPES[e].titre + "   (λ = 2L/" + p.mode + ")", 12, 22); ctx.restore();
 }
 

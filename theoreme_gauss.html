@@ -80,6 +80,7 @@ button.b:disabled { opacity: 0.45; cursor: default; }
   </div>
   <div id="panneau"></div>
 </div>
+<script src="neon.js"></script>
 <script>
 "use strict";
 /* ======================================================================
@@ -261,9 +262,10 @@ function canevas(conteneur, dessiner) {
     if (obj.dessiner) obj.dessiner(obj);
   }
   obj.effacer = (fond) => {
-    ctx.fillStyle = fond || "#fff";
-    ctx.fillRect(0, 0, obj.w, obj.h);
+    if (fond && fond !== "#fff") { ctx.fillStyle = nc(fond); ctx.fillRect(0, 0, obj.w, obj.h); }
+    else fondNuit(obj);
   };
+  neonInscrire(obj);
   new ResizeObserver(taille).observe(conteneur);
   taille();
   return obj;
@@ -292,24 +294,47 @@ function texteIndices(ctx, x, y, t, police, aligne) {
   let xx = aligne === "g" ? x : aligne === "d" ? x - L : x - L / 2; ctx.textAlign = "left";
   morceaux.forEach(([m, ind]) => { ctx.font = ind ? petite : police; ctx.fillText(m, xx, y + (ind ? taille * 0.3 : 0)); xx += ctx.measureText(m).width; });
 }
-function txt(ctx, x, y, t, coul, police, aligne) { ctx.save(); ctx.fillStyle = coul; texteIndices(ctx, x, y, t, police || "bold 14px system-ui", aligne); ctx.restore(); }
+function txt(ctx, x, y, t, coul, police, aligne) {
+  ctx.save();
+  const n = rgbNeon(coul);
+  if (n) { ctx.shadowColor = "rgba(" + n[0] + ",0.7)"; ctx.shadowBlur = 6; }
+  ctx.fillStyle = ncTexte(coul); texteIndices(ctx, x, y, t, police || "bold 14px system-ui", aligne); ctx.restore();
+}
 function fleche(ctx, x1, y1, x2, y2, coul, larg) {
   const a = Math.atan2(y2 - y1, x2 - x1), L = Math.hypot(x2 - x1, y2 - y1);
   if (L < 2) return;
-  const t = Math.min(12, L * 0.6);
-  ctx.save(); ctx.strokeStyle = coul; ctx.fillStyle = coul; ctx.lineWidth = larg || 2;
-  ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2 - 0.7 * t * Math.cos(a), y2 - 0.7 * t * Math.sin(a)); ctx.stroke();
-  ctx.beginPath(); ctx.moveTo(x2, y2); ctx.lineTo(x2 - t * Math.cos(a - 0.4), y2 - t * Math.sin(a - 0.4));
-  ctx.lineTo(x2 - t * Math.cos(a + 0.4), y2 - t * Math.sin(a + 0.4)); ctx.closePath(); ctx.fill(); ctx.restore();
+  const t = Math.min(12, L * 0.6), n = rgbNeon(coul);
+  const tige = new Path2D(); tige.moveTo(x1, y1); tige.lineTo(x2 - 0.7 * t * Math.cos(a), y2 - 0.7 * t * Math.sin(a));
+  const pointe = new Path2D(); pointe.moveTo(x2, y2); pointe.lineTo(x2 - t * Math.cos(a - 0.4), y2 - t * Math.sin(a - 0.4));
+  pointe.lineTo(x2 - t * Math.cos(a + 0.4), y2 - t * Math.sin(a + 0.4)); pointe.closePath();
+  ctx.save();
+  if (n) {
+    traitNeon(ctx, tige, n[0], larg || 2, n[1]);
+    ctx.globalCompositeOperation = "lighter"; ctx.globalAlpha *= Math.min(1, n[1] * 1.3);
+    ctx.shadowColor = "rgb(" + n[0] + ")"; ctx.shadowBlur = 12;
+    ctx.fillStyle = "rgb(" + n[0] + ")"; ctx.fill(pointe);
+    ctx.shadowBlur = 0; ctx.fillStyle = "rgba(255,255,255,0.4)"; ctx.fill(pointe);
+  } else {
+    ctx.strokeStyle = nc(coul); ctx.fillStyle = nc(coul); ctx.lineWidth = larg || 2;
+    ctx.stroke(tige); ctx.fill(pointe);
+  }
+  ctx.restore();
 }
 function trace(ctx, pts, coul, larg, tirets) {
   if (pts.length < 2) return;
-  ctx.save(); ctx.strokeStyle = coul; ctx.lineWidth = larg; ctx.setLineDash(tirets || []); ctx.beginPath();
-  pts.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); ctx.stroke(); ctx.restore();
+  const chemin = new Path2D();
+  pts.forEach(([x, y], i) => i ? chemin.lineTo(x, y) : chemin.moveTo(x, y));
+  const n = rgbNeon(coul);
+  ctx.save(); ctx.setLineDash(tirets || []);
+  if (n) traitNeon(ctx, chemin, n[0], larg, n[1] * (tirets ? 0.75 : 1));
+  else { ctx.strokeStyle = nc(coul); ctx.lineWidth = larg; ctx.stroke(chemin); }
+  ctx.restore();
 }
 function seg(ctx, A, B, coul, larg, tirets) { trace(ctx, [A, B], coul, larg, tirets); }
 function point(ctx, P, n, coul, dx, dy, r) {
-  ctx.save(); ctx.fillStyle = coul; ctx.beginPath(); ctx.arc(P[0], P[1], r || 4, 0, 2 * Math.PI); ctx.fill(); ctx.restore();
+  const q = rgbNeon(coul);
+  if (q) pointNeon(ctx, P[0], P[1], (r || 4) * 3, q[0], 0.9);
+  ctx.save(); ctx.fillStyle = nc(coul); ctx.beginPath(); ctx.arc(P[0], P[1], r || 4, 0, 2 * Math.PI); ctx.fill(); ctx.restore();
   if (n) txt(ctx, P[0] + (dx || 0), P[1] + (dy || 0), n, coul, "bold 14px system-ui");
 }
 /** Glissière sans affichage de valeur numérique. */
@@ -385,8 +410,8 @@ function aller(k) { if (k < 0 || k >= ETAPES.length) return; p.etape = k; p.tau 
 // ---------------------------------------------------------------- dessin
 const cv = canevas(document.getElementById("z_vue"), () => {});
 function charge(ctx, P, s, r) {
-  ctx.save(); ctx.fillStyle = s > 0 ? COUL.E : COUL.S; ctx.beginPath(); ctx.arc(P[0], P[1], r || 9, 0, 2 * Math.PI); ctx.fill();
-  ctx.fillStyle = "#fff"; ctx.font = "bold 13px system-ui"; ctx.textAlign = "center"; ctx.fillText(s > 0 ? "+" : "−", P[0], P[1] + 5); ctx.restore();
+  ctx.save(); ctx.fillStyle = nc(s > 0 ? COUL.E : COUL.S); ctx.beginPath(); ctx.arc(P[0], P[1], r || 9, 0, 2 * Math.PI); ctx.fill();
+  ctx.fillStyle = nc("#fff"); ctx.font = "bold 13px system-ui"; ctx.textAlign = "center"; ctx.fillText(s > 0 ? "+" : "−", P[0], P[1] + 5); ctx.restore();
 }
 function graphe(ctx, Z, f, xm, ym, nx, ny, R, x0v) {
   const x0 = Z.x + 50, x1 = Z.x + Z.w - 20, y0 = Z.y + 40, y1 = Z.y + Z.h - 50, a = x0v === undefined ? 0 : x0v;
@@ -406,7 +431,7 @@ function dessiner() {
   if (e === 0 || e === 1) {
     // surface fermée quelconque
     const surf = (th) => s * (1 + 0.18 * Math.sin(3 * th) + 0.1 * Math.cos(2 * th));
-    ctx.save(); ctx.fillStyle = "rgba(21,101,192,0.07)"; ctx.strokeStyle = COUL.S; ctx.lineWidth = 2.5; ctx.beginPath();
+    ctx.save(); ctx.fillStyle = nc("rgba(21,101,192,0.07)"); ctx.strokeStyle = nc(COUL.S); ctx.lineWidth = 2.5; ctx.beginPath();
     for (let i = 0; i <= 200; i++) { const th = 2 * Math.PI * i / 200, r = surf(th); i ? ctx.lineTo(cx + r * Math.cos(th), cy - r * Math.sin(th)) : ctx.moveTo(cx + r * Math.cos(th), cy - r * Math.sin(th)); }
     ctx.closePath(); ctx.fill(); ctx.stroke(); ctx.restore();
     txt(ctx, cx + s * 0.9, cy - s * 1.1, "Σ (fermée)", COUL.S, "bold 15px system-ui", "g");
@@ -444,10 +469,10 @@ function dessiner() {
   }
   if (e === 2 || e === 3) {
     const R = s * 0.55, u = 0.5 + 0.5 * Math.sin(p.t * 0.6 - Math.PI / 2), rg = 0.15 * R + u * (s * 1.35 - 0.15 * R);
-    ctx.save(); ctx.fillStyle = COUL.rho; ctx.beginPath(); ctx.arc(cx, cy, R, 0, 2 * Math.PI); ctx.fill(); ctx.strokeStyle = COUL.q; ctx.lineWidth = 2; ctx.stroke(); ctx.restore();
+    ctx.save(); ctx.fillStyle = nc(COUL.rho); ctx.beginPath(); ctx.arc(cx, cy, R, 0, 2 * Math.PI); ctx.fill(); ctx.strokeStyle = nc(COUL.q); ctx.lineWidth = 2; ctx.stroke(); ctx.restore();
     txt(ctx, cx, cy + 5, "ρ", COUL.q, "italic bold 18px 'Times New Roman', serif");
-    ctx.save(); ctx.strokeStyle = COUL.S; ctx.lineWidth = 2.5; ctx.setLineDash([7, 5]); ctx.beginPath(); ctx.arc(cx, cy, rg, 0, 2 * Math.PI); ctx.stroke(); ctx.restore();
-    if (rg < R) { ctx.save(); ctx.fillStyle = "rgba(230,126,34,0.35)"; ctx.beginPath(); ctx.arc(cx, cy, rg, 0, 2 * Math.PI); ctx.fill(); ctx.restore(); }
+    ctx.save(); ctx.strokeStyle = nc(COUL.S); ctx.lineWidth = 2.5; ctx.setLineDash([7, 5]); ctx.beginPath(); ctx.arc(cx, cy, rg, 0, 2 * Math.PI); ctx.stroke(); ctx.restore();
+    if (rg < R) { ctx.save(); ctx.fillStyle = nc("rgba(230,126,34,0.35)"); ctx.beginPath(); ctx.arc(cx, cy, rg, 0, 2 * Math.PI); ctx.fill(); ctx.restore(); }
     txt(ctx, cx + rg * 0.71 + 8, cy - rg * 0.71 - 6, e === 2 ? "sphère de Gauss (r)" : "cylindre de Gauss (r, h)", COUL.S, "bold 13px system-ui", "g");
     txt(ctx, cx - R - 6, cy + R + 20, e === 2 ? "boule de rayon R" : "section du cylindre infini (rayon R)", COUL.q, "12px system-ui", "g");
     const Er = e === 2 ? (r) => (r < 1 ? r / 3 : 1 / (3 * r * r)) : (r) => (r < 1 ? r / 2 : 1 / (2 * r));
@@ -466,7 +491,7 @@ function dessiner() {
   const planes = e === 4 ? [[0, 1]] : [[-0.35, 1], [0.35, -1]];
   const X = (z) => cx + z * s, top = 40, bot = H - 40;
   planes.forEach(([z, sg]) => {
-    ctx.save(); ctx.fillStyle = sg > 0 ? "rgba(198,40,40,0.25)" : "rgba(21,101,192,0.25)"; ctx.fillRect(X(z) - 4, top, 8, bot - top); ctx.restore();
+    ctx.save(); ctx.fillStyle = nc(sg > 0 ? "rgba(198,40,40,0.25)" : "rgba(21,101,192,0.25)"); ctx.fillRect(X(z) - 4, top, 8, bot - top); ctx.restore();
     txt(ctx, X(z), top - 10, sg > 0 ? "+σ" : "−σ", sg > 0 ? COUL.E : COUL.S, "bold 16px system-ui");
     for (let y = top + 30; y < bot; y += 60) txt(ctx, X(z), y + 5, sg > 0 ? "+" : "−", "#fff", "bold 14px system-ui");
   });
@@ -478,7 +503,7 @@ function dessiner() {
   }
   if (e === 4) {
     const u = fr(p.tau, 0, 0.5), w = 0.55 * s * u + 10;
-    ctx.save(); ctx.strokeStyle = COUL.S; ctx.lineWidth = 2.5; ctx.setLineDash([7, 5]);
+    ctx.save(); ctx.strokeStyle = nc(COUL.S); ctx.lineWidth = 2.5; ctx.setLineDash([7, 5]);
     ctx.strokeRect(X(0) - w, H * 0.5 - 40, 2 * w, 80); ctx.restore();
     txt(ctx, X(0) + w + 6, H * 0.5 - 46, "cylindre de Gauss", COUL.S, "bold 13px system-ui", "g");
     graphe(ctx, B, (z) => (Math.abs(z) < 1e-3 ? null : 0.5 * Math.sign(z)), 2, 0.8, "z", "E_z(z)", null, -2);

@@ -80,6 +80,7 @@ button.b:disabled { opacity: 0.45; cursor: default; }
   </div>
   <div id="panneau"></div>
 </div>
+<script src="neon.js"></script>
 <script>
 "use strict";
 /* ======================================================================
@@ -261,9 +262,10 @@ function canevas(conteneur, dessiner) {
     if (obj.dessiner) obj.dessiner(obj);
   }
   obj.effacer = (fond) => {
-    ctx.fillStyle = fond || "#fff";
-    ctx.fillRect(0, 0, obj.w, obj.h);
+    if (fond && fond !== "#fff") { ctx.fillStyle = nc(fond); ctx.fillRect(0, 0, obj.w, obj.h); }
+    else fondNuit(obj);
   };
+  neonInscrire(obj);
   new ResizeObserver(taille).observe(conteneur);
   taille();
   return obj;
@@ -376,9 +378,9 @@ function texteIndices(ctx, x, y, t, police, aligne) {
   let xx = aligne === "g" ? x : aligne === "d" ? x - L : x - L / 2; ctx.textAlign = "left";
   morceaux.forEach(([m, ind]) => { ctx.font = ind ? petite : police; ctx.fillText(m, xx, y + (ind ? taille * 0.3 : 0)); xx += ctx.measureText(m).width; });
 }
-function txt(ctx, x, y, t, coul, police, aligne) { ctx.save(); ctx.fillStyle = coul; texteIndices(ctx, x, y, t, police || "bold 14px system-ui", aligne); ctx.restore(); }
+function txt(ctx, x, y, t, coul, police, aligne) { ctx.save(); ctx.fillStyle = ncTexte(coul); texteIndices(ctx, x, y, t, police || "bold 14px system-ui", aligne); ctx.restore(); }
 function seg(ctx, A, B, coul, larg, tirets) {
-  ctx.save(); ctx.strokeStyle = coul; ctx.lineWidth = larg; ctx.setLineDash(tirets || []);
+  ctx.save(); ctx.strokeStyle = nc(coul); ctx.lineWidth = larg; ctx.setLineDash(tirets || []);
   ctx.beginPath(); ctx.moveTo(A[0], A[1]); ctx.lineTo(B[0], B[1]); ctx.stroke(); ctx.restore();
 }
 const sinc = (u) => Math.abs(u) < 1e-9 ? 1 : Math.sin(u) / u;
@@ -426,7 +428,7 @@ function schema(ctx, R) {
   seg(ctx, [xt + 14, cy - A], [xt + 14, cy + A], "#777", 1); txt(ctx, xt + 22, cy + 5, "a", "#555", "italic 14px 'Times New Roman', serif", "g");
   // point M
   const xm = cy - R.h * 0.28;
-  ctx.save(); ctx.fillStyle = "#222"; ctx.beginPath(); ctx.arc(xe, xm, 4, 0, 2 * Math.PI); ctx.fill(); ctx.restore();
+  ctx.save(); ctx.fillStyle = nc("#222"); ctx.beginPath(); ctx.arc(xe, xm, 4, 0, 2 * Math.PI); ctx.fill(); ctx.restore();
   txt(ctx, xe + 10, xm + 5, "M (x)", "#222", "bold 13px system-ui", "g");
   // sources et rayons
   const sources = [];
@@ -437,7 +439,7 @@ function schema(ctx, R) {
   sources.forEach(([ys, c], n) => {
     const r = n === 0 || sources.length < 3 || n === sources.length - 1;
     if (r) for (const yt of [cy - A, cy + A]) { seg(ctx, [xs, ys], [xt, yt], c, 1.3); seg(ctx, [xt, yt], [xe, xm], c, 1.3); }
-    ctx.save(); ctx.fillStyle = c; ctx.beginPath(); ctx.arc(xs, ys, 5, 0, 2 * Math.PI); ctx.fill(); ctx.restore();
+    ctx.save(); ctx.fillStyle = nc(c); ctx.beginPath(); ctx.arc(xs, ys, 5, 0, 2 * Math.PI); ctx.fill(); ctx.restore();
   });
   if (e === 1) { txt(ctx, xs - 10, cy + 5, "S", COUL.a, "bold 14px system-ui", "d"); txt(ctx, xs - 10, cy - p.s * R.h * 0.3 + 5, "S'", COUL.b, "bold 14px system-ui", "d"); }
   else if (e === 2 || (e === 5 && p.w > 0.02)) {
@@ -447,7 +449,7 @@ function schema(ctx, R) {
   // spectre en encart
   if (e >= 3) {
     const bx = R.x + 8, by = R.y + 6, bw = Math.min(150, R.w * 0.22), bh = 54;
-    ctx.save(); ctx.fillStyle = "#fafafa"; ctx.strokeStyle = "#ccc"; ctx.fillRect(bx, by, bw, bh); ctx.strokeRect(bx, by, bw, bh); ctx.restore();
+    ctx.save(); ctx.fillStyle = nc("#fafafa"); ctx.strokeStyle = nc("#ccc"); ctx.fillRect(bx, by, bw, bh); ctx.strokeRect(bx, by, bw, bh); ctx.restore();
     seg(ctx, [bx + 8, by + bh - 12], [bx + bw - 8, by + bh - 12], "#555", 1);
     txt(ctx, bx + bw - 8, by + bh - 1, "λ", "#555", "italic 12px 'Times New Roman', serif", "d");
     txt(ctx, bx + 8, by + 13, "spectre", "#555", "11px system-ui", "g");
@@ -456,7 +458,7 @@ function schema(ctx, R) {
       seg(ctx, [xc - k * p.dl / 2, by + bh - 12], [xc - k * p.dl / 2, by + 16], COUL.a, 3);
       seg(ctx, [xc + k * p.dl / 2, by + bh - 12], [xc + k * p.dl / 2, by + 16], COUL.b, 3);
     } else {
-      const L = Math.max(2, k * p.dl); ctx.save(); ctx.fillStyle = "rgba(123,45,142,0.35)"; ctx.fillRect(xc - L / 2, by + 18, L, bh - 30); ctx.restore();
+      const L = Math.max(2, k * p.dl); ctx.save(); ctx.fillStyle = nc("rgba(123,45,142,0.35)"); ctx.fillRect(xc - L / 2, by + 18, L, bh - 30); ctx.restore();
       if (p.dl > 0.02) txt(ctx, xc, by + 30, "Δλ", COUL.env, "bold 12px system-ui");
     }
   }
@@ -473,7 +475,7 @@ function courbes(ctx, R) {
   txt(ctx, x0 - 6, Y(2.1), "ℰ", "#333", "italic bold 16px 'Times New Roman', serif", "d");
   const N = Math.round(x1 - x0);
   const tracer = (f, coul, larg, alpha) => {
-    ctx.save(); ctx.globalAlpha = alpha; ctx.strokeStyle = coul; ctx.lineWidth = larg; ctx.beginPath();
+    ctx.save(); ctx.globalAlpha = alpha; ctx.strokeStyle = nc(coul); ctx.lineWidth = larg; ctx.beginPath();
     for (let i = 0; i <= N; i++) { const x = -XM + 2 * XM * i / N, y = Y(f(x)); i ? ctx.lineTo(X(x), y) : ctx.moveTo(X(x), y); } ctx.stroke(); ctx.restore();
   };
   if (e > 0) liste.forEach(([f, c]) => tracer(f, c, 1.2, liste.length > 2 ? (e >= 3 ? 0.22 : 0.4) : 0.85));
@@ -481,7 +483,7 @@ function courbes(ctx, R) {
   if (env && e >= 2) { tracer((x) => 1 + env(x), COUL.env, 1.5, 0.9); tracer((x) => 1 - env(x), COUL.env, 1.5, 0.9); }
   // légende
   if (e > 0) {
-    txt(ctx, x1, R.y + 16, e === 1 ? "ℰ_S et ℰ_{S'} (couleurs)  —  somme (noir)" : "composantes (couleurs)  —  somme des éclairements (noir)" + (e >= 2 ? "  —  enveloppe (violet)" : ""), "#444", "12px system-ui", "d");
+    txt(ctx, x1, R.y + 16, e === 1 ? "ℰ_S et ℰ_{S'} (couleurs)  —  somme (" + (NEON_SOMBRE ? "blanc" : "noir") + ")" : "composantes (couleurs)  —  somme des éclairements (" + (NEON_SOMBRE ? "blanc" : "noir") + ")" + (e >= 2 ? "  —  enveloppe (violet)" : ""), "#444", "12px system-ui", "d");
   }
   // repères
   if (e === 3 && p.dl > 0.01) { const xa = 1 / (2 * p.dl); for (const s of [-1, 1]) if (xa < XM) { seg(ctx, [X(s * xa), yb], [X(s * xa), Y(2.1)], COUL.env, 1.2, [4, 3]); } if (xa < XM) txt(ctx, X(xa), Y(2.12) - 4, "anticoïncidence", COUL.env, "bold 12px system-ui"); }
@@ -490,10 +492,10 @@ function courbes(ctx, R) {
   const fy = yb + 30, fh = R.y + R.h - fy - 6;
   for (let i = 0; i < N; i++) {
     const x = -XM + 2 * XM * i / N, v = Math.max(0, Math.min(1, tot(x) / 2));
-    ctx.fillStyle = "rgb(" + Math.round(255 * Math.pow(v, 0.8)) + "," + Math.round(205 * Math.pow(v, 0.9)) + "," + Math.round(60 * v) + ")";
+    ctx.fillStyle = ("rgb(" + Math.round(255 * Math.pow(v, 0.8)) + "," + Math.round(205 * Math.pow(v, 0.9)) + "," + Math.round(60 * v) + ")");
     ctx.fillRect(x0 + i, fy, 1.5, fh);
   }
-  ctx.save(); ctx.strokeStyle = "#333"; ctx.strokeRect(x0, fy, x1 - x0, fh); ctx.restore();
+  ctx.save(); ctx.strokeStyle = nc("#333"); ctx.strokeRect(x0, fy, x1 - x0, fh); ctx.restore();
   // contraste au centre
   const C = env ? env(0) : (e === 1 ? Math.abs(Math.cos(Math.PI * p.s)) : 1);
   const Cs = e === 1 ? "|cos(π a y<sub>s</sub> / (λ d))|" : e === 2 ? "|sinc(π a b / (λ d))|" : e === 0 ? "1" : e === 3 ? "|cos(π δ |1/λ<sub>2</sub> − 1/λ<sub>1</sub>|)|: maximal en δ = 0, variation périodique" : "maximal en δ = 0, puis décroît";

@@ -8,7 +8,7 @@
    Deux conventions de couleurs coexistent:
    - code écrit avec la palette CLAIRE d'origine (animations pas à pas): nc(c) et rgbNeon(c)
      convertissent vers le néon en thème sombre, et ne changent rien en thème clair;
-   - code écrit avec la palette NÉON (triplets "r,g,b"): teinte(rgb) et cl(c) convertissent
+   - code écrit avec la palette NÉON (triplets "r,g,b"): teinteNeon(rgb) et cl(c) convertissent
      vers des couleurs lisibles sur fond blanc en thème clair, et ne changent rien en sombre. */
 "use strict";
 
@@ -73,26 +73,88 @@ function neonAnalyser(c) {
 }
 function neonHexRgb(c) { var a = neonAnalyser(c); return a ? a[0] + "," + a[1] + "," + a[2] : null; }
 
+/* conversion générique d'une couleur d'origine (fond blanc) vers le thème sombre:
+   - gris foncés (textes, axes) -> clairs; gris clairs (grilles) -> sombres; blanc -> fond;
+   - couleurs vives -> néon (saturées, plus lumineuses); fonds pâles colorés -> voiles sombres teintés. */
+var NEON_MEMO = new Map();
+function neonHsl(r, g, b) {
+  r /= 255; g /= 255; b /= 255;
+  var mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2, h = 0, s = 0, d = mx - mn;
+  if (d > 1e-9) {
+    s = d / (1 - Math.abs(2 * l - 1));
+    h = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
+    h *= 60; if (h < 0) h += 360;
+  }
+  return [h, s, l, d];
+}
+function neonRgb(h, s, l) {
+  var c = (1 - Math.abs(2 * l - 1)) * s, x = c * (1 - Math.abs((h / 60) % 2 - 1)), m = l - c / 2, r, g, b;
+  if (h < 60) { r = c; g = x; b = 0; } else if (h < 120) { r = x; g = c; b = 0; } else if (h < 180) { r = 0; g = c; b = x; }
+  else if (h < 240) { r = 0; g = x; b = c; } else if (h < 300) { r = x; g = 0; b = c; } else { r = c; g = 0; b = x; }
+  return [Math.round(255 * (r + m)), Math.round(255 * (g + m)), Math.round(255 * (b + m))];
+}
+/** [r,g,b] d'origine -> [r,g,b, vive?] en thème sombre. */
+function neonConvertir(r, g, b) {
+  var cle = r + "," + g + "," + b;
+  if (NEON[cle]) { var t = NEON[cle].split(",").map(Number); t.push(true); return t; }
+  var q = neonHsl(r, g, b), h = q[0], s = q[1], l = q[2], neutre = s < 0.18 || q[3] < 0.1, out;
+  if (neutre) {
+    var l2 = l > 0.97 ? 0.03 : l >= 0.85 ? 0.1 + (1 - l) * 0.8 : 0.9 - 0.45 * l;
+    out = neonRgb(225, l > 0.85 ? 0.45 : 0.4, l2); out.push(false);
+  } else if (l > 0.8) {
+    out = neonRgb(h, Math.min(1, s), 0.08 + (1 - l) * 0.6); out.push(false);
+  } else {
+    var l3 = Math.min(0.72, Math.max(l, 0.55) + 0.1);
+    if (h >= 200 && h <= 270) l3 = Math.max(l3, 0.7);   // les bleus paraissent sombres: plus lumineux
+    out = neonRgb(h, 1, l3); out.push(true);
+  }
+  return out;
+}
+var NEON_NOMS = { white: "#fff", black: "#000", red: "#f00", blue: "#00f", green: "#008000", gray: "#808080", grey: "#808080" };
 /** [palette d'origine] couleur CSS -> couleur adaptée au thème courant. */
 function nc(c) {
   if (!NEON_SOMBRE || typeof c !== "string") return c;
-  var k = c.toLowerCase();
+  var k = c.trim().toLowerCase();
   if (NEON_NEUTRES[k] !== undefined) return NEON_NEUTRES[k];
-  var a = neonAnalyser(k);
-  if (a) { var n = NEON[a[0] + "," + a[1] + "," + a[2]]; if (n) return a[3] === 1 ? "rgb(" + n + ")" : "rgba(" + n + "," + a[3] + ")"; }
-  return c;
+  if (NEON_MEMO.has(k)) return NEON_MEMO.get(k);
+  var a = neonAnalyser(NEON_NOMS[k] || k), res = c;
+  if (a) {
+    var t = neonConvertir(Math.round(a[0]), Math.round(a[1]), Math.round(a[2]));
+    res = a[3] === 1 ? "rgb(" + t[0] + "," + t[1] + "," + t[2] + ")" : "rgba(" + t[0] + "," + t[1] + "," + t[2] + "," + a[3] + ")";
+  }
+  if (NEON_MEMO.size < 5000) NEON_MEMO.set(k, res);
+  return res;
+}
+/** [palette d'origine] couleur d'un TEXTE: le blanc (étiquette sur fond foncé ou coloré) reste blanc. */
+function ncTexte(c) {
+  if (typeof c === "string" && /^(#fff|#ffffff|white|rgb\(255,\s*255,\s*255\))$/i.test(c.trim())) return c;
+  return nc(c);
 }
 /** [palette d'origine] [triplet néon, opacité] d'une couleur vive en thème sombre, sinon null
-    (tracé simple, sans halo). */
+    (couleur neutre ou pâle: tracé simple, sans halo). */
 function rgbNeon(c) {
-  if (!NEON_SOMBRE) return null;
-  var a = neonAnalyser(c);
+  if (!NEON_SOMBRE || typeof c !== "string") return null;
+  var k = c.trim().toLowerCase();
+  if (NEON_NEUTRES[k] !== undefined) return null;
+  var a = neonAnalyser(NEON_NOMS[k] || k);
   if (!a) return null;
-  var n = NEON[a[0] + "," + a[1] + "," + a[2]];
-  return n ? [n, a[3]] : null;
+  var t = neonConvertir(Math.round(a[0]), Math.round(a[1]), Math.round(a[2]));
+  return t[3] ? [t[0] + "," + t[1] + "," + t[2], a[3]] : null;
+}
+/** [palette d'origine] carte de couleurs divergente: bleu-blanc-rouge en clair,
+    cyan-noir-rouge (néon) en sombre. u dans [−1, 1]. */
+function divergenteTheme(u) {
+  u = Math.max(-1, Math.min(1, u));
+  if (!NEON_SOMBRE) {
+    if (u >= 0) return [255, Math.round(255 * (1 - 0.8 * u)), Math.round(255 * (1 - 0.85 * u))];
+    return [Math.round(255 * (1 + 0.85 * u)), Math.round(255 * (1 + 0.6 * u)), 255];
+  }
+  var a = Math.pow(Math.abs(u), 0.8), bl = Math.max(0, a - 0.75) / 0.25 * 0.5, c = u >= 0 ? [255, 38, 58] : [34, 229, 255];
+  return [0, 1, 2].map(function (i) { return Math.round((c[i] + (255 - c[i]) * bl) * Math.min(1, a * 1.1) + 6 * (1 - a)); })
+    .concat([255]);
 }
 /** [palette néon] triplet "r,g,b" -> triplet lisible sur fond blanc en thème clair. */
-function teinte(rgb) {
+function teinteNeon(rgb) {
   if (NEON_SOMBRE) return rgb;
   if (NEON_INV[rgb]) return NEON_INV[rgb];
   var a = neonAnalyser("rgb(" + rgb + ")");
@@ -203,7 +265,7 @@ function traitNeon(ctx, chemin, rgb, lw, intensite) {
   ctx.save();
   ctx.lineCap = "round"; ctx.lineJoin = "round";
   if (!NEON_SOMBRE) {
-    ctx.lineWidth = lw; ctx.strokeStyle = "rgba(" + teinte(rgb) + "," + Math.min(1, 0.25 + 0.8 * k).toFixed(3) + ")";
+    ctx.lineWidth = lw; ctx.strokeStyle = "rgba(" + teinteNeon(rgb) + "," + Math.min(1, 0.25 + 0.8 * k).toFixed(3) + ")";
     ctx.stroke(chemin); ctx.restore(); return;
   }
   ctx.globalCompositeOperation = "lighter";
@@ -229,7 +291,7 @@ function flecheNeon(ctx, x0, y0, x1, y1, rgb, lw, tete, intensite) {
   pointe.lineTo(x1 - ux * t + uy * t * 0.48, y1 - uy * t - ux * t * 0.48);
   pointe.closePath();
   ctx.save();
-  if (!NEON_SOMBRE) { ctx.fillStyle = "rgba(" + teinte(rgb) + "," + Math.min(1, 0.25 + 0.8 * k) + ")"; ctx.fill(pointe); ctx.restore(); return; }
+  if (!NEON_SOMBRE) { ctx.fillStyle = "rgba(" + teinteNeon(rgb) + "," + Math.min(1, 0.25 + 0.8 * k) + ")"; ctx.fill(pointe); ctx.restore(); return; }
   ctx.globalCompositeOperation = "lighter";
   ctx.globalAlpha = Math.min(1, k);
   ctx.shadowColor = "rgb(" + rgb + ")"; ctx.shadowBlur = 16;
@@ -241,7 +303,7 @@ function flecheNeon(ctx, x0, y0, x1, y1, rgb, lw, tete, intensite) {
 function pointNeon(ctx, x, y, r, rgb, a) {
   ctx.save();
   if (!NEON_SOMBRE) {
-    ctx.fillStyle = "rgba(" + teinte(rgb) + "," + Math.min(1, +a) + ")";
+    ctx.fillStyle = "rgba(" + teinteNeon(rgb) + "," + Math.min(1, +a) + ")";
     ctx.beginPath(); ctx.arc(x, y, Math.max(2.5, r * 0.32), 0, 2 * Math.PI); ctx.fill(); ctx.restore(); return;
   }
   var g = ctx.createRadialGradient(x, y, 0, x, y, r);
@@ -264,7 +326,7 @@ function legendeSombre(ctx, x, y, items, o) {
   ctx.strokeStyle = NEON_SOMBRE ? "rgba(140,170,240,0.35)" : "#ccc";
   ctx.beginPath(); ctx.roundRect(x, y, larg, h, 6); ctx.fill(); ctx.stroke();
   items.forEach(function (it, i) {
-    var txt = it[0], rgb = it[1], style = it[2], yy = y + 13 + 19 * i, c = teinte(rgb);
+    var txt = it[0], rgb = it[1], style = it[2], yy = y + 13 + 19 * i, c = teinteNeon(rgb);
     var p = new Path2D(); p.moveTo(x + 8, yy); p.lineTo(x + 30, yy);
     if (style === "plan" || style === "bande") {
       ctx.fillStyle = "rgba(" + c + ",0.3)"; ctx.fillRect(x + 8, yy - 6, 22, 12);

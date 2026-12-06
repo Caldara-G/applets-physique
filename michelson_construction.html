@@ -81,6 +81,7 @@ button.b:disabled { opacity: 0.45; cursor: default; }
   </div>
   <div id="panneau"></div>
 </div>
+<script src="neon.js"></script>
 <script>
 "use strict";
 /* ======================================================================
@@ -262,9 +263,10 @@ function canevas(conteneur, dessiner) {
     if (obj.dessiner) obj.dessiner(obj);
   }
   obj.effacer = (fond) => {
-    ctx.fillStyle = fond || "#fff";
-    ctx.fillRect(0, 0, obj.w, obj.h);
+    if (fond && fond !== "#fff") { ctx.fillStyle = nc(fond); ctx.fillRect(0, 0, obj.w, obj.h); }
+    else fondNuit(obj);
   };
+  neonInscrire(obj);
   new ResizeObserver(taille).observe(conteneur);
   taille();
   return obj;
@@ -452,7 +454,7 @@ function cadrer() {
 function trait(ctx, pts, coul, larg, tirets, alpha) {
   ctx.save();
   ctx.globalAlpha = alpha === undefined ? 1 : alpha;
-  ctx.strokeStyle = coul; ctx.lineWidth = larg; ctx.lineJoin = "round"; ctx.lineCap = "round";
+  ctx.strokeStyle = nc(coul); ctx.lineWidth = larg; ctx.lineJoin = "round"; ctx.lineCap = "round";
   ctx.setLineDash(tirets || []);
   ctx.beginPath();
   pts.forEach((P, i) => { const [x, y] = vue.X(P); if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y); });
@@ -463,7 +465,7 @@ function fleche(ctx, A, B, coul, alpha) {      // petite flèche au milieu de [A
   if (dist(A, B) < 0.4) return;
   const [x1, y1] = vue.X(A), [x2, y2] = vue.X(B);
   const xm = x1 + 0.55 * (x2 - x1), ym = y1 + 0.55 * (y2 - y1), a = Math.atan2(y2 - y1, x2 - x1);
-  ctx.save(); ctx.globalAlpha = alpha === undefined ? 1 : alpha; ctx.fillStyle = coul;
+  ctx.save(); ctx.globalAlpha = alpha === undefined ? 1 : alpha; ctx.fillStyle = nc(coul);
   ctx.translate(xm, ym); ctx.rotate(a);
   ctx.beginPath(); ctx.moveTo(7, 0); ctx.lineTo(-5, -4.5); ctx.lineTo(-2, 0); ctx.lineTo(-5, 4.5); ctx.closePath();
   ctx.fill(); ctx.restore();
@@ -483,7 +485,7 @@ function chemin(ctx, pts, f, coul, larg, alpha, tirets) {
 function miroir(ctx, a, b, n, coul, alpha, tirets) {
   ctx.save(); ctx.globalAlpha = alpha === undefined ? 1 : alpha;
   const L = dist(a, b), u = unit(sub(b, a)), h = 0.32;
-  ctx.strokeStyle = coul; ctx.lineWidth = 1;
+  ctx.strokeStyle = nc(coul); ctx.lineWidth = 1;
   ctx.beginPath();
   for (let s = 0.15; s < L; s += 0.22) {
     const P = add(a, mul(u, s)), Q = add(add(P, mul(n, h)), mul(u, 0.22));
@@ -495,14 +497,14 @@ function miroir(ctx, a, b, n, coul, alpha, tirets) {
 function point(ctx, P, coul, texte, dx, dy, alpha) {
   const [x, y] = vue.X(P);
   ctx.save(); ctx.globalAlpha = alpha === undefined ? 1 : alpha;
-  ctx.fillStyle = coul; ctx.beginPath(); ctx.arc(x, y, 3.5, 0, 2 * Math.PI); ctx.fill();
+  ctx.fillStyle = nc(coul); ctx.beginPath(); ctx.arc(x, y, 3.5, 0, 2 * Math.PI); ctx.fill();
   if (texte) { ctx.font = "italic 15px 'Times New Roman', serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
     ctx.fillText(texte, x + dx, y + dy); }
   ctx.restore();
 }
 function texteMonde(ctx, P, txt, coul, dx, dy, taille, alpha) {
   const [x, y] = vue.X(P);
-  ctx.save(); ctx.globalAlpha = alpha === undefined ? 1 : alpha; ctx.fillStyle = coul;
+  ctx.save(); ctx.globalAlpha = alpha === undefined ? 1 : alpha; ctx.fillStyle = nc(coul);
   ctx.font = (taille || 14) + "px system-ui, sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
   ctx.fillText(txt, x + (dx || 0), y + (dy || 0)); ctx.restore();
 }

@@ -79,6 +79,12 @@ button.b:disabled { opacity: 0.45; cursor: default; }
 #galerie figcaption { font-size: 13px; line-height: 1.45; color: #333; }
 #galerie figcaption small { display: block; margin-top: 4px; color: #8a7f6a; font-size: 11.5px; }
 #galerie .credits { grid-column: 1 / -1; font-size: 11.5px; color: #8a7f6a; }
+/* thème sombre: galerie sur fond bleu nuit, photos sur cartes claires */
+html:not(.theme-clair) #galerie { background: radial-gradient(ellipse at 48% 40%, #131c4a, #080d2a 55%, #01020a); }
+html:not(.theme-clair) #galerie figure { background: #10162e; border-color: #2a3560; box-shadow: 0 2px 14px rgba(80,120,255,0.12); }
+html:not(.theme-clair) #galerie figcaption { color: #dbe4ff; }
+html:not(.theme-clair) #galerie figcaption small, html:not(.theme-clair) #galerie .credits { color: #8fa2d0; }
+html:not(.theme-clair) #galerie img { border-radius: 4px; }
 #zoom { position: absolute; inset: 0; z-index: 6; background: rgba(10,10,14,0.92); display: none; flex-direction: column;
   align-items: center; justify-content: center; gap: 12px; padding: 20px; cursor: zoom-out; }
 #zoom img { max-width: 100%; max-height: calc(100% - 70px); object-fit: contain; background: #fff; border-radius: 4px; }
@@ -93,6 +99,7 @@ button.b:disabled { opacity: 0.45; cursor: default; }
   </div>
   <div id="panneau"></div>
 </div>
+<script src="neon.js"></script>
 <script>
 "use strict";
 /* ======================================================================
@@ -274,9 +281,10 @@ function canevas(conteneur, dessiner) {
     if (obj.dessiner) obj.dessiner(obj);
   }
   obj.effacer = (fond) => {
-    ctx.fillStyle = fond || "#fff";
-    ctx.fillRect(0, 0, obj.w, obj.h);
+    if (fond && fond !== "#fff") { ctx.fillStyle = nc(fond); ctx.fillRect(0, 0, obj.w, obj.h); }
+    else fondNuit(obj);
   };
+  neonInscrire(obj);
   new ResizeObserver(taille).observe(conteneur);
   taille();
   return obj;
@@ -305,24 +313,47 @@ function texteIndices(ctx, x, y, t, police, aligne) {
   let xx = aligne === "g" ? x : aligne === "d" ? x - L : x - L / 2; ctx.textAlign = "left";
   morceaux.forEach(([m, ind]) => { ctx.font = ind ? petite : police; ctx.fillText(m, xx, y + (ind ? taille * 0.3 : 0)); xx += ctx.measureText(m).width; });
 }
-function txt(ctx, x, y, t, coul, police, aligne) { ctx.save(); ctx.fillStyle = coul; texteIndices(ctx, x, y, t, police || "bold 14px system-ui", aligne); ctx.restore(); }
+function txt(ctx, x, y, t, coul, police, aligne) {
+  ctx.save();
+  const n = rgbNeon(coul);
+  if (n) { ctx.shadowColor = "rgba(" + n[0] + ",0.7)"; ctx.shadowBlur = 6; }
+  ctx.fillStyle = ncTexte(coul); texteIndices(ctx, x, y, t, police || "bold 14px system-ui", aligne); ctx.restore();
+}
 function fleche(ctx, x1, y1, x2, y2, coul, larg) {
   const a = Math.atan2(y2 - y1, x2 - x1), L = Math.hypot(x2 - x1, y2 - y1);
   if (L < 2) return;
-  const t = Math.min(12, L * 0.6);
-  ctx.save(); ctx.strokeStyle = coul; ctx.fillStyle = coul; ctx.lineWidth = larg || 2;
-  ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2 - 0.7 * t * Math.cos(a), y2 - 0.7 * t * Math.sin(a)); ctx.stroke();
-  ctx.beginPath(); ctx.moveTo(x2, y2); ctx.lineTo(x2 - t * Math.cos(a - 0.4), y2 - t * Math.sin(a - 0.4));
-  ctx.lineTo(x2 - t * Math.cos(a + 0.4), y2 - t * Math.sin(a + 0.4)); ctx.closePath(); ctx.fill(); ctx.restore();
+  const t = Math.min(12, L * 0.6), n = rgbNeon(coul);
+  const tige = new Path2D(); tige.moveTo(x1, y1); tige.lineTo(x2 - 0.7 * t * Math.cos(a), y2 - 0.7 * t * Math.sin(a));
+  const pointe = new Path2D(); pointe.moveTo(x2, y2); pointe.lineTo(x2 - t * Math.cos(a - 0.4), y2 - t * Math.sin(a - 0.4));
+  pointe.lineTo(x2 - t * Math.cos(a + 0.4), y2 - t * Math.sin(a + 0.4)); pointe.closePath();
+  ctx.save();
+  if (n) {
+    traitNeon(ctx, tige, n[0], larg || 2, n[1]);
+    ctx.globalCompositeOperation = "lighter"; ctx.globalAlpha *= Math.min(1, n[1] * 1.3);
+    ctx.shadowColor = "rgb(" + n[0] + ")"; ctx.shadowBlur = 12;
+    ctx.fillStyle = "rgb(" + n[0] + ")"; ctx.fill(pointe);
+    ctx.shadowBlur = 0; ctx.fillStyle = "rgba(255,255,255,0.4)"; ctx.fill(pointe);
+  } else {
+    ctx.strokeStyle = nc(coul); ctx.fillStyle = nc(coul); ctx.lineWidth = larg || 2;
+    ctx.stroke(tige); ctx.fill(pointe);
+  }
+  ctx.restore();
 }
 function trace(ctx, pts, coul, larg, tirets) {
   if (pts.length < 2) return;
-  ctx.save(); ctx.strokeStyle = coul; ctx.lineWidth = larg; ctx.setLineDash(tirets || []); ctx.beginPath();
-  pts.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); ctx.stroke(); ctx.restore();
+  const chemin = new Path2D();
+  pts.forEach(([x, y], i) => i ? chemin.lineTo(x, y) : chemin.moveTo(x, y));
+  const n = rgbNeon(coul);
+  ctx.save(); ctx.setLineDash(tirets || []);
+  if (n) traitNeon(ctx, chemin, n[0], larg, n[1] * (tirets ? 0.75 : 1));
+  else { ctx.strokeStyle = nc(coul); ctx.lineWidth = larg; ctx.stroke(chemin); }
+  ctx.restore();
 }
 function seg(ctx, A, B, coul, larg, tirets) { trace(ctx, [A, B], coul, larg, tirets); }
 function point(ctx, P, n, coul, dx, dy, r) {
-  ctx.save(); ctx.fillStyle = coul; ctx.beginPath(); ctx.arc(P[0], P[1], r || 4, 0, 2 * Math.PI); ctx.fill(); ctx.restore();
+  const q = rgbNeon(coul);
+  if (q) pointNeon(ctx, P[0], P[1], (r || 4) * 3, q[0], 0.9);
+  ctx.save(); ctx.fillStyle = nc(coul); ctx.beginPath(); ctx.arc(P[0], P[1], r || 4, 0, 2 * Math.PI); ctx.fill(); ctx.restore();
   if (n) txt(ctx, P[0] + (dx || 0), P[1] + (dy || 0), n, coul, "bold 14px system-ui");
 }
 /** Glissière sans affichage de valeur numérique. */
@@ -484,9 +515,9 @@ function etincelle(ctx, x, y, s) {
   s = Math.min(1.3, s);
   ctx.save();
   const R = 26 * s, g = ctx.createRadialGradient(x, y, 0, x, y, R);
-  g.addColorStop(0, "rgba(255,255,240,1)"); g.addColorStop(0.3, "rgba(255,235,120,0.9)"); g.addColorStop(1, "rgba(255,200,40,0)");
-  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, R, 0, 2 * Math.PI); ctx.fill();
-  ctx.strokeStyle = "rgba(120,90,255,0.9)"; ctx.lineWidth = 1.6;
+  g.addColorStop(0, nc("rgba(255,255,240,1)")); g.addColorStop(0.3, nc("rgba(255,235,120,0.9)")); g.addColorStop(1, nc("rgba(255,200,40,0)"));
+  ctx.fillStyle = nc(g); ctx.beginPath(); ctx.arc(x, y, R, 0, 2 * Math.PI); ctx.fill();
+  ctx.strokeStyle = nc("rgba(120,90,255,0.9)"); ctx.lineWidth = 1.6;
   for (let k = 0; k < 3; k++) {
     ctx.beginPath(); ctx.moveTo(x - 9 * s, y);
     for (let i = 1; i <= 4; i++) ctx.lineTo(x - 9 * s + i * 4.5 * s, y + (rnd() - 0.5) * 9 * s);
@@ -497,30 +528,30 @@ function etincelle(ctx, x, y, s) {
 function sphere(ctx, x, y, r, charge) {
   ctx.save();
   const g = ctx.createRadialGradient(x - r * 0.35, y - r * 0.35, r * 0.1, x, y, r);
-  g.addColorStop(0, "#fff6cc"); g.addColorStop(0.5, COUL.laiton); g.addColorStop(1, "#6e5410");
-  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r, 0, 2 * Math.PI); ctx.fill();
+  g.addColorStop(0, nc("#fff6cc")); g.addColorStop(0.5, COUL.laiton); g.addColorStop(1, nc("#6e5410"));
+  ctx.fillStyle = nc(g); ctx.beginPath(); ctx.arc(x, y, r, 0, 2 * Math.PI); ctx.fill();
   if (charge) {
     const a = Math.min(1, Math.abs(charge));
-    ctx.fillStyle = charge > 0 ? "rgba(220,30,30," + 0.65 * a + ")" : "rgba(30,80,220," + 0.65 * a + ")";
+    ctx.fillStyle = nc(charge > 0 ? "rgba(220,30,30," + 0.65 * a + ")" : "rgba(30,80,220," + 0.65 * a + ")");
     ctx.beginPath(); ctx.arc(x, y, r, 0, 2 * Math.PI); ctx.fill();
     if (a > 0.15) txt(ctx, x, y + 6, charge > 0 ? "+" : "−", "#fff", "bold " + Math.round(r * 0.9) + "px system-ui");
   }
   ctx.restore();
 }
 function rect(ctx, x, y, w, h, fond, bord) {
-  ctx.save(); ctx.fillStyle = fond; ctx.fillRect(x, y, w, h);
-  if (bord) { ctx.strokeStyle = bord; ctx.lineWidth = 1.2; ctx.strokeRect(x, y, w, h); }
+  ctx.save(); ctx.fillStyle = nc(fond); ctx.fillRect(x, y, w, h);
+  if (bord) { ctx.strokeStyle = nc(bord); ctx.lineWidth = 1.2; ctx.strokeRect(x, y, w, h); }
   ctx.restore();
 }
 function ellipse(ctx, x, y, rx, ry, coul, larg, tirets) {
-  ctx.save(); ctx.strokeStyle = coul; ctx.lineWidth = larg || 2; ctx.setLineDash(tirets || []);
+  ctx.save(); ctx.strokeStyle = nc(coul); ctx.lineWidth = larg || 2; ctx.setLineDash(tirets || []);
   ctx.beginPath(); ctx.ellipse(x, y, Math.max(0.5, rx), Math.max(0.5, ry), 0, 0, 2 * Math.PI); ctx.stroke(); ctx.restore();
 }
 /** B orthogonal à l'écran: point (sortant) ou croix (entrant), taille selon l'amplitude. */
 function ortho(ctx, x, y, v, coul) {
   const r = 3 + 6 * Math.min(1, Math.abs(v));
   if (Math.abs(v) < 0.08) return;
-  ctx.save(); ctx.strokeStyle = coul; ctx.fillStyle = coul; ctx.lineWidth = 1.6; ctx.globalAlpha = 0.35 + 0.65 * Math.min(1, Math.abs(v));
+  ctx.save(); ctx.strokeStyle = nc(coul); ctx.fillStyle = nc(coul); ctx.lineWidth = 1.6; ctx.globalAlpha = 0.35 + 0.65 * Math.min(1, Math.abs(v));
   ctx.beginPath(); ctx.arc(x, y, r, 0, 2 * Math.PI); ctx.stroke();
   if (v > 0) { ctx.beginPath(); ctx.arc(x, y, r * 0.3, 0, 2 * Math.PI); ctx.fill(); }
   else { const d = r * 0.65; ctx.beginPath(); ctx.moveTo(x - d, y - d); ctx.lineTo(x + d, y + d); ctx.moveTo(x + d, y - d); ctx.lineTo(x - d, y + d); ctx.stroke(); }
@@ -528,7 +559,7 @@ function ortho(ctx, x, y, v, coul) {
 }
 /** Bobine dessinée par des spires. */
 function spires(ctx, x1, y, x2, h, n, coul, larg) {
-  ctx.save(); ctx.strokeStyle = coul; ctx.lineWidth = larg || 1.5; ctx.beginPath();
+  ctx.save(); ctx.strokeStyle = nc(coul); ctx.lineWidth = larg || 1.5; ctx.beginPath();
   for (let i = 0; i <= 200; i++) { const s = i / 200, a = 2 * Math.PI * n * s;
     const x = x1 + (x2 - x1) * s + 0.25 * (x2 - x1) / n * Math.sin(a) * 0, yy = y - h * Math.sin(a);
     i ? ctx.lineTo(x, yy) : ctx.moveTo(x, yy); }
@@ -569,8 +600,8 @@ function dessin3(ctx) {
   seg(ctx, [gx, gy], [gx, gy + gh * 0.44], COUL.fil, 2); seg(ctx, [gx, gy + gh * 0.56], [gx, gy + gh], COUL.fil, 2);
   seg(ctx, [gx - 16, gy + gh * 0.44], [gx + 16, gy + gh * 0.44], "#222", 4); seg(ctx, [gx - 16, gy + gh * 0.56], [gx + 16, gy + gh * 0.56], "#222", 4);
   txt(ctx, gx - 22, gy + gh * 0.53, "C", COUL.q, "italic bold 16px 'Times New Roman', serif", "d");
-  ctx.save(); ctx.fillStyle = "#fff"; ctx.fillRect(gx + gw * 0.3, gy - 8, gw * 0.4, 16); ctx.restore();
-  ctx.save(); ctx.strokeStyle = "#222"; ctx.lineWidth = 2; ctx.beginPath();
+  ctx.save(); ctx.fillStyle = nc("#fff"); ctx.fillRect(gx + gw * 0.3, gy - 8, gw * 0.4, 16); ctx.restore();
+  ctx.save(); ctx.strokeStyle = nc("#222"); ctx.lineWidth = 2; ctx.beginPath();
   for (let k = 0; k < 4; k++) ctx.arc(gx + gw * 0.3 + gw * 0.05 + k * gw * 0.1, gy, gw * 0.05, Math.PI, 0);
   ctx.stroke(); ctx.restore();
   txt(ctx, gx + gw / 2, gy - 16, "L", COUL.q, "italic bold 16px 'Times New Roman', serif");
@@ -605,7 +636,7 @@ function dessin4(ctx) {
   const niveaux = [0.12, 0.35, 0.6, 0.85, 1.2, 1.7];
   for (const sg of [1, -1]) for (const n0 of niveaux) {
     const c = sg * n0;
-    ctx.save(); ctx.strokeStyle = sg > 0 ? COUL.E : "#b4475a"; ctx.globalAlpha = sg > 0 ? 0.95 : 0.75; ctx.lineWidth = 1.7; ctx.beginPath();
+    ctx.save(); ctx.strokeStyle = nc(sg > 0 ? COUL.E : "#b4475a"); ctx.globalAlpha = sg > 0 ? 0.95 : 0.75; ctx.lineWidth = 1.7; ctx.beginPath();
     for (let j = 0; j < ny - 1; j++) for (let i = 0; i < nx - 1; i++) {
       const a = grilleV[j * nx + i], bb = grilleV[j * nx + i + 1], cc = grilleV[(j + 1) * nx + i + 1], d = grilleV[(j + 1) * nx + i];
       if (!(a === a && bb === bb && cc === cc && d === d)) continue;
@@ -619,9 +650,9 @@ function dessin4(ctx) {
     }
     ctx.stroke(); ctx.restore();
   }
-  ctx.save(); ctx.strokeStyle = "#888"; ctx.setLineDash([5, 4]); ctx.beginPath(); ctx.arc(cx, cy, lam, 0, 2 * Math.PI); ctx.stroke(); ctx.restore();
+  ctx.save(); ctx.strokeStyle = nc("#888"); ctx.setLineDash([5, 4]); ctx.beginPath(); ctx.arc(cx, cy, lam, 0, 2 * Math.PI); ctx.stroke(); ctx.restore();
   txt(ctx, cx + lam * 0.72 + 6, cy - lam * 0.72, "r = λ", "#666", "bold 13px system-ui", "g");
-  ctx.save(); ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(cx, cy, 0.42 / k, 0, 2 * Math.PI); ctx.fill(); ctx.restore();
+  ctx.save(); ctx.fillStyle = nc("#fff"); ctx.beginPath(); ctx.arc(cx, cy, 0.42 / k, 0, 2 * Math.PI); ctx.fill(); ctx.restore();
   oscillateurV(ctx, cx, cy, 0.3 / k, Math.cos(wt), 0);
   fleche(ctx, cx, cv.h - 16, cx, 18, "rgba(100,100,100,0.5)", 1);
   txt(ctx, 16, 26, "lignes de champ électrique d'un dipôle oscillant", "#333", "bold 14px system-ui", "g");
@@ -635,7 +666,7 @@ function dessin5(ctx) {
   const xo = X(0.08), yo = Y(0.4);
   // fronts d'onde (crêtes)
   for (let m = 0; m < 6; m++) { const r = ((wt / (2 * Math.PI)) % 1 + m) * lam; if (r < 8) continue;
-    ctx.save(); ctx.strokeStyle = "rgba(123,45,142," + Math.max(0.08, 0.4 - r / b.w * 0.35) + ")"; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(xo, yo, r, -0.75, 0.75); ctx.stroke(); ctx.restore(); }
+    ctx.save(); ctx.strokeStyle = nc("rgba(123,45,142," + Math.max(0.08, 0.4 - r / b.w * 0.35) + ")"); ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(xo, yo, r, -0.75, 0.75); ctx.stroke(); ctx.restore(); }
   oscillateurV(ctx, xo, yo, b.h * 0.13, Math.cos(wt), 0.45 + 0.2 * rnd());
   txt(ctx, xo, yo - b.h * 0.24, "oscillateur", COUL.cuivre, "bold 13px system-ui");
   // boucle
@@ -647,7 +678,7 @@ function dessin5(ctx) {
     const v = Math.cos(k * (x - xo) - wt) * 0.9;
     ortho(ctx, x, y, v * 0.85, "rgba(21,101,192,0.55)");
   }
-  ctx.save(); ctx.strokeStyle = COUL.cuivre; ctx.lineWidth = 4; ctx.beginPath(); ctx.ellipse(xr, yr, Math.max(1, rx), R, 0, -Math.PI / 2 + 0.06, 3 * Math.PI / 2 - 0.06); ctx.stroke(); ctx.restore();
+  ctx.save(); ctx.strokeStyle = nc(COUL.cuivre); ctx.lineWidth = 4; ctx.beginPath(); ctx.ellipse(xr, yr, Math.max(1, rx), R, 0, -Math.PI / 2 + 0.06, 3 * Math.PI / 2 - 0.06); ctx.stroke(); ctx.restore();
   seg(ctx, [xr, yr + R], [xr, Y(0.98)], "#6b4a2a", 7);
   const A = ampRes(reg.accord, reg.alpha), s = A > 0.35 ? (A - 0.35) / 0.65 : 0;
   etincelle(ctx, xr, yr - R, s * (0.7 + 0.5 * Math.abs(Math.sin(wt))));
@@ -655,7 +686,7 @@ function dessin5(ctx) {
   txt(ctx, X(0.88), Y(0.12), "B ⊥ écran", COUL.B, "bold 13px system-ui");
   // vue de dessus: orientation
   const vx = X(0.92), vy = Y(0.78), vr = b.h * 0.12;
-  ctx.save(); ctx.strokeStyle = "#ccc"; ctx.beginPath(); ctx.arc(vx, vy, vr + 10, 0, 2 * Math.PI); ctx.stroke(); ctx.restore();
+  ctx.save(); ctx.strokeStyle = nc("#ccc"); ctx.beginPath(); ctx.arc(vx, vy, vr + 10, 0, 2 * Math.PI); ctx.stroke(); ctx.restore();
   seg(ctx, [vx - vr * Math.cos(a), vy - vr * Math.sin(a)], [vx + vr * Math.cos(a), vy + vr * Math.sin(a)], COUL.cuivre, 4);
   fleche(ctx, vx - vr - 30, vy, vx - vr - 8, vy, "#7b2d8e", 2);
   fleche(ctx, vx, vy, vx, vy - vr * 0.9, COUL.B, 1.8);
@@ -712,7 +743,7 @@ function dessin6(ctx) {
   // résonateur mobile
   const xr = X(reg.xr), yr = Y(0.92), R = b.h * 0.06;
   zone6 = { X, xr, yr, R, xmin: X(0.12), xmax: X(0.9), b };
-  ctx.save(); ctx.strokeStyle = COUL.cuivre; ctx.lineWidth = 3.5; ctx.beginPath(); ctx.arc(xr, yr, R, -Math.PI / 2 + 0.1, 3 * Math.PI / 2 - 0.1); ctx.stroke(); ctx.restore();
+  ctx.save(); ctx.strokeStyle = nc(COUL.cuivre); ctx.lineWidth = 3.5; ctx.beginPath(); ctx.arc(xr, yr, R, -Math.PI / 2 + 0.1, 3 * Math.PI / 2 - 0.1); ctx.stroke(); ctx.restore();
   const amp = Math.abs(Math.cos(k * (xp - xr)));
   etincelle(ctx, xr, yr - R, Math.max(0, (amp - 0.45) / 0.55) * (0.6 + 0.6 * Math.abs(Math.cos(wt))));
   txt(ctx, xr, yr + R + 18, "↔ résonateur", COUL.cuivre, "bold 12px system-ui");
@@ -760,7 +791,7 @@ function dessin9(ctx) {
     seg(ctx, [x, yl], [x, haut ? bas : y - 22], "#999", 1, [3, 3]);
     point(ctx, [x, yl], "", i === 1 ? COUL.E : COUL.B, 0, 0, 6);
     txt(ctx, x, y - 6, a + "  " + nom, i === 1 ? COUL.E : "#222", "bold 14px system-ui");
-    ctx.font = "12px system-ui"; ctx.fillStyle = "#444"; ctx.textAlign = "center";
+    ctx.font = "12px system-ui"; ctx.fillStyle = nc("#444"); ctx.textAlign = "center";
     lignes.forEach((t, k) => ctx.fillText(t, x, y + 12 + 15 * k));
     ctx.restore();
   });
@@ -822,12 +853,12 @@ function txtLum(ctx, x, y, t, coul, police, aligne, flou) {
   ctx.save(); ctx.shadowColor = coul; ctx.shadowBlur = flou === undefined ? 10 : flou; txt(ctx, x, y, t, coul, police, aligne); ctx.restore();
 }
 function paragraphe(ctx, x, y, texte, largeur, lh, police, coul) {
-  ctx.save(); ctx.font = police; ctx.fillStyle = coul; ctx.textAlign = "left";
+  ctx.save(); ctx.font = police; ctx.fillStyle = nc(coul); ctx.textAlign = "left";
   let l = ""; for (const m of texte.split(" ")) { if (ctx.measureText(l + " " + m).width > largeur && l) { ctx.fillText(l, x, y); y += lh; l = m; } else l = l ? l + " " + m : m; }
   if (l) { ctx.fillText(l, x, y); y += lh; } ctx.restore(); return y;
 }
 function carteSombre(ctx, x, y, w, h) {
-  ctx.save(); ctx.fillStyle = "rgba(255,255,255,0.045)"; ctx.strokeStyle = "rgba(255,255,255,0.14)"; ctx.lineWidth = 1;
+  ctx.save(); ctx.fillStyle = nc("rgba(255,255,255,0.045)"); ctx.strokeStyle = nc("rgba(255,255,255,0.14)"); ctx.lineWidth = 1;
   ctx.beginPath(); ctx.roundRect(x, y, w, h, 12); ctx.fill(); ctx.stroke(); ctx.restore();
 }
 /** Photon: onde sinusoïdale le long d'un segment, avec une tête de flèche. */
@@ -841,7 +872,7 @@ function photon(ctx, x1, y1, x2, y2, lam, amp, coul, ph) {
 }
 function boule(ctx, x, y, r, c1, c2, lum) {
   ctx.save(); const g = ctx.createRadialGradient(x - r * 0.35, y - r * 0.35, r * 0.1, x, y, r);
-  g.addColorStop(0, c1); g.addColorStop(1, c2); ctx.fillStyle = g;
+  g.addColorStop(0, c1); g.addColorStop(1, c2); ctx.fillStyle = nc(g);
   if (lum) { ctx.shadowColor = c1; ctx.shadowBlur = lum; }
   ctx.beginPath(); ctx.arc(x, y, r, 0, 2 * Math.PI); ctx.fill(); ctx.restore();
 }
@@ -854,7 +885,7 @@ function emission(ctx, type, cx, cy, s, coul, t) {
     for (let k = -3; k <= 3; k++) { const y = cy + k * s * 0.18 + z * s * 0.08 * (1 - Math.abs(k) / 4);
       boule(ctx, cx - s * 0.55, y, 4, k * z > 0 ? "#ff8a8a" : "#8ab4ff", k * z > 0 ? "#c62828" : "#1565c0", 6); }
     for (let m = 0; m < 4; m++) { const r = ((t * 0.8) % 1 + m) * s * 0.42; if (r < 6) continue;
-      ctx.save(); ctx.strokeStyle = css(coul, Math.max(0, 0.9 - r / (s * 1.8))); ctx.lineWidth = 2.5; ctx.shadowColor = c; ctx.shadowBlur = 10;
+      ctx.save(); ctx.strokeStyle = nc(css(coul, Math.max(0, 0.9 - r / (s * 1.8)))); ctx.lineWidth = 2.5; ctx.shadowColor = c; ctx.shadowBlur = 10;
       ctx.beginPath(); ctx.arc(cx - s * 0.55, cy, r, -0.9, 0.9); ctx.stroke(); ctx.restore(); }
   } else if (type === "rotation") {
     const a = 0.9 * Math.sin(2 * Math.PI * t * 0.7), d = s * 0.3, ox = cx - s * 0.45;
@@ -862,7 +893,7 @@ function emission(ctx, type, cx, cy, s, coul, t) {
       seg(ctx, [ox, cy], [ox + d * Math.cos(b), cy + d * Math.sin(b)], "#bbb", 3);
       boule(ctx, ox + d * Math.cos(b), cy + d * Math.sin(b), s * 0.1, "#ffffff", "#9aa3b5", 6); }
     boule(ctx, ox, cy, s * 0.16, "#ff8a8a", "#b31d2a", 10);
-    ctx.save(); ctx.strokeStyle = "rgba(255,255,255,0.35)"; ctx.setLineDash([3, 4]); ctx.beginPath(); ctx.arc(ox, cy, d * 1.25, -2.4, -0.7); ctx.stroke(); ctx.restore();
+    ctx.save(); ctx.strokeStyle = nc("rgba(255,255,255,0.35)"); ctx.setLineDash([3, 4]); ctx.beginPath(); ctx.arc(ox, cy, d * 1.25, -2.4, -0.7); ctx.stroke(); ctx.restore();
     photon(ctx, ox + s * 0.35, cy, ox + s * 0.35 + s * 1.05 * Math.min(1, u * 1.6), cy, s * 0.55, s * 0.1, c, 2 * Math.PI * t);
   } else if (type === "vibration") {
     const e = Math.sin(2 * Math.PI * t * 1.6) * s * 0.07, ox = cx - s * 0.5;
@@ -890,7 +921,7 @@ function emission(ctx, type, cx, cy, s, coul, t) {
   } else if (type === "noyau") {
     const ox = cx - s * 0.45, r = s * 0.09, puls = 0.5 + 0.5 * Math.sin(2 * Math.PI * u);
     ctx.save(); const g = ctx.createRadialGradient(ox, cy, 0, ox, cy, s * 0.6); g.addColorStop(0, css(coul, 0.35 * (u < 0.5 ? 1 : 0.3))); g.addColorStop(1, css(coul, 0));
-    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(ox, cy, s * 0.6, 0, 2 * Math.PI); ctx.fill(); ctx.restore();
+    ctx.fillStyle = nc(g); ctx.beginPath(); ctx.arc(ox, cy, s * 0.6, 0, 2 * Math.PI); ctx.fill(); ctx.restore();
     const pos = [[0, 0], [1, 0], [-1, 0], [0.5, 0.87], [-0.5, 0.87], [0.5, -0.87], [-0.5, -0.87], [1.5, 0.87], [-1.5, -0.87], [0, 1.73], [0, -1.73], [1.5, -0.87], [-1.5, 0.87]];
     pos.forEach(([a, b], i) => { const j = u < 0.5 ? 0.06 * r * Math.sin(40 * t + i) : 0;
       boule(ctx, ox + a * r * 1.05 + j, cy + b * r * 1.05 + j, r, i % 2 ? "#ff9a9a" : "#e6e9f0", i % 2 ? "#a01c2a" : "#6b7385", 0); });
@@ -900,8 +931,8 @@ function emission(ctx, type, cx, cy, s, coul, t) {
 }
 function dessin10(ctx) {
   // fond nuit
-  const g0 = ctx.createLinearGradient(0, 0, 0, cv.h); g0.addColorStop(0, "#060816"); g0.addColorStop(1, "#0d1230");
-  ctx.fillStyle = g0; ctx.fillRect(0, 0, cv.w, cv.h);
+  const g0 = ctx.createLinearGradient(0, 0, 0, cv.h); g0.addColorStop(0, nc("#060816")); g0.addColorStop(1, nc("#0d1230"));
+  ctx.fillStyle = nc(g0); ctx.fillRect(0, 0, cv.w, cv.h);
   const b = boite(1.9), X = b.X, Y = b.Y, x0 = X(0.02), w = X(0.98) - x0, xl = (l) => x0 + w * (l + 14) / 18, lx = (x) => -14 + 18 * (x - x0) / w;
   zone10 = { x0, w };
   // onde « chirpée » au-dessus du spectre
@@ -911,7 +942,7 @@ function dessin10(ctx) {
   for (let x = x0 + w; x >= x0; x -= 1) {
     const l = lx(x), P = 5 * Math.exp((l + 14) / 18 * Math.log(26));
     ph += 2 * Math.PI / P; const y = yw - A * Math.sin(ph), c = rgbBande(l);
-    if (prev) { ctx.strokeStyle = css(c, 0.95); ctx.shadowColor = css(c); ctx.shadowBlur = 8; ctx.beginPath(); ctx.moveTo(prev[0], prev[1]); ctx.lineTo(x, y); ctx.stroke(); }
+    if (prev) { ctx.strokeStyle = nc(css(c, 0.95)); ctx.shadowColor = css(c); ctx.shadowBlur = 8; ctx.beginPath(); ctx.moveTo(prev[0], prev[1]); ctx.lineTo(x, y); ctx.stroke(); }
     prev = [x, y];
   }
   ctx.restore();
@@ -920,10 +951,10 @@ function dessin10(ctx) {
   if (!barre || barre.width !== Math.round(w) || barre.height !== Math.round(hb)) {
     barre = document.createElement("canvas"); barre.width = Math.round(w); barre.height = Math.round(hb);
     const g = barre.getContext("2d");
-    for (let i = 0; i < barre.width; i++) { g.fillStyle = css(rgbBande(-14 + 18 * i / barre.width)); g.fillRect(i, 0, 1.5, barre.height); }
+    for (let i = 0; i < barre.width; i++) { g.fillStyle = nc(css(rgbBande(-14 + 18 * i / barre.width))); g.fillRect(i, 0, 1.5, barre.height); }
     const lus = g.createLinearGradient(0, 0, 0, barre.height);
-    lus.addColorStop(0, "rgba(255,255,255,0.45)"); lus.addColorStop(0.35, "rgba(255,255,255,0.05)"); lus.addColorStop(0.7, "rgba(0,0,0,0)"); lus.addColorStop(1, "rgba(0,0,0,0.35)");
-    g.fillStyle = lus; g.fillRect(0, 0, barre.width, barre.height);
+    lus.addColorStop(0, nc("rgba(255,255,255,0.45)")); lus.addColorStop(0.35, nc("rgba(255,255,255,0.05)")); lus.addColorStop(0.7, nc("rgba(0,0,0,0)")); lus.addColorStop(1, nc("rgba(0,0,0,0.35)"));
+    g.fillStyle = nc(lus); g.fillRect(0, 0, barre.width, barre.height);
   }
   ctx.save(); ctx.filter = "blur(16px)"; ctx.globalAlpha = 0.85; ctx.drawImage(barre, x0, yb); ctx.restore();
   ctx.save(); ctx.beginPath(); ctx.roundRect(x0, yb, w, hb, 8); ctx.clip(); ctx.drawImage(barre, x0, yb); ctx.restore();
@@ -948,13 +979,13 @@ function dessin10(ctx) {
   // transparence de l'atmosphère
   const ya = yf + 50, ha = b.h * 0.045;
   for (let x = x0; x <= x0 + w; x += 2) { const l = lx(x), o = opacite(l), c = rgbBande(l);
-    ctx.fillStyle = o < 0.5 ? css(c, 0.75 * (1 - o)) : "rgba(40,46,70," + (0.5 + 0.4 * o) + ")"; ctx.fillRect(x, ya, 2.5, ha); }
+    ctx.fillStyle = nc(o < 0.5 ? css(c, 0.75 * (1 - o)) : "rgba(40,46,70," + (0.5 + 0.4 * o) + ")"); ctx.fillRect(x, ya, 2.5, ha); }
   txt(ctx, x0, ya - 7, "transparence de l'atmosphère (allure qualitative): coloré = transmis, sombre = absorbé", "#aab2c8", "12px system-ui", "g");
   // curseur
   const l = reg.logl, xc = xl(l), dom = DOM.find((d) => l >= d[0] && l < d[1]) || DOM[DOM.length - 1], cc = rgbBande(l);
   ctx.save(); ctx.shadowColor = "#fff"; ctx.shadowBlur = 14; seg(ctx, [xc, yw - A - 6], [xc, ya + ha + 4], "rgba(255,255,255,0.9)", 2);
-  ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(xc, yb + hb / 2, 7, 0, 2 * Math.PI); ctx.fill();
-  ctx.fillStyle = css(cc); ctx.beginPath(); ctx.arc(xc, yb + hb / 2, 4, 0, 2 * Math.PI); ctx.fill(); ctx.restore();
+  ctx.fillStyle = nc("#fff"); ctx.beginPath(); ctx.arc(xc, yb + hb / 2, 7, 0, 2 * Math.PI); ctx.fill();
+  ctx.fillStyle = nc(css(cc)); ctx.beginPath(); ctx.arc(xc, yb + hb / 2, 4, 0, 2 * Math.PI); ctx.fill(); ctx.restore();
   // fiche
   const lam = 10 ** l, f = 3e8 / lam, Ev = 6.626e-34 * f / 1.602e-19;
   const lu = lam >= 1 ? fmt(lam, lam < 10 ? 2 : 0) + " m" : lam >= 1e-3 ? fmt(lam * 1e3, 2) + " mm" : lam >= 1e-6 ? fmt(lam * 1e6, 2) + " µm" : lam >= 1e-9 ? fmt(lam * 1e9, 1) + " nm" : sci(lam, 2) + " m";
@@ -980,7 +1011,13 @@ function dessin10(ctx) {
 
 // ---------------------------------------------------------------- boucle
 const DESSINS = [() => {}, dessin3, dessin4, dessin5, dessin6, dessin9, dessin10];
-function dessiner() { const ctx = cv.ctx; cv.effacer("#fff"); DESSINS[p.etape](ctx); }
+function dessiner() {
+  const ctx = cv.ctx; cv.effacer("#fff");
+  // l'étape du spectre a son propre fond sombre lumineux: on la dessine avec ses couleurs d'origine
+  const sombre = NEON_SOMBRE;
+  if (p.etape === 6) NEON_SOMBRE = false;
+  try { DESSINS[p.etape](ctx); } finally { NEON_SOMBRE = sombre; }
+}
 
 maj(); aller(0);
 // ---- enchaînement automatique de toutes les étapes (durée de chaque étape: temps de lecture de l'explication)

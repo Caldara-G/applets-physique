@@ -298,7 +298,7 @@ function txt(ctx, x, y, t, coul, police, aligne) {
   ctx.save();
   const n = rgbNeon(coul);
   if (n) { ctx.shadowColor = "rgba(" + n[0] + ",0.7)"; ctx.shadowBlur = 6; }
-  ctx.fillStyle = nc(coul); texteIndices(ctx, x, y, t, police || "bold 14px system-ui", aligne); ctx.restore();
+  ctx.fillStyle = ncTexte(coul); texteIndices(ctx, x, y, t, police || "bold 14px system-ui", aligne); ctx.restore();
 }
 function fleche(ctx, x1, y1, x2, y2, coul, larg) {
   const a = Math.atan2(y2 - y1, x2 - x1), L = Math.hypot(x2 - x1, y2 - y1);
