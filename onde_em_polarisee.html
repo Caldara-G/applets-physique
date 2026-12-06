@@ -68,6 +68,10 @@ button.b.actif { background: #dce7f7; border-color: #7f9fcf; }
 .filigrane { position: absolute; right: 16px; bottom: 14px; z-index: 5; pointer-events: none;
   font-size: 13px; font-weight: 700; color: #3b5f96; background: rgba(255,255,255,0.82);
   border: 1px solid rgba(59,95,150,0.35); border-radius: 12px; padding: 3px 11px; }
+.defi-ligne { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 6px 0; }
+.defi-ligne select { font: inherit; padding: 2px 4px; min-width: 150px; }
+.info.defi-ok { background: #e8f5e9; border-color: #a5d6a7; }
+.info.defi-ko { background: #fdecea; border-color: #f5b5ad; }
 </style>
 <link rel="stylesheet" href="domaines.css">
 </head>
@@ -667,34 +671,71 @@ function sequentielle(u) {
 </script>
 <script>
 /* ======================================================================
-   Onde électromagnétique plane progressive polarisée (vers les z > 0)
-       Ex = E0 cos α cos(ωt − kz)
-       Ey = E0 sin α cos(ωt − kz − φ)
-       B  = u_z ∧ E / c        (représenté à l'échelle cB)
-   Convention: plan d'onde vu par l'observateur qui REÇOIT l'onde
-   (x à droite, y en haut). Gauche = sens trigonométrique, droite = horaire.
+   Onde électromagnétique plane progressive polarisée, direction quelconque
+       u = (sin θ cos ϕ, sin θ sin ϕ, cos θ)         direction de propagation
+       E = E0 [cos α cos(ωt − k u·r) e1 + sin α cos(ωt − k u·r − φ) e2]
+       B = u ∧ E / c        (représenté à l'échelle cB)
+   Base des composantes (e1, e2): e1 = projection orthogonale à u de l'axe de
+   référence associé à l'axe (x, y ou z) le plus proche de u:
+       droite z -> (x, y), droite x -> (y, z), droite y -> (z, x).
+   Base de l'observateur qui REÇOIT l'onde: (e1, f = u ∧ e1), e1 à droite,
+   f en haut. Gauche = sens trigonométrique pour lui, droite = horaire.
+   Deux modes quand la direction change:
+     0: e2 = f       -> (e1, e2, u) direct: la polarisation vue est conservée
+     1: e2 = ± f, orienté comme l'axe de référence -> mêmes expressions
    Unités réduites: λ = 1, c = 1.
    ====================================================================== */
 const LAMBDA = 1, K = 2 * Math.PI / LAMBDA, W = K, T = 2 * Math.PI / W;
-const ZMAX = 2.5 * LAMBDA, NFL = 41, NCB = 400;
+const ZMAX = 2.5 * LAMBDA, NFL = 41, NCB = 400, NCB_M = 150, NFL_M = 19;
 
 const PRESETS = [
   ["Rectiligne", 30, 0], ["Circulaire gauche", 45, 90], ["Circulaire droite", 45, -90],
   ["Elliptique", 30, 60], ["Libre", null, null]];
-const etat = { alpha: 30, phi: 0, vitesse: 1, t: 0, pause: false,
-               voirE: true, voirB: true, courbes: true,
-               nappes: true, axe: true, sillage: true };
-const vue = { azim: -62, elev: 18, zoom: 1 };
+const etat = { alpha: 30, phi: 0, theta: 0, varphi: 0, mode: 0,
+               vitesse: 1, t: 0, pause: false,
+               voirE: true, voirB: true, courbes: true, nappes: true, axe: true, sillage: true,
+               plans: false, multi: false, nMulti: 3, ecart: 1.8 };
+const VUE0 = { azim: -62, elev: 18, zoom: 1 };
+const vue = Object.assign({}, VUE0);
 
-function champE(z, t) {
-  const a = etat.alpha * Math.PI / 180, p = etat.phi * Math.PI / 180;
-  const th = W * t - K * z;
+// ------------------------------------------------------------- vecteurs
+const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const comb = (a, x, b, y) => [a * x[0] + b * y[0], a * x[1] + b * y[1], a * x[2] + b * y[2]];
+const norme = (a) => { const n = Math.hypot(a[0], a[1], a[2]); return [a[0] / n, a[1] / n, a[2] / n]; };
+const nettoyer = (a) => a.map((v) => (Math.abs(v) < 1e-9 ? 0 : v));
+const AXES = [[1, 0, 0], [0, 1, 0], [0, 0, 1]], NOMS = ["x", "y", "z"];
+/** Coordonnées du graphe 3D: X = z, Y = x, Z = y (repère direct; z horizontal par défaut). */
+const G = (p) => [p[2], p[0], p[1]];
+
+const geo = { u: [0, 0, 1], e1: [1, 0, 0], e2: [0, 1, 0], f: [0, 1, 0], signe: 1 };
+function majGeo() {
+  const th = etat.theta * Math.PI / 180, ph = etat.varphi * Math.PI / 180;
+  const u = nettoyer([Math.sin(th) * Math.cos(ph), Math.sin(th) * Math.sin(ph), Math.cos(th)]);
+  // axe du repère le plus proche de u (à égalité: z, puis x, puis y)
+  let ax = 2;
+  for (const i of [0, 1]) if (Math.abs(u[i]) > Math.abs(u[ax]) + 1e-9) ax = i;
+  const r1 = AXES[[1, 2, 0][ax]], r2 = AXES[[2, 0, 1][ax]];
+  const e1 = nettoyer(norme(comb(1, r1, -dot(r1, u), u)));
+  const f = nettoyer(cross(u, e1));
+  const e2 = etat.mode === 0 || dot(f, r2) >= 0 ? f : f.map((v) => -v);
+  Object.assign(geo, { u, e1, e2, f, signe: dot(e2, f) > 0 ? 1 : -1 });
+}
+
+// ------------------------------------------------------------- champs
+/** Composantes de E sur (e1, e2) en un point d'abscisse s = u·r. */
+function compE(s, t) {
+  const a = etat.alpha * Math.PI / 180, p = etat.phi * Math.PI / 180, th = W * t - K * s;
   return [Math.cos(a) * Math.cos(th), Math.sin(a) * Math.cos(th - p)];
 }
-function champB(z, t) { const [ex, ey] = champE(z, t); return [-ey, ex]; }   // cB = u_z ∧ E
+/** Composantes de E sur la base de l'observateur (e1, f). */
+function compObs(s, t) { const c = compE(s, t); return [c[0], geo.signe * c[1]]; }
+/** Champs E et cB (cartésiens x, y, z). */
+function vecE(s, t) { const c = compE(s, t); return comb(c[0], geo.e1, c[1], geo.e2); }
+function vecB(s, t) { return cross(geo.u, vecE(s, t)); }
 
 /** Nature de la polarisation à partir du vecteur de Jones (jx, jy) complexes
-    ([re, im]), avec E = Re(J exp(iωt)). */
+    ([re, im]) sur la base de l'observateur, avec E = Re(J exp(iωt)). */
 function nature(jx, jy) {
   const ax2 = jx[0] ** 2 + jx[1] ** 2, ay2 = jy[0] ** 2 + jy[1] ** 2, i = ax2 + ay2;
   if (i < 1e-9) return "onde éteinte";
@@ -703,16 +744,61 @@ function nature(jx, jy) {
   const s1 = ax2 - ay2, s2 = 2 * pr, s3 = -2 * pi; // s3 > 0: sens trigonométrique
   let psi = 0.5 * Math.atan2(s2, s1) * 180 / Math.PI;
   psi = ((psi % 180) + 180) % 180;
-  if (Math.abs(s3) / i < 1e-3) return "rectiligne, à " + fmt(psi, 0) + "° de Ox";
+  if (Math.abs(s3) / i < 1e-3) return "rectiligne, à " + fmt(psi, 0) + "° de l'axe horizontal";
   const sens = s3 > 0 ? "gauche" : "droite";
   if (Math.abs(s3) / i > 0.999) return "circulaire " + sens;
-  return "elliptique " + sens + ", grand axe à " + fmt(psi, 0) + "° de Ox";
+  return "elliptique " + sens + ", grand axe à " + fmt(psi, 0) + "° de l'axe horizontal";
+}
+function natureEtat() {
+  const a = etat.alpha * Math.PI / 180, p = etat.phi * Math.PI / 180;
+  const s = geo.signe;
+  return nature([Math.cos(a), 0], [s * Math.sin(a) * Math.cos(p), -s * Math.sin(a) * Math.sin(p)]);
+}
+
+// ------------------------------------------------------------- écriture des formules
+/** Nom d'un vecteur unitaire s'il est porté par un axe (« x », « −z »), sinon null. */
+function nomAxe(v) {
+  for (let i = 0; i < 3; i++) if (Math.abs(Math.abs(v[i]) - 1) < 1e-9) return (v[i] < 0 ? "−" : "") + NOMS[i];
+  return null;
+}
+const vb = (n) => "<b>u</b><sub>" + n + "</sub>";
+/** Combinaison linéaire a x + b y + c z écrite en HTML (vecteurs ou coordonnées). */
+function combinaison(v, vect) {
+  let s = "";
+  v.forEach((c, i) => {
+    if (Math.abs(c) < 5e-3) return;
+    const coef = Math.abs(Math.abs(c) - 1) < 5e-3 ? "" : fmt(Math.abs(c), 2) + " ";
+    s += (s ? (c < 0 ? " − " : " + ") : (c < 0 ? "−" : "")) + coef + (vect ? vb(NOMS[i]) : NOMS[i]);
+  });
+  return s;
+}
+/** Phase ωt − k u·r écrite simplement. */
+function phaseTexte() {
+  const n = nomAxe(geo.u);
+  if (n) return n[0] === "−" ? "ωt + k" + n.slice(1) : "ωt − k" + n;
+  return "ωt − k(" + combinaison(geo.u, false) + ")";
+}
+function expressionsHTML() {
+  const P = phaseTexte(), n1 = nomAxe(geo.e1), n2 = nomAxe(geo.e2), nu = nomAxe(geo.u);
+  const t1 = "E<sub>0</sub> cos α cos(" + P + ")", t2 = "E<sub>0</sub> sin α cos(" + P + " − φ)";
+  let h = "<b>u</b> = " + combinaison(geo.u, true) + "<br>";
+  if (n1 && n2) {
+    const ligne = (n, t) => "E<sub>" + n.replace("−", "") + "</sub> = " + (n[0] === "−" ? "−" : "") + t;
+    const l = [[n1, t1], [n2, t2]].sort((a, b) => NOMS.indexOf(a[0].replace("−", "")) - NOMS.indexOf(b[0].replace("−", "")));
+    h += ligne(...l[0]) + "<br>" + ligne(...l[1]) + "<br>";
+  } else {
+    h += "<b>E</b> = " + t1.replace(P, "ωt − <b>k</b>·<b>r</b>") + " <b>e</b><sub>1</sub><br>&nbsp;&nbsp;&nbsp;&nbsp; + " +
+         t2.replace(P, "ωt − <b>k</b>·<b>r</b>") + " <b>e</b><sub>2</sub><br>" +
+         "<b>k</b>·<b>r</b> = " + P.replace("ωt − ", "") + "<br>" +
+         "<b>e</b><sub>1</sub> = " + combinaison(geo.e1, true) + "<br>" +
+         "<b>e</b><sub>2</sub> = " + combinaison(geo.e2, true) + "<br>";
+  }
+  h += "<b>B</b> = " + (nu ? (nu[0] === "−" ? "−" : "") + vb(nu.replace("−", "")) : "<b>u</b>") + " ∧ <b>E</b> / c";
+  return h;
 }
 
 // ------------------------------------------------------------- thème sombre « néon »
-// coordonnées du graphe 3D: X = z, Y = x, Z = y (repère direct conservé)
-const RGB_E = "255,38,58", RGB_B = "34,229,255", RGB_AXE = "150,185,255";
-const NEON_E = "rgb(" + RGB_E + ")", NEON_B = "rgb(" + RGB_B + ")";
+const RGB_E = "255,38,58", RGB_B = "34,229,255", RGB_AXE = "150,185,255", RGB_PLAN = "190,140,255";
 const TEXTE_CLAIR = "#dbe4ff", TEXTE_DOUX = "#8fa2d0";
 
 /** Générateur pseudo-aléatoire reproductible (les étoiles ne bougent pas). */
@@ -781,13 +867,14 @@ function traitNeon(ctx, chemin, rgb, lw, intensite) {
 }
 
 /** Flèche lumineuse (coordonnées écran). */
-function flecheNeon(ctx, x0, y0, x1, y1, rgb, lw, tete) {
+function flecheNeon(ctx, x0, y0, x1, y1, rgb, lw, tete, intensite) {
+  const k = intensite === undefined ? 1 : intensite;
   const dx = x1 - x0, dy = y1 - y0, L = Math.hypot(dx, dy);
   if (L < 0.5) return;
   const t = Math.min(tete, 0.45 * L), ux = dx / L, uy = dy / L;
   const tige = new Path2D();
   tige.moveTo(x0, y0); tige.lineTo(x1 - ux * t * 0.8, y1 - uy * t * 0.8);
-  traitNeon(ctx, tige, rgb, lw);
+  traitNeon(ctx, tige, rgb, lw, k);
   const pointe = new Path2D();
   pointe.moveTo(x1, y1);
   pointe.lineTo(x1 - ux * t - uy * t * 0.48, y1 - uy * t + ux * t * 0.48);
@@ -795,6 +882,7 @@ function flecheNeon(ctx, x0, y0, x1, y1, rgb, lw, tete) {
   pointe.closePath();
   ctx.save();
   ctx.globalCompositeOperation = "lighter";
+  ctx.globalAlpha = Math.min(1, k);
   ctx.shadowColor = "rgb(" + rgb + ")"; ctx.shadowBlur = 16;
   ctx.fillStyle = "rgb(" + rgb + ")"; ctx.fill(pointe);
   ctx.shadowBlur = 0; ctx.fillStyle = "rgba(255,255,255,0.45)"; ctx.fill(pointe);
@@ -812,7 +900,7 @@ function pointNeon(ctx, x, y, r, rgb, a) {
   ctx.restore();
 }
 
-/** Légende sur fond sombre translucide. */
+/** Légende sur fond sombre translucide. items = [[texte, rgb, tirets|"plan"], ...] */
 function legendeSombre(ctx, x, y, items, o) {
   o = o || {};
   ctx.save();
@@ -823,11 +911,14 @@ function legendeSombre(ctx, x, y, items, o) {
   ctx.fillStyle = "rgba(6,10,30,0.72)";
   ctx.strokeStyle = "rgba(140,170,240,0.35)";
   ctx.beginPath(); ctx.roundRect(x, y, larg, h, 6); ctx.fill(); ctx.stroke();
-  items.forEach(([txt, rgb, tirets], i) => {
+  items.forEach(([txt, rgb, style], i) => {
     const yy = y + 13 + 19 * i;
     const p = new Path2D(); p.moveTo(x + 8, yy); p.lineTo(x + 30, yy);
-    if (tirets) {
-      ctx.save(); ctx.setLineDash(tirets); ctx.lineWidth = 1.5;
+    if (style === "plan") {
+      ctx.fillStyle = "rgba(" + rgb + ",0.35)"; ctx.fillRect(x + 8, yy - 6, 22, 12);
+      ctx.strokeStyle = "rgba(" + rgb + ",0.9)"; ctx.lineWidth = 1; ctx.strokeRect(x + 8.5, yy - 5.5, 21, 11);
+    } else if (style) {
+      ctx.save(); ctx.setLineDash(style); ctx.lineWidth = 1.5;
       ctx.strokeStyle = "rgba(" + rgb + ",0.8)"; ctx.stroke(p); ctx.restore();
     } else traitNeon(ctx, p, rgb, 2);
     ctx.fillStyle = TEXTE_CLAIR; ctx.textBaseline = "middle";
@@ -836,101 +927,169 @@ function legendeSombre(ctx, x, y, items, o) {
   ctx.restore();
 }
 
+/** Petit œil stylisé (observateur qui reçoit l'onde), centré en (x, y). */
+function oeil(ctx, x, y, r) {
+  ctx.save();
+  ctx.globalCompositeOperation = "lighter";
+  ctx.shadowColor = "rgba(255,230,150,0.9)"; ctx.shadowBlur = 10;
+  ctx.strokeStyle = "rgba(255,236,180,0.95)"; ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  ctx.moveTo(x - r, y); ctx.quadraticCurveTo(x, y - 0.95 * r, x + r, y);
+  ctx.quadraticCurveTo(x, y + 0.95 * r, x - r, y); ctx.stroke();
+  ctx.fillStyle = "rgba(120,200,255,0.9)";
+  ctx.beginPath(); ctx.arc(x, y, 0.34 * r, 0, 2 * Math.PI); ctx.fill();
+  ctx.fillStyle = "rgba(10,10,30,1)"; ctx.shadowBlur = 0;
+  ctx.globalCompositeOperation = "source-over";
+  ctx.beginPath(); ctx.arc(x, y, 0.15 * r, 0, 2 * Math.PI); ctx.fill();
+  ctx.font = "11px system-ui, sans-serif"; ctx.fillStyle = TEXTE_DOUX;
+  ctx.textAlign = "center"; ctx.textBaseline = "top";
+  ctx.fillText("observateur", x, y + 0.75 * r + 3);
+  ctx.restore();
+}
+
+/** Décalages transverses des droites tracées (une seule, ou grille n × n). */
+function decalages() {
+  if (!etat.multi) return [[0, 0, 0]];
+  const n = etat.nMulti, d = [];
+  for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
+    const a = (i - (n - 1) / 2) * etat.ecart, b = (j - (n - 1) / 2) * etat.ecart;
+    d.push(comb(a, geo.e1, b, geo.f));
+  }
+  return d;
+}
+
 // ------------------------------------------------------------- vue 3D
 function dessiner3D(o) {
   const ctx = o.ctx;
   fondCosmos(o);
-  const P = projection3D(vue, o.w, o.h, [ZMAX / 2, 0, 0], Math.min(o.w / (ZMAX * 1.35), o.h / 3.3));
-  const t = etat.t;
+  const demi = etat.multi ? (etat.nMulti - 1) / 2 * etat.ecart : 0;
+  const R = Math.max(1.5, 0.62 * ZMAX, demi + 1.25);
+  const Pg = projection3D(vue, o.w, o.h, [0, 0, 0], Math.min(o.w, o.h) / ((etat.multi ? 2.9 : 2.25) * R));
+  const P = (p) => Pg(G(p));                       // p en coordonnées (x, y, z)
+  const t = etat.t, u = geo.u;
+  const pt = (s, d) => comb(s, u, 1, d);
   const chemin = (pts) => { const c = new Path2D(); c.moveTo(pts[0][0], pts[0][1]); for (let i = 1; i < pts.length; i++) c.lineTo(pts[i][0], pts[i][1]); return c; };
-  const ecrire = (p, s) => {
+  const ecrire = (p, s, coul) => {
     const q = P(p);
-    ctx.save(); ctx.font = "15px system-ui, sans-serif"; ctx.fillStyle = TEXTE_CLAIR;
+    ctx.save(); ctx.font = "15px system-ui, sans-serif"; ctx.fillStyle = coul || TEXTE_CLAIR;
     ctx.textAlign = "center"; ctx.textBaseline = "middle";
     ctx.shadowColor = "rgba(150,185,255,0.9)"; ctx.shadowBlur = 8;
     ctx.fillText(s, q[0], q[1]); ctx.restore();
   };
-  // axes x et y (discrets)
+  // trièdre fixe (x, y, z): partie positive pleine, partie négative en tirets
+  const LA = 1.45;
   ctx.save();
-  ctx.strokeStyle = "rgba(170,190,235,0.5)"; ctx.lineWidth = 1;
-  for (const b of [[0, 1.3, 0], [0, 0, 1.3]]) {
-    const a = P([0, 0, 0]), q = P(b);
-    ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(q[0], q[1]); ctx.stroke();
+  for (let i = 0; i < 3; i++) {
+    const a = P([0, 0, 0]), q = P(AXES[i].map((v) => v * LA)), m = P(AXES[i].map((v) => -v * LA));
+    ctx.strokeStyle = "rgba(170,190,235,0.28)"; ctx.lineWidth = 1; ctx.setLineDash([4, 4]);
+    ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(m[0], m[1]); ctx.stroke();
+    ctx.setLineDash([]);
+    fleche(ctx, a[0], a[1], q[0], q[1], "rgba(190,205,240,0.7)", 1.2, 8);
   }
   ctx.restore();
-  ecrire([0, 1.42, 0], "x"); ecrire([0, 0, 1.42], "y");
-  // axe z lumineux: faisceau, flèche de direction et impulsions qui avancent à c
+  for (let i = 0; i < 3; i++) ecrire(AXES[i].map((v) => v * (LA + 0.13)), NOMS[i]);
+
+  // plans d'onde (phase ωt − ks = 0 modulo 2π), qui avancent à c
+  if (etat.plans) {
+    const hp = demi + 1.2;
+    const dec = ((t / T) % 1) * LAMBDA;
+    for (let s = dec - Math.ceil(ZMAX) * LAMBDA; s <= ZMAX / 2 + 1e-9; s += LAMBDA) {
+      if (s < -ZMAX / 2) continue;
+      const bord = Math.min(1, (s + ZMAX / 2) / 0.25, (ZMAX / 2 - s) / 0.25);
+      const c = [[1, 1], [-1, 1], [-1, -1], [1, -1]].map(([a, b]) => P(comb(1, pt(s, [0, 0, 0]), hp, comb(a, geo.e1, b, geo.f))));
+      const ch = chemin(c); ch.closePath();
+      ctx.save(); ctx.globalCompositeOperation = "lighter";
+      ctx.fillStyle = "rgba(" + RGB_PLAN + "," + (0.09 * bord).toFixed(3) + ")"; ctx.fill(ch);
+      ctx.restore();
+      traitNeon(ctx, ch, RGB_PLAN, 1, 0.55 * bord);
+    }
+  }
+
+  // direction de propagation: faisceau lumineux, flèche, impulsions à c, observateur
+  const s0 = -0.58 * ZMAX, s1 = 0.6 * ZMAX;
   if (etat.axe) {
-    const zf = ZMAX * 1.12;
-    const a = P([-0.08 * ZMAX, 0, 0]), b = P([zf, 0, 0]);
-    traitNeon(ctx, chemin([a, b]), RGB_AXE, 1.3, 0.8);
-    const b0 = P([zf - 0.12, 0, 0]);
-    flecheNeon(ctx, b0[0], b0[1], b[0] + (b[0] - b0[0]) * 0.6, b[1] + (b[1] - b0[1]) * 0.6, RGB_AXE, 1.6, 14);
+    traitNeon(ctx, chemin([P(pt(s0, [0, 0, 0])), P(pt(s1, [0, 0, 0]))]), RGB_AXE, 1.3, 0.8);
     const pas = 0.5 * LAMBDA, dec = ((t / T) * LAMBDA) % pas;
-    for (let z = dec; z < zf; z += pas) {
-      const bord = Math.min(1, z / 0.3, (zf - z) / 0.3);
-      const q = P([z, 0, 0]);
+    for (let s = s0 + dec; s < s1; s += pas) {
+      const bord = Math.min(1, (s - s0) / 0.3, (s1 - s) / 0.3);
+      const q = P(pt(s, [0, 0, 0]));
       pointNeon(ctx, q[0], q[1], 11, RGB_AXE, (0.75 * bord).toFixed(3));
     }
   } else {
-    const a = P([0, 0, 0]), b = P([ZMAX * 1.08, 0, 0]);
+    const a = P(pt(s0, [0, 0, 0])), b = P(pt(s1, [0, 0, 0]));
     ctx.save(); ctx.strokeStyle = "rgba(170,190,235,0.6)"; ctx.lineWidth = 1.3;
     ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke(); ctx.restore();
   }
-  ecrire([ZMAX * 1.17, 0, 0.12], "z");
-  // champs: nappes translucides, vecteurs, courbes des extrémités
+  const b0 = P(pt(s1 - 0.12, [0, 0, 0])), b1 = P(pt(s1 + 0.06, [0, 0, 0]));
+  flecheNeon(ctx, b0[0], b0[1], b1[0], b1[1], RGB_AXE, 1.6, 14);
+  ecrire(pt(s1 + 0.12, comb(-0.16, geo.f, 0, u)), "u", "#c9d6ff");
+  const qo = P(pt(s1 + 0.78, [0, 0, 0]));
+  oeil(ctx, qo[0], qo[1], 13);
+
+  // champs: nappes translucides, vecteurs, courbes des extrémités, sur chaque droite
   const champs = [];
-  if (etat.voirB) champs.push([champB, RGB_B]);
-  if (etat.voirE) champs.push([champE, RGB_E]);
-  for (const [F, rgb] of champs) {
-    const axe = [], bout = [], amp = [];
-    for (let i = 0; i < NCB; i++) {
-      const z = ZMAX * i / (NCB - 1), f = F(z, t);
-      axe.push(P([z, 0, 0])); bout.push(P([z, f[0], f[1]])); amp.push(Math.hypot(f[0], f[1]));
-    }
-    if (etat.nappes) {
-      ctx.save(); ctx.globalCompositeOperation = "lighter";
-      for (let i = 0; i < NCB - 1; i++) {
-        const m = 0.5 * (amp[i] + amp[i + 1]);
-        ctx.fillStyle = "rgba(" + rgb + "," + (0.07 + 0.2 * m).toFixed(3) + ")";
-        ctx.beginPath();
-        ctx.moveTo(axe[i][0], axe[i][1]); ctx.lineTo(bout[i][0], bout[i][1]);
-        ctx.lineTo(bout[i + 1][0], bout[i + 1][1]); ctx.lineTo(axe[i + 1][0], axe[i + 1][1]);
-        ctx.closePath(); ctx.fill();
+  if (etat.voirB) champs.push([vecB, RGB_B]);
+  if (etat.voirE) champs.push([vecE, RGB_E]);
+  const multi = etat.multi, N = multi ? NCB_M : NCB, NF = multi ? NFL_M : NFL;
+  const kint = multi ? 0.75 : 1;
+  for (const d of decalages()) {
+    for (const [F, rgb] of champs) {
+      const axe = [], bout = [], amp = [];
+      for (let i = 0; i < N; i++) {
+        const s = -ZMAX / 2 + ZMAX * i / (N - 1), f = F(s, t), p = pt(s, d);
+        axe.push(P(p)); bout.push(P(comb(1, p, 1, f))); amp.push(Math.hypot(f[0], f[1], f[2]));
       }
-      ctx.restore();
+      if (etat.nappes && !multi) {
+        ctx.save(); ctx.globalCompositeOperation = "lighter";
+        for (let i = 0; i < N - 1; i++) {
+          const m = 0.5 * (amp[i] + amp[i + 1]);
+          ctx.fillStyle = "rgba(" + rgb + "," + (0.07 + 0.2 * m).toFixed(3) + ")";
+          ctx.beginPath();
+          ctx.moveTo(axe[i][0], axe[i][1]); ctx.lineTo(bout[i][0], bout[i][1]);
+          ctx.lineTo(bout[i + 1][0], bout[i + 1][1]); ctx.lineTo(axe[i + 1][0], axe[i + 1][1]);
+          ctx.closePath(); ctx.fill();
+        }
+        ctx.restore();
+      }
+      ctx.save(); ctx.globalCompositeOperation = "lighter";
+      ctx.strokeStyle = "rgba(" + rgb + "," + (multi ? 0.55 : 0.45) + ")"; ctx.lineWidth = 1.1; ctx.lineCap = "round";
+      ctx.beginPath();
+      for (let j = 0; j < NF; j++) {
+        const i = Math.round(j * (N - 1) / (NF - 1));
+        ctx.moveTo(axe[i][0], axe[i][1]); ctx.lineTo(bout[i][0], bout[i][1]);
+      }
+      ctx.stroke(); ctx.restore();
+      if (etat.courbes) traitNeon(ctx, chemin(bout), rgb, multi ? 1.6 : 2.2, kint);
     }
-    ctx.save(); ctx.globalCompositeOperation = "lighter";
-    ctx.strokeStyle = "rgba(" + rgb + ",0.45)"; ctx.lineWidth = 1.1; ctx.lineCap = "round";
-    ctx.beginPath();
-    for (let j = 0; j < NFL; j++) {
-      const i = Math.round(j * (NCB - 1) / (NFL - 1));
-      ctx.moveTo(axe[i][0], axe[i][1]); ctx.lineTo(bout[i][0], bout[i][1]);
+    if (multi) {   // droite support discrète
+      const a = P(pt(-ZMAX / 2, d)), b = P(pt(ZMAX / 2, d));
+      ctx.save(); ctx.strokeStyle = "rgba(170,190,235,0.35)"; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke(); ctx.restore();
     }
-    ctx.stroke(); ctx.restore();
-    if (etat.courbes) traitNeon(ctx, chemin(bout), rgb, 2.2);
+    // vecteurs dans le plan d'onde passant par O
+    const o0 = P(d);
+    if (etat.voirB) { const q = P(comb(1, d, 1, vecB(0, t))); flecheNeon(ctx, o0[0], o0[1], q[0], q[1], RGB_B, multi ? 2.4 : 3.2, multi ? 11 : 15); }
+    if (etat.voirE) { const q = P(comb(1, d, 1, vecE(0, t))); flecheNeon(ctx, o0[0], o0[1], q[0], q[1], RGB_E, multi ? 2.4 : 3.2, multi ? 11 : 15); }
   }
-  // vecteurs du plan z = 0
-  const o0 = P([0, 0, 0]);
-  if (etat.voirB) { const b = champB(0, t), q = P([0, b[0], b[1]]); flecheNeon(ctx, o0[0], o0[1], q[0], q[1], RGB_B, 3.2, 15); }
-  if (etat.voirE) { const e = champE(0, t), q = P([0, e[0], e[1]]); flecheNeon(ctx, o0[0], o0[1], q[0], q[1], RGB_E, 3.2, 15); }
-  legendeSombre(ctx, 12, 12, [["E", RGB_E], ["c B", RGB_B]], { taille: 13 });
+  const items = [["E", RGB_E], ["c B", RGB_B]];
+  if (etat.plans) items.push(["plans d'onde (même phase)", RGB_PLAN, "plan"]);
+  legendeSombre(ctx, 12, 12, items, { taille: 13 });
   texte(ctx, "Vue orientable à la souris (glisser), zoom à la molette", o.w - 10, o.h - 10,
         { align: "right", taille: 11, couleur: TEXTE_DOUX });
 }
 
-// ------------------------------------------------------------- plan z = 0
+// ------------------------------------------------------------- plan d'onde passant par O
 function dessinerPlan(o) {
   const ctx = o.ctx;
   fondCosmos(o);
-  const c = Math.min(o.w - 70, o.h - 110), L = 1.25;
-  const cad = { x: (o.w - c) / 2 + 10, y: 62, w: c, h: c };
+  const c = Math.max(60, Math.min(o.w - 104, o.h - 128)), L = 1.25;
+  const cad = { x: (o.w - c) / 2 + 24, y: 62, w: c, h: c };
   const X = (u) => cad.x + (u + L) / (2 * L) * c, Y = (v) => cad.y + c - (v + L) / (2 * L) * c;
-  // titre
+  const nH = nomAxe(geo.e1), nV = nomAxe(geo.f);
   ctx.save();
   ctx.font = "bold 12.5px system-ui, sans-serif"; ctx.fillStyle = TEXTE_CLAIR; ctx.textAlign = "center";
-  ctx.fillText("Plan z = 0, vu par l'observateur", o.w / 2, 22);
-  ctx.fillText("qui reçoit l'onde (u_z pointe vers lui)", o.w / 2, 40);
+  ctx.fillText("Plan d'onde passant par O, vu par l'observateur", o.w / 2, 22);
+  ctx.fillText("qui reçoit l'onde (u pointe vers lui)", o.w / 2, 40);
   ctx.restore();
   // cadre, grille et graduations
   ctx.save();
@@ -951,9 +1110,14 @@ function dessinerPlan(o) {
   for (const v of g.vals) ctx.fillText(fmt(v, g.dec), X(v), cad.y + c + 3);
   ctx.textAlign = "right"; ctx.textBaseline = "middle";
   for (const v of g.vals) ctx.fillText(fmt(v, g.dec), cad.x - 4, Y(v));
-  ctx.font = "12px system-ui, sans-serif"; ctx.fillStyle = TEXTE_CLAIR;
-  ctx.textAlign = "center"; ctx.textBaseline = "top"; ctx.fillText("x", cad.x + c / 2, cad.y + c + 18);
-  ctx.textAlign = "right"; ctx.textBaseline = "middle"; ctx.fillText("y", cad.x - 32, cad.y + c / 2);
+  ctx.font = "13px system-ui, sans-serif"; ctx.fillStyle = TEXTE_CLAIR;
+  ctx.textAlign = "center"; ctx.textBaseline = "top";
+  ctx.fillText(nH ? nH : "e₁", cad.x + c / 2, cad.y + c + 18);
+  ctx.textAlign = "right"; ctx.textBaseline = "middle";
+  ctx.fillText(nV ? nV : "u∧e₁", cad.x - 32, cad.y + c / 2);
+  ctx.font = "11px system-ui, sans-serif"; ctx.fillStyle = TEXTE_DOUX; ctx.textAlign = "center";
+  ctx.fillText("axe horizontal: " + (nH || "e₁") + ", axe vertical: " + (nV || "u ∧ e₁") + " (vers le haut)",
+               o.w / 2, cad.y + c + 42);
   ctx.restore();
   ctx.save();
   ctx.beginPath(); ctx.rect(cad.x, cad.y, c, c); ctx.clip();
@@ -961,20 +1125,20 @@ function dessinerPlan(o) {
   ctx.save();
   ctx.setLineDash([5, 5]); ctx.lineWidth = 1.2; ctx.strokeStyle = "rgba(" + RGB_E + ",0.4)";
   ctx.beginPath();
-  for (let i = 0; i <= 200; i++) { const [ex, ey] = champE(0, T * i / 200); if (i) ctx.lineTo(X(ex), Y(ey)); else ctx.moveTo(X(ex), Y(ey)); }
+  for (let i = 0; i <= 200; i++) { const [ex, ey] = compObs(0, T * i / 200); if (i) ctx.lineTo(X(ex), Y(ey)); else ctx.moveTo(X(ex), Y(ey)); }
   ctx.stroke(); ctx.restore();
   // sillage de l'extrémité de E (positions aux instants précédents)
   if (etat.voirE && etat.sillage) {
     const N = 70, D = 0.6 * T;
-    let prec = champE(0, etat.t);
+    let prec = compObs(0, etat.t);
     for (let j = 1; j <= N; j++) {
-      const f = 1 - j / N, q = champE(0, etat.t - D * j / N);
+      const f = 1 - j / N, q = compObs(0, etat.t - D * j / N);
       const p = new Path2D(); p.moveTo(X(prec[0]), Y(prec[1])); p.lineTo(X(q[0]), Y(q[1]));
       traitNeon(ctx, p, RGB_E, 1 + 3.5 * f, f * f);
       prec = q;
     }
   }
-  const e = champE(0, etat.t), b = champB(0, etat.t);
+  const e = compObs(0, etat.t), b = [-e[1], e[0]];       // cB = u ∧ E
   if (etat.voirB) flecheNeon(ctx, X(0), Y(0), X(b[0]), Y(b[1]), RGB_B, 3, 14);
   if (etat.voirE) {
     flecheNeon(ctx, X(0), Y(0), X(e[0]), Y(e[1]), RGB_E, 3, 14);
@@ -992,6 +1156,26 @@ const cv3 = canevas(document.getElementById("z_3d"), dessiner3D);
 const cvP = canevas(document.getElementById("z_plan"), dessinerPlan);
 vue3D(cv3.cv, vue, () => dessiner3D(cv3));
 
+// direction de propagation
+const sD = section(panneau, "Direction de propagation <b>u</b>");
+const cT = curseur(sD, { label: "θ (°): angle entre <b>u</b> et Oz", min: 0, max: 180,
+  val: etat.theta, pas: 1, onchange: (v) => { etat.theta = v; maj(); } });
+const cF = curseur(sD, { label: "ϕ (°): azimut (depuis Ox)", min: -180, max: 180,
+  val: etat.varphi, pas: 1, onchange: (v) => { etat.varphi = v; maj(); } });
+const RACC = [["+x", 90, 0], ["−x", 90, 180], ["+y", 90, 90], ["−y", 90, -90], ["+z", 0, 0], ["−z", 180, 0]];
+const bD = boutons(sD);
+function direction(th, ph) {
+  etat.theta = th; etat.varphi = ph; cT.set(th, true); cF.set(ph, true); maj();
+}
+const boutonsDir = RACC.map(([n, th, ph]) => bouton(bD, n, () => direction(th, ph)));
+const rMode = radios(sD, "Quand la direction change", [
+  "garder la polarisation vue par l'observateur", "garder les expressions des composantes"],
+  0, (_, i) => { etat.mode = i; maj(); });
+el("p", { class: "note", html:
+  "Premier choix: (<b>e</b><sub>1</sub>, <b>e</b><sub>2</sub>, <b>u</b>) reste direct, les expressions changent. " +
+  "Second choix: <b>e</b><sub>2</sub> garde l'orientation de l'axe de référence, les expressions restent " +
+  "les mêmes mais le sens de rotation vu par l'observateur peut s'inverser (comparer +z et −z)." }, rMode.section);
+
 const rPre = radios(panneau, "Préréglages", PRESETS.map((p) => p[0]), 0, (_, i) => {
   if (PRESETS[i][1] === null) return;
   cA.set(PRESETS[i][1], true); cP.set(PRESETS[i][2], true);
@@ -999,41 +1183,162 @@ const rPre = radios(panneau, "Préréglages", PRESETS.map((p) => p[0]), 0, (_, i
   maj();
 });
 const sP = section(panneau, "Polarisation");
-const cA = curseur(sP, { label: "α (°): tan α = E<sub>0y</sub>/E<sub>0x</sub>", min: 0, max: 90,
+const cA = curseur(sP, { label: "α (°): tan α = E<sub>02</sub>/E<sub>01</sub>", min: 0, max: 90,
   val: etat.alpha, pas: 1, onchange: (v) => { etat.alpha = v; rPre.set(4, true); maj(); } });
-const cP = curseur(sP, { label: "φ (°): déphasage de E<sub>y</sub>", min: -180, max: 180,
+const cP = curseur(sP, { label: "φ (°): déphasage de E<sub>2</sub>", min: -180, max: 180,
   val: etat.phi, pas: 1, onchange: (v) => { etat.phi = v; rPre.set(4, true); maj(); } });
 const info = el("div", { class: "info" }, sP);
+
+const sE = section(panneau, "Expressions");
+const infoExpr = el("div", { class: "info" }, sE);
+
+const redessiner = () => { dessiner3D(cv3); dessinerPlan(cvP); };
 cases(panneau, "Affichage", [["champ E", true], ["champ B", true], ["courbes des extrémités", true],
-  ["nappes translucides", true], ["axe z lumineux", true], ["sillage de E (plan d'onde)", true]],
-  (i, b) => { etat[["voirE", "voirB", "courbes", "nappes", "axe", "sillage"][i]] = b; dessiner3D(cv3); dessinerPlan(cvP); });
+  ["nappes translucides (une seule droite)", true], ["axe de propagation lumineux", true], ["sillage de E (plan d'onde)", true],
+  ["plans d'onde (surfaces de même phase)", false], ["champ sur plusieurs droites parallèles", false]],
+  (i, b) => {
+    etat[["voirE", "voirB", "courbes", "nappes", "axe", "sillage", "plans", "multi"][i]] = b;
+    if (i === 7) sM.style.display = b ? "" : "none";
+    redessiner();
+  });
+const sM = section(panneau, "Droites parallèles à <b>u</b>");
+curseur(sM, { label: "droites par côté (grille n × n)", min: 2, max: 5, val: etat.nMulti, pas: 1,
+  onchange: (v) => { etat.nMulti = v; redessiner(); } });
+curseur(sM, { label: "espacement (en λ)", min: 1, max: 3, val: etat.ecart, pas: 0.1,
+  onchange: (v) => { etat.ecart = v; redessiner(); } });
+el("p", { class: "note", html: "Le champ est défini dans tout l'espace: sur deux droites parallèles à " +
+  "<b>u</b>, il est le même aux points d'un même plan d'onde (u·r identique)." }, sM);
+sM.style.display = "none";
+
 const sA = section(panneau, "Animation");
 curseur(sA, { label: "vitesse", min: 0.1, max: 3, val: 1, pas: 0.1, onchange: (v) => { etat.vitesse = v; } });
 const bb = boutons(sA);
 const bPause = bouton(bb, "Pause", () => {
   etat.pause = !etat.pause; bPause.textContent = etat.pause ? "Reprendre" : "Pause";
 });
-bouton(bb, "Vue initiale", () => { Object.assign(vue, { azim: -62, elev: 18, zoom: 1 }); dessiner3D(cv3); });
-bouton(bb, "Vue de face", () => { Object.assign(vue, { azim: 0, elev: 0, zoom: 1 }); dessiner3D(cv3); });
-el("div", { class: "info", html:
-  "E<sub>x</sub> = E<sub>0</sub> cos α cos(ωt − kz)<br>" +
-  "E<sub>y</sub> = E<sub>0</sub> sin α cos(ωt − kz − φ)<br>" +
-  "<b>B</b> = <b>u</b><sub>z</sub> ∧ <b>E</b> / c" }, section(panneau, "Expressions"));
+bouton(bb, "Vue initiale", () => { Object.assign(vue, VUE0); dessiner3D(cv3); });
+bouton(bb, "Vue de l'observateur", () => {
+  const g = G(geo.u);
+  Object.assign(vue, { azim: Math.atan2(g[1], g[0]) * 180 / Math.PI,
+                       elev: Math.max(-89, Math.min(89, Math.asin(g[2]) * 180 / Math.PI)), zoom: 1 });
+  dessiner3D(cv3);
+});
+
+// ------------------------------------------------------------- défi
+const sDef = section(panneau, "Défi");
+el("p", { class: "note", html: "Trouver la direction de propagation et la nature de la polarisation " +
+  "(vue par l'observateur qui reçoit l'onde)." }, sDef);
+const bDef = boutons(sDef);
+const boiteDefi = el("div", { class: "info", style: "display:none; font-size: 14px" }, sDef);
+const formDefi = el("div", { style: "display:none" }, sDef);
+const ligneD = el("div", { class: "defi-ligne" }, formDefi);
+el("span", { text: "Direction:" }, ligneD);
+const selDir = el("select", null, ligneD);
+["?", "+x", "−x", "+y", "−y", "+z", "−z"].forEach((n) => el("option", { text: n }, selDir));
+const ligneN = el("div", { class: "defi-ligne" }, formDefi);
+el("span", { text: "Polarisation:" }, ligneN);
+const selNat = el("select", null, ligneN);
+const NATURES = ["?", "rectiligne", "circulaire gauche", "circulaire droite", "elliptique gauche", "elliptique droite"];
+NATURES.forEach((n) => el("option", { text: n }, selNat));
+const bVer = boutons(formDefi);
+const retour = el("div", { class: "info", style: "display:none" }, formDefi);
+let defi = null;
+
+const choisir = (l) => l[Math.floor(Math.random() * l.length)];
+/** Amplitude écrite (signe compris) devant une fonction trigonométrique. */
+function ampTexte(A, signe) {
+  const m = { 1: "E<sub>0</sub>", 2: "2E<sub>0</sub>", 0.5: "E<sub>0</sub>/2", 3: "3E<sub>0</sub>" }[A];
+  return (signe < 0 ? "−" : "") + m;
+}
+/** E = A cos(Φ − ψ), écrit avec la forme la plus naturelle (cos, sin, signe). */
+function compTexte(A, psi, P, Pinv) {
+  const fr = { 60: "π/3", 45: "π/4", 135: "3π/4", 30: "π/6", 120: "2π/3" };
+  if (psi === 0) return ampTexte(A, 1) + " cos(" + P + ")";
+  if (psi === 180) return ampTexte(A, -1) + " cos(" + P + ")";
+  if (psi === 90) return Pinv ? ampTexte(A, -1) + " sin(" + Pinv + ")" : ampTexte(A, 1) + " sin(" + P + ")";
+  if (psi === -90) return Pinv ? ampTexte(A, 1) + " sin(" + Pinv + ")" : ampTexte(A, -1) + " sin(" + P + ")";
+  return ampTexte(A, 1) + " cos(" + P + (psi > 0 ? " − " : " + ") + fr[Math.abs(psi)] + ")";
+}
+function nouveauDefi() {
+  const d = choisir(["+x", "−x", "+y", "−y", "+z", "−z"]);
+  const ligne = NOMS.indexOf(d[1]), sgn = d[0] === "+" ? 1 : -1;
+  const c1 = [1, 2, 0][ligne], c2 = [2, 0, 1][ligne];      // paire directe avec l'axe
+  const amps = choisir([[1, 1], [1, 1], [1, 1], [2, 1], [1, 2], [1, 0.5], [3, 1]]);
+  let psis;
+  const r = Math.random();
+  if (r < 0.12) psis = [0, choisir([0, 180])];                       // rectiligne
+  else if (r < 0.62) psis = [0, choisir([90, -90])];                 // quadrature
+  else psis = [0, choisir([60, -60, 45, -45, 135, -135, 120, -30])]; // elliptique
+  if (Math.random() < 0.5) psis.reverse();                           // phase sur l'autre composante
+  if (Math.random() < 0.5) { amps.reverse(); }
+  const quad = psis.every((p) => [0, 180, 90, -90].includes(p));
+  const P = sgn > 0 ? "ωt − k" + d[1] : "ωt + k" + d[1];
+  const Pinv = sgn > 0 && quad && Math.random() < 0.4 ? "k" + d[1] + " − ωt" : null;
+  const comp = {};
+  comp[c1] = compTexte(amps[0], psis[0], P, Pinv);
+  comp[c2] = compTexte(amps[1], psis[1], P, Pinv);
+  let h = "";
+  comp[ligne] = "0";
+  h = [0, 1, 2].map((i) => "E<sub>" + NOMS[i] + "</sub> = " + comp[i]).join("<br>");
+  // vecteur de Jones sur la base de l'observateur (e_c1, u ∧ e_c1 = sgn e_c2)
+  const J = (A, psi) => [A * Math.cos(psi * Math.PI / 180), -A * Math.sin(psi * Math.PI / 180)];
+  const j1 = J(amps[0], psis[0]), j2 = J(amps[1], psis[1]).map((v) => sgn * v);
+  const nat = nature(j1, j2);
+  const cle = nat.startsWith("rectiligne") ? "rectiligne" : nat.split(",")[0];
+  defi = { d, sgn, ligne, amps, psis, nat, cle };
+  boiteDefi.innerHTML = h; boiteDefi.style.display = "";
+  formDefi.style.display = ""; retour.style.display = "none";
+  selDir.selectedIndex = 0; selNat.selectedIndex = 0;
+}
+function verifier() {
+  if (!defi) return;
+  const okD = selDir.value === defi.d, okN = selNat.value === defi.cle;
+  retour.style.display = "";
+  retour.innerHTML = (okD ? "✔ direction correcte" : "✘ direction incorrecte") + "<br>" +
+                     (okN ? "✔ polarisation correcte" : "✘ polarisation incorrecte");
+  retour.className = "info " + (okD && okN ? "defi-ok" : "defi-ko");
+}
+function solution() {
+  if (!defi) return;
+  const sens = defi.sgn > 0 ? "les " + defi.d[1] + " croissants" : "les " + defi.d[1] + " décroissants";
+  retour.style.display = ""; retour.className = "info";
+  retour.innerHTML = "Phase de la forme ωt " + (defi.sgn > 0 ? "−" : "+") + " k" + defi.d[1] +
+    ": propagation vers " + sens + " (<b>u</b> = " + (defi.sgn < 0 ? "−" : "") + vb(defi.d[1]) + ").<br>" +
+    "Polarisation <b>" + defi.nat + "</b>.<br><i>Situation affichée dans l'applet.</i>";
+  // afficher la situation: mode « expressions », base (e_c1, e_c2)
+  etat.mode = 1; rMode.set(1, true);
+  const th = { x: 90, y: 90, z: defi.sgn > 0 ? 0 : 180 }[defi.d[1]];
+  const ph = { x: defi.sgn > 0 ? 0 : 180, y: defi.sgn > 0 ? 90 : -90, z: 0 }[defi.d[1]];
+  etat.alpha = Math.atan2(defi.amps[1], defi.amps[0]) * 180 / Math.PI;
+  etat.phi = ((defi.psis[1] - defi.psis[0] + 540) % 360) - 180;
+  if (etat.phi === -180) etat.phi = 180;
+  cA.set(etat.alpha, true); cP.set(etat.phi, true); rPre.set(4, true);
+  direction(th, ph);
+}
+bouton(bDef, "Nouveau défi", nouveauDefi);
+bouton(bVer, "Vérifier", verifier);
+bouton(bVer, "Solution", solution);
+
 el("p", { class: "note", html:
   "Convention: gauche = rotation dans le sens trigonométrique pour l'observateur qui reçoit " +
-  "l'onde (sin φ > 0), droite = sens horaire. « Vue de face » place l'œil sur l'axe z, du côté " +
-  "de l'observateur qui reçoit l'onde." }, panneau);
+  "l'onde, droite = sens horaire. La base (<b>e</b><sub>1</sub>, <b>e</b><sub>2</sub>) est construite à " +
+  "partir de l'axe du repère le plus proche de <b>u</b>: droite z → (x, y), droite x → (y, z), droite y → (z, x). " +
+  "« Vue de l'observateur » place l'œil sur l'axe de propagation, du côté de l'observateur qui reçoit l'onde." }, panneau);
 
 function maj() {
-  const a = etat.alpha * Math.PI / 180, p = etat.phi * Math.PI / 180;
-  info.innerHTML = "Polarisation <b>" + nature([Math.cos(a), 0],
-    [Math.sin(a) * Math.cos(p), -Math.sin(a) * Math.sin(p)]) + "</b>";
-  dessiner3D(cv3); dessinerPlan(cvP);
+  majGeo();
+  info.innerHTML = "Polarisation <b>" + natureEtat() + "</b>";
+  infoExpr.innerHTML = expressionsHTML();
+  RACC.forEach(([, th, ph], i) => {
+    const actif = etat.theta === th && (th === 0 || th === 180 || ((etat.varphi - ph) % 360 + 360) % 360 === 0);
+    boutonsDir[i].classList.toggle("actif", actif);
+  });
+  redessiner();
 }
 maj();
 boucle((dt) => {
   if (!etat.pause) etat.t += etat.vitesse * dt * 0.5 * T;
-  dessiner3D(cv3); dessinerPlan(cvP);
+  redessiner();
 });
 </script>
 <script src="mobile.js"></script>
