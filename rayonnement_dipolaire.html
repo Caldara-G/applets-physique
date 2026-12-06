@@ -66,6 +66,8 @@ button.b.actif { background: #dce7f7; border-color: #7f9fcf; }
 .filigrane { position: absolute; right: 16px; bottom: 14px; z-index: 5; pointer-events: none;
   font-size: 13px; font-weight: 700; color: #3b5f96; background: rgba(255,255,255,0.82);
   border: 1px solid rgba(59,95,150,0.35); border-radius: 12px; padding: 3px 11px; }
+#z_vue { background: #02040d; border-color: #1c2446; }
+#principal .filigrane { background: rgba(6,10,30,0.75); color: #a9bcff; border-color: rgba(140,170,240,0.45); }
 .etapes { display: flex; flex-direction: column; gap: 3px; margin-bottom: 4px; }
 button.b.etape { text-align: left; padding: 4px 8px; }
 button.b:disabled { opacity: 0.45; cursor: default; }
@@ -261,8 +263,8 @@ function canevas(conteneur, dessiner) {
     if (obj.dessiner) obj.dessiner(obj);
   }
   obj.effacer = (fond) => {
-    ctx.fillStyle = fond || "#fff";
-    ctx.fillRect(0, 0, obj.w, obj.h);
+    if (fond && fond !== "#fff") { ctx.fillStyle = nc(fond); ctx.fillRect(0, 0, obj.w, obj.h); }
+    else fondNuit(obj);
   };
   new ResizeObserver(taille).observe(conteneur);
   taille();
@@ -279,6 +281,102 @@ function boucle(pas) {
   }
   requestAnimationFrame(image);
 }
+// ---------------------------------------------------------------- thème sombre « néon »
+// (même style que onde_em_polarisee.html: fond bleu nuit, traits lumineux)
+const TEXTE_CLAIR = "#dbe4ff", TEXTE_DOUX = "#8fa2d0";
+/** Couleurs vives -> triplet RVB néon (E rouge, B cyan, comme dans onde_em_polarisee). */
+const NEON = { "#c62828": "255,38,58", "#1565c0": "34,229,255", "#2e7d32": "60,255,130",
+  "#e67e22": "255,160,40", "#7b2d8e": "190,140,255" };
+const NEON_RGB = { "198,40,40": "255,38,58", "21,101,192": "34,229,255", "46,125,50": "60,255,130",
+  "230,126,34": "255,160,40", "123,45,142": "190,140,255" };
+/** Couleurs neutres (textes, axes, fonds clairs) -> équivalent sur fond sombre. */
+const SOMBRE = { "#111": TEXTE_CLAIR, "#222": TEXTE_CLAIR, "#333": TEXTE_CLAIR, "#455a64": "#b9c8ec",
+  "#555": "#b9c8ec", "#777": TEXTE_DOUX, "#888": TEXTE_DOUX, "#999": TEXTE_DOUX, "#9e9e9e": TEXTE_DOUX,
+  "#7b8794": "#a9b8e0", "#bbb": "rgba(143,162,208,0.6)", "#eee": "rgba(143,162,208,0.3)",
+  "#fff": "#02040d", "#eceff1": "#1a2233", "#cfd8dc": "rgba(150,175,230,0.07)",
+  "#f3e5f5": "rgba(150,90,230,0.10)", "#c8e6c9": "#0f3344" };
+/** Couleur d'origine -> couleur CSS adaptée au fond sombre. */
+function nc(c) {
+  if (typeof c !== "string") return c;
+  const k = c.toLowerCase();
+  if (NEON[k]) return "rgb(" + NEON[k] + ")";
+  if (SOMBRE[k] !== undefined) return SOMBRE[k];
+  const m = k.match(/^rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?\)$/);
+  if (m && NEON_RGB[m[1] + "," + m[2] + "," + m[3]]) return "rgba(" + NEON_RGB[m[1] + "," + m[2] + "," + m[3]] + "," + (m[4] === undefined ? 1 : m[4]) + ")";
+  return c;
+}
+/** Triplet RVB d'une couleur vive (null pour une couleur neutre: tracé sans halo). */
+function rgbNeon(c) {
+  if (typeof c !== "string") return null;
+  const k = c.toLowerCase();
+  if (NEON[k]) return [NEON[k], 1];
+  const m = k.match(/^rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?\)$/);
+  if (m && NEON_RGB[m[1] + "," + m[2] + "," + m[3]]) return [NEON_RGB[m[1] + "," + m[2] + "," + m[3]], m[4] === undefined ? 1 : +m[4]];
+  return null;
+}
+/** Fond bleu nuit (dégradé et nébuleuses discrètes, sans étoiles), mis en cache. */
+function fondNuit(o) {
+  const dpr = window.devicePixelRatio || 1;
+  const cle = o.w + "x" + o.h + "@" + dpr;
+  if (o._fondCle !== cle) {
+    const off = document.createElement("canvas");
+    off.width = Math.max(1, Math.round(o.w * dpr)); off.height = Math.max(1, Math.round(o.h * dpr));
+    const c = off.getContext("2d");
+    c.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const R = Math.hypot(o.w, o.h) * 0.62;
+    const g = c.createRadialGradient(o.w * 0.48, o.h * 0.46, 0, o.w * 0.5, o.h * 0.5, R);
+    g.addColorStop(0, "#131c4a"); g.addColorStop(0.5, "#080d2a"); g.addColorStop(1, "#01020a");
+    c.fillStyle = g; c.fillRect(0, 0, o.w, o.h);
+    for (const [fx, fy, coul] of [[0.18, 0.22, "110,60,210"], [0.85, 0.8, "0,140,210"], [0.65, 0.12, "200,40,120"]]) {
+      const r = Math.max(o.w, o.h) * 0.42;
+      const gg = c.createRadialGradient(o.w * fx, o.h * fy, 0, o.w * fx, o.h * fy, r);
+      gg.addColorStop(0, "rgba(" + coul + ",0.11)"); gg.addColorStop(1, "rgba(" + coul + ",0)");
+      c.fillStyle = gg; c.fillRect(0, 0, o.w, o.h);
+    }
+    o._fond = off; o._fondCle = cle;
+  }
+  const ctx = o.ctx;
+  ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(o._fond, 0, 0); ctx.restore();
+}
+/** Trait lumineux (effet néon) le long d'un Path2D: halo large + cœur blanc. */
+function traitNeon(ctx, chemin, rgb, lw, intensite) {
+  const k = intensite === undefined ? 1 : intensite;
+  ctx.save();
+  ctx.globalCompositeOperation = "lighter";
+  ctx.lineCap = "round"; ctx.lineJoin = "round";
+  for (const [l, a] of [[lw * 6, 0.05], [lw * 3, 0.14], [lw * 1.6, 0.35], [lw, 0.9]]) {
+    ctx.lineWidth = l; ctx.strokeStyle = "rgba(" + rgb + "," + (a * k).toFixed(3) + ")"; ctx.stroke(chemin);
+  }
+  ctx.lineWidth = Math.max(0.6, lw * 0.35);
+  ctx.strokeStyle = "rgba(255,255,255," + (0.4 * k).toFixed(3) + ")"; ctx.stroke(chemin);
+  ctx.restore();
+}
+/** Point lumineux (halo radial). */
+function pointNeon(ctx, x, y, r, rgb, a) {
+  const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+  g.addColorStop(0, "rgba(255,255,255," + a + ")");
+  g.addColorStop(0.25, "rgba(" + rgb + "," + (0.8 * a).toFixed(3) + ")");
+  g.addColorStop(1, "rgba(" + rgb + ",0)");
+  ctx.save(); ctx.globalCompositeOperation = "lighter";
+  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r, 0, 2 * Math.PI); ctx.fill();
+  ctx.restore();
+}
+/** Conducteur: métal sombre bleuté (dégradé, reflet, hachures très discrètes). */
+function metal(ctx, x, y, w, h) {
+  ctx.save();
+  const g = ctx.createLinearGradient(x, y, x + w, y + h);
+  g.addColorStop(0, "#2a3550"); g.addColorStop(0.35, "#1a2236"); g.addColorStop(0.6, "#232d45"); g.addColorStop(1, "#111727");
+  ctx.fillStyle = g; ctx.fillRect(x, y, w, h);
+  const r = ctx.createLinearGradient(x, y, x + Math.min(w, 140), y);
+  r.addColorStop(0, "rgba(170,200,255,0.16)"); r.addColorStop(1, "rgba(170,200,255,0)");
+  ctx.fillStyle = r; ctx.fillRect(x, y, w, h);
+  ctx.beginPath(); ctx.rect(x, y, w, h); ctx.clip();
+  ctx.strokeStyle = "rgba(160,185,240,0.06)"; ctx.lineWidth = 1;
+  ctx.beginPath();
+  for (let s = x - h; s < x + w; s += 22) { ctx.moveTo(s, y + h); ctx.lineTo(s + h, y); }
+  ctx.stroke();
+  ctx.restore();
+}
 // ---------------------------------------------------------------- outils communs de dessin
 function texteIndices(ctx, x, y, t, police, aligne) {
   const morceaux = []; let i = 0;
@@ -292,24 +390,47 @@ function texteIndices(ctx, x, y, t, police, aligne) {
   let xx = aligne === "g" ? x : aligne === "d" ? x - L : x - L / 2; ctx.textAlign = "left";
   morceaux.forEach(([m, ind]) => { ctx.font = ind ? petite : police; ctx.fillText(m, xx, y + (ind ? taille * 0.3 : 0)); xx += ctx.measureText(m).width; });
 }
-function txt(ctx, x, y, t, coul, police, aligne) { ctx.save(); ctx.fillStyle = coul; texteIndices(ctx, x, y, t, police || "bold 14px system-ui", aligne); ctx.restore(); }
+function txt(ctx, x, y, t, coul, police, aligne) {
+  ctx.save();
+  const n = rgbNeon(coul);
+  if (n) { ctx.shadowColor = "rgba(" + n[0] + ",0.7)"; ctx.shadowBlur = 6; }
+  ctx.fillStyle = nc(coul); texteIndices(ctx, x, y, t, police || "bold 14px system-ui", aligne); ctx.restore();
+}
 function fleche(ctx, x1, y1, x2, y2, coul, larg) {
   const a = Math.atan2(y2 - y1, x2 - x1), L = Math.hypot(x2 - x1, y2 - y1);
   if (L < 2) return;
-  const t = Math.min(12, L * 0.6);
-  ctx.save(); ctx.strokeStyle = coul; ctx.fillStyle = coul; ctx.lineWidth = larg || 2;
-  ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2 - 0.7 * t * Math.cos(a), y2 - 0.7 * t * Math.sin(a)); ctx.stroke();
-  ctx.beginPath(); ctx.moveTo(x2, y2); ctx.lineTo(x2 - t * Math.cos(a - 0.4), y2 - t * Math.sin(a - 0.4));
-  ctx.lineTo(x2 - t * Math.cos(a + 0.4), y2 - t * Math.sin(a + 0.4)); ctx.closePath(); ctx.fill(); ctx.restore();
+  const t = Math.min(12, L * 0.6), n = rgbNeon(coul);
+  const tige = new Path2D(); tige.moveTo(x1, y1); tige.lineTo(x2 - 0.7 * t * Math.cos(a), y2 - 0.7 * t * Math.sin(a));
+  const pointe = new Path2D(); pointe.moveTo(x2, y2); pointe.lineTo(x2 - t * Math.cos(a - 0.4), y2 - t * Math.sin(a - 0.4));
+  pointe.lineTo(x2 - t * Math.cos(a + 0.4), y2 - t * Math.sin(a + 0.4)); pointe.closePath();
+  ctx.save();
+  if (n) {
+    traitNeon(ctx, tige, n[0], larg || 2, n[1]);
+    ctx.globalCompositeOperation = "lighter"; ctx.globalAlpha *= Math.min(1, n[1] * 1.3);
+    ctx.shadowColor = "rgb(" + n[0] + ")"; ctx.shadowBlur = 12;
+    ctx.fillStyle = "rgb(" + n[0] + ")"; ctx.fill(pointe);
+    ctx.shadowBlur = 0; ctx.fillStyle = "rgba(255,255,255,0.4)"; ctx.fill(pointe);
+  } else {
+    ctx.strokeStyle = nc(coul); ctx.fillStyle = nc(coul); ctx.lineWidth = larg || 2;
+    ctx.stroke(tige); ctx.fill(pointe);
+  }
+  ctx.restore();
 }
 function trace(ctx, pts, coul, larg, tirets) {
   if (pts.length < 2) return;
-  ctx.save(); ctx.strokeStyle = coul; ctx.lineWidth = larg; ctx.setLineDash(tirets || []); ctx.beginPath();
-  pts.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); ctx.stroke(); ctx.restore();
+  const chemin = new Path2D();
+  pts.forEach(([x, y], i) => i ? chemin.lineTo(x, y) : chemin.moveTo(x, y));
+  const n = rgbNeon(coul);
+  ctx.save(); ctx.setLineDash(tirets || []);
+  if (n) traitNeon(ctx, chemin, n[0], larg, n[1] * (tirets ? 0.75 : 1));
+  else { ctx.strokeStyle = nc(coul); ctx.lineWidth = larg; ctx.stroke(chemin); }
+  ctx.restore();
 }
 function seg(ctx, A, B, coul, larg, tirets) { trace(ctx, [A, B], coul, larg, tirets); }
 function point(ctx, P, n, coul, dx, dy, r) {
-  ctx.save(); ctx.fillStyle = coul; ctx.beginPath(); ctx.arc(P[0], P[1], r || 4, 0, 2 * Math.PI); ctx.fill(); ctx.restore();
+  const q = rgbNeon(coul);
+  if (q) pointNeon(ctx, P[0], P[1], (r || 4) * 3, q[0], 0.9);
+  ctx.save(); ctx.fillStyle = nc(coul); ctx.beginPath(); ctx.arc(P[0], P[1], r || 4, 0, 2 * Math.PI); ctx.fill(); ctx.restore();
   if (n) txt(ctx, P[0] + (dx || 0), P[1] + (dy || 0), n, coul, "bold 14px system-ui");
 }
 /** Glissière sans affichage de valeur numérique. */
@@ -394,10 +515,11 @@ function carte(ctx, cx, cy, s, ph, lam) {
     let v = 0;
     if (r > 0.15) { const st = Math.abs(x) / r; v = -st * Math.cos(ph - k * r) / Math.max(r, 0.6) * 1.6 * (r < 0.6 ? r / 0.6 : 1); }
     v = Math.max(-1, Math.min(1, v));
-    const a = Math.abs(v);
-    if (v > 0) { im.data[q] = 255; im.data[q + 1] = 255 * (1 - a * 0.85); im.data[q + 2] = 255 * (1 - a * 0.85); }
-    else { im.data[q] = 255 * (1 - a * 0.85); im.data[q + 1] = 255 * (1 - a * 0.7); im.data[q + 2] = 255; }
-    im.data[q + 3] = 255;
+    // rouge néon (v > 0) / cyan néon (v < 0) sur fond sombre, blanchi au maximum
+    const a = Math.pow(Math.abs(v), 0.8), bl = Math.max(0, a - 0.7) / 0.3;
+    const [cr, cg, cb] = v > 0 ? [255, 38, 58] : [34, 229, 255];
+    im.data[q] = cr + (255 - cr) * bl * 0.6; im.data[q + 1] = cg + (255 - cg) * bl * 0.6; im.data[q + 2] = cb + (255 - cb) * bl * 0.6;
+    im.data[q + 3] = 255 * Math.min(1, a * 1.15);
   }
   g.putImageData(im, 0, 0);
   ctx.imageSmoothingEnabled = true; ctx.drawImage(tampon, 0, 0, Wc * res, Hc * res);
@@ -420,16 +542,16 @@ function dessiner() {
   if (e === 0) {
     const R = 2.2 * s, th = 0.9, M = [cx + R * Math.sin(th), cy - R * Math.cos(th)];
     seg(ctx, [cx, cy], M, "#999", 1.2, [4, 3]); point(ctx, M, "M", "#111", 12, -6, 5);
-    ctx.save(); ctx.strokeStyle = "#555"; ctx.beginPath(); ctx.arc(cx, cy, 40, -Math.PI / 2, -Math.PI / 2 + th); ctx.stroke(); ctx.restore();
+    ctx.save(); ctx.strokeStyle = nc("#555"); ctx.beginPath(); ctx.arc(cx, cy, 40, -Math.PI / 2, -Math.PI / 2 + th); ctx.stroke(); ctx.restore();
     txt(ctx, cx + 22, cy - 46, "θ", "#333", "italic bold 15px 'Times New Roman', serif"); txt(ctx, cx + R * Math.sin(th) / 2 + 10, cy - R * Math.cos(th) / 2, "r", "#333", "italic bold 15px 'Times New Roman', serif", "g");
     txt(ctx, cx - 30, cy + 5, "O", "#333", "bold 14px system-ui", "d");
   }
   if (e === 1) {
     for (const [rr, c, n] of [[lam, COUL.pi, "r = λ"]]) {
-      ctx.save(); ctx.strokeStyle = c; ctx.lineWidth = 2; ctx.setLineDash([6, 4]); ctx.beginPath(); ctx.arc(cx, cy, rr * s, 0, 2 * Math.PI); ctx.stroke(); ctx.restore();
+      ctx.save(); ctx.strokeStyle = nc(c); ctx.lineWidth = 2; ctx.setLineDash([6, 4]); ctx.beginPath(); ctx.arc(cx, cy, rr * s, 0, 2 * Math.PI); ctx.stroke(); ctx.restore();
       txt(ctx, cx + rr * s * 0.71 + 6, cy - rr * s * 0.71, n, c, "bold 14px system-ui", "g");
     }
-    ctx.save(); ctx.fillStyle = "rgba(123,45,142,0.07)"; ctx.beginPath(); ctx.rect(0, 0, cv.w, cv.h); ctx.arc(cx, cy, lam * s * 1.6, 0, 2 * Math.PI, true); ctx.fill(); ctx.restore();
+    ctx.save(); ctx.fillStyle = nc("rgba(123,45,142,0.07)"); ctx.beginPath(); ctx.rect(0, 0, cv.w, cv.h); ctx.arc(cx, cy, lam * s * 1.6, 0, 2 * Math.PI, true); ctx.fill(); ctx.restore();
     txt(ctx, cv.w - 20, 40, "zone de rayonnement: r ≫ λ", COUL.pi, "bold 15px system-ui", "d");
     txt(ctx, cx - 40, cy + 40, "a ≪ λ", "#333", "bold 14px system-ui", "d");
   }
@@ -442,8 +564,8 @@ function dessiner() {
     if (Math.abs(L) > 3) { fleche(ctx, M[0], M[1], M[0] + L * ut[0], M[1] + L * ut[1], COUL.E, 3.5); txt(ctx, M[0] + L * ut[0] + 8, M[1] + L * ut[1] + 4, "E", COUL.E, "bold 16px system-ui", "g"); }
     // B selon u_φ: perpendiculaire au plan (cercle avec point ou croix)
     const Bc = [M[0] - 30 * ut[0], M[1] - 30 * ut[1]];
-    ctx.save(); ctx.strokeStyle = COUL.B; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.arc(Bc[0], Bc[1], 10, 0, 2 * Math.PI); ctx.stroke();
-    if (v < -0.05) { ctx.fillStyle = COUL.B; ctx.beginPath(); ctx.arc(Bc[0], Bc[1], 3.5, 0, 2 * Math.PI); ctx.fill(); }
+    ctx.save(); ctx.strokeStyle = nc(COUL.B); ctx.lineWidth = 2.5; ctx.beginPath(); ctx.arc(Bc[0], Bc[1], 10, 0, 2 * Math.PI); ctx.stroke();
+    if (v < -0.05) { ctx.fillStyle = nc(COUL.B); ctx.beginPath(); ctx.arc(Bc[0], Bc[1], 3.5, 0, 2 * Math.PI); ctx.fill(); }
     else if (v > 0.05) { ctx.beginPath(); ctx.moveTo(Bc[0] - 6, Bc[1] - 6); ctx.lineTo(Bc[0] + 6, Bc[1] + 6); ctx.moveTo(Bc[0] + 6, Bc[1] - 6); ctx.lineTo(Bc[0] - 6, Bc[1] + 6); ctx.stroke(); }
     ctx.restore(); txt(ctx, Bc[0] - 14, Bc[1] + 5, "B", COUL.B, "bold 16px system-ui", "d");
     point(ctx, M, "", "#111", 0, 0, 5);
@@ -451,7 +573,7 @@ function dessiner() {
   if (e === 4) {
     const N = 200, R = 2.6 * s, u = fr(p.tau, 0, 0.8), pts = [], pts2 = [];
     for (let i = 0; i <= N; i++) { const th = Math.PI * i / N, r = R * Math.sin(th) ** 2 * u; pts.push([cx + r * Math.sin(th), cy - r * Math.cos(th)]); pts2.push([cx - r * Math.sin(th), cy - r * Math.cos(th)]); }
-    ctx.save(); ctx.fillStyle = "rgba(123,45,142,0.15)"; ctx.beginPath(); pts.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); pts2.reverse().forEach(([x, y]) => ctx.lineTo(x, y)); ctx.closePath(); ctx.fill(); ctx.restore();
+    ctx.save(); ctx.fillStyle = nc("rgba(123,45,142,0.15)"); ctx.beginPath(); pts.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); pts2.reverse().forEach(([x, y]) => ctx.lineTo(x, y)); ctx.closePath(); ctx.fill(); ctx.restore();
     trace(ctx, pts, COUL.pi, 2.5); trace(ctx, pts2, COUL.pi, 2.5);
     for (let k = 1; k < 12; k++) { const th = Math.PI * k / 12, r = R * Math.sin(th) ** 2 * u;
       for (const sg of [1, -1]) if (r > 12) fleche(ctx, cx, cy, cx + sg * r * Math.sin(th), cy - r * Math.cos(th), "rgba(123,45,142,0.6)", 1.5); }
@@ -464,7 +586,7 @@ function dessiner() {
     const L = []; for (let l = 400; l <= 700; l += 2) L.push(l);
     const f = (l) => Math.pow(400 / l, 4);
     L.forEach((l) => { const [r, g, b] = coul(l), x = x0 + (x1 - x0) * (l - 400) / 300, h = H * f(l);
-      ctx.fillStyle = "rgb(" + [r, g * 0.9 + 0.05, b].map((c) => Math.round(255 * Math.min(1, 0.25 + 0.75 * c))).join(",") + ")"; ctx.fillRect(x, y1 - h, (x1 - x0) / 150 + 1, h); });
+      ctx.fillStyle = nc("rgb(" + [r, g * 0.9 + 0.05, b].map((c) => Math.round(255 * Math.min(1, 0.25 + 0.75 * c))).join(",") + ")"); ctx.fillRect(x, y1 - h, (x1 - x0) / 150 + 1, h); });
     fleche(ctx, x0, y1, x1 + 14, y1, "#333", 1.3); txt(ctx, x1 + 12, y1 + 20, "λ", "#333", "italic bold 16px 'Times New Roman', serif");
     txt(ctx, x0, y1 + 20, "violet", "#555", "13px system-ui", "g"); txt(ctx, x1, y1 + 20, "rouge", "#555", "13px system-ui", "d");
     txt(ctx, x0 + 10, y1 - H - 14, "puissance diffusée ∝ ω⁴ ∝ 1/λ⁴", COUL.pi, "bold 15px system-ui", "g");
