@@ -41,6 +41,9 @@ header a:hover{text-decoration:underline}
 .menu div{padding:5px 14px;cursor:default;white-space:nowrap}
 .menu div:hover{background:var(--accent);color:#fff}
 .menu small{display:block;opacity:.7;font-size:11px}
+#exMenu{max-height:75vh;overflow-y:auto}
+.menu div.grp{font-weight:700;background:var(--accent-weak);color:var(--bleu);border-top:1px solid var(--line)}
+.menu div.grp:hover{background:var(--accent);color:#fff}
 /* zone principale */
 #main{display:grid;grid-template-columns:var(--wl,55%) 6px 1fr;min-height:0}
 .split-v{cursor:col-resize;background:var(--bg)}
@@ -1081,10 +1084,1224 @@ y = sp.Function("y")
 eq = sp.Eq(y(t).diff(t, 2) + w0/Q*y(t).diff(t) + w0**2*y(t), 0)
 print("Solution:", sp.dsolve(eq))
 ` },
+  { g: 'td', nom: 'TD E · Transformée de Fourier', desc: 'FFT d\'un sinus et d\'un signal carré', code: `# -*- coding: utf-8 -*-
+# TD E (électrocinétique) - Exercice Python: Transformée de Fourier
+import numpy as np
+import scipy.fftpack as fourier
+import matplotlib.pyplot as plt
+
+# fréquence d'échantillonnage en Hz
+fe = 100
+# durée en seconde
+T = 10
+# nombre de points
+N = T*fe
+# tableau des instants
+t = np.arange(0, N)/fe
+
+# fréquence du signal en Hz
+f0 = 0.5
+
+# signal
+sinus = np.sin(2*np.pi*f0*t)
+
+# spectre en amplitude (module de la FFT)
+transfo = abs(fourier.fft(sinus))/N
+# axe des fréquences
+axe_f = np.arange(0, N)*fe/N
+
+# Tracé des graphes
+plt.figure("Sinusoïde")
+plt.subplot(121)
+plt.plot(t, sinus, 'r-')
+plt.xlabel('t (s)')
+plt.subplot(122)
+plt.plot(axe_f, transfo, 'x-')
+plt.xlim(0, 5)            # zoom: le spectre complet va jusqu'à fe/2
+plt.xlabel('f (Hz)')
+plt.tight_layout()
+plt.show()
+
+# Question 3: signal carré de même fréquence
+def carre(t):
+    if np.sin(2*np.pi*f0*t) >= 0:
+        return 1
+    else:
+        return -1
+
+signal_carre = np.array([carre(ti) for ti in t])
+transfo_carre = abs(fourier.fft(signal_carre))/N
+
+plt.figure("Carré")
+plt.subplot(121)
+plt.plot(t, signal_carre, 'r-')
+plt.xlabel('t (s)')
+plt.subplot(122)
+plt.plot(axe_f, transfo_carre, 'x-')
+plt.xlim(0, 10)
+plt.xlabel('f (Hz)')
+plt.tight_layout()
+plt.show()
+# On observe les harmoniques impairs f0, 3f0, 5f0... d'amplitudes en 1/n
+` },
+  { g: 'td', nom: 'TD E · Accumulateur (oral Centrale)', desc: 'redressement par une diode, taux d\'ondulation', code: `# -*- coding: utf-8 -*-
+# TD E (électrocinétique) - Exercice Python: Accumulateur (oral Centrale-Supélec)
+import matplotlib.pyplot as plt
+import numpy as np
+
+# Valeurs numériques
+f = 50
+omega = 2*np.pi*f
+C = 1e-5
+T = 1/f
+U0 = 1
+pas = 5e-6
+
+# Sinusoïde
+def Ue(t):
+    return U0*np.cos(omega*t)
+
+# Dérivée de Ud(t) quand la diode est bloquée (décharge dans R)
+def DerivU(Ud, t, R):
+    return -Ud/(R*C)
+
+# Calcul et tracé de la tension redressée, renvoie le taux d'ondulation
+def Redressement(R, titre, trace=True):
+    t = 0
+    Ud = 0
+    tmax = 0.1
+    Liste = []
+    Sol = []
+    while t < tmax:
+        if Ue(t) > Ud:          # diode passante: ud = ue
+            Ud = Ue(t)
+        else:                   # diode bloquée: décharge de C dans R
+            Ud = Ud + pas*DerivU(Ud, t, R)
+        Sol.append(Ud)
+        t = t + pas
+        Liste.append(t)
+    # taux d'ondulation calculé sur la dernière période (régime établi)
+    n = int(T/pas)
+    umax, umin = max(Sol[-n:]), min(Sol[-n:])
+    tau = (umax - umin)/(umax + umin)
+    if trace:
+        plt.figure(titre)
+        plt.plot(Liste, Sol)
+        plt.xlabel("temps (s)")
+        plt.ylabel("Tension redressée (V)")
+        plt.title(titre + " - R = {} ohms, taux = {:.1%}".format(R, tau))
+        plt.axis([0, tmax, 0, 1.1*U0])
+        plt.show()
+    return tau
+
+# Question 2: sinusoïde
+R = 1000
+print("Sinusoïde, R =", R, ": taux =", Redressement(R, "Sinusoïde"))
+# résistance de fuite pour un taux inférieur à 5 %
+for R in [1000, 5000, 10000, 20000, 50000]:
+    print("R =", R, "ohms -> taux =", round(Redressement(R, "Sinusoïde", False), 4))
+
+# Question 3: créneau symétrique
+def Ue(t):
+    if np.mod(t, T) < T/2:
+        return U0
+    else:
+        return -U0
+print("Créneau : taux =", Redressement(1000, "Créneau"))
+
+# Sinusoïde avec pont de diodes (redressement double alternance)
+def Ue(t):
+    return U0*abs(np.cos(omega*t))
+print("Pont de diodes : taux =", Redressement(1000, "Pont de diodes"))
+` },
+  { g: 'td', nom: 'TD M1 · Pendule simple', desc: 'portrait de phase (solve_ivp), courbes d\'énergie', code: `# -*- coding: utf-8 -*-
+# TD M1 - Exercice Python: Pendule simple
+import numpy as np
+import matplotlib.pyplot as plt
+from scipy.integrate import solve_ivp
+
+# Question 1: portrait de phase par résolution numérique
+g = 10
+ell = 1.
+a = g/ell
+
+# igrec = [theta, dtheta/dt]
+def pendule(t, igrec):
+    return [igrec[1], -a*np.sin(igrec[0])]
+
+t = np.arange(0, 20, 0.01)
+thetaini = [-2*np.pi, 0, 2*np.pi]          # positions initiales
+thetap0 = np.arange(-8, 8.1, 0.8)          # vitesses angulaires initiales
+
+plt.figure("Portrait de phase")
+for theta0 in thetaini:
+    for thetap in thetap0:
+        sol = solve_ivp(pendule, (t[0], t[-1]), [theta0, thetap], t_eval=t,
+                        rtol=1e-8, atol=1e-8)
+        plt.plot(sol.y[0], sol.y[1])
+plt.axis([-2*np.pi, 2*np.pi, -9, 9])
+plt.title('Portrait de phase du pendule simple')
+plt.xlabel(r'$\\theta$')
+plt.ylabel(r'$\\dot \\theta$')
+plt.show()
+
+# Question 2: lignes de niveau de l'énergie mécanique
+R = 1.000   # m
+m = 1.000   # kg
+g = 9.81    # m/s^2
+
+def Em(Theta, ThetaPnt):
+    return -m*g*np.cos(Theta) + 0.5*m*(R*ThetaPnt)**2.0
+
+Theta, ThetaPnt = np.meshgrid(np.linspace(-2.0*np.pi, 2.0*np.pi, 100),
+                              np.linspace(-9.0, 9.0, 100))
+Z = Em(Theta, ThetaPnt)
+
+plt.figure("Énergie mécanique")
+plt.contour(Theta, ThetaPnt, Z, levels=np.linspace(-35.0, 50.0, 40))
+plt.xlabel(r'$\\theta$')
+plt.ylabel(r'$\\dot \\theta$')
+plt.title("Courbes d'égale énergie mécanique")
+plt.show()
+# Les trajectoires de phase sont les courbes Em = cte (système conservatif)
+` },
+  { g: 'td', nom: 'TD M1 · Oscillateurs mécaniques couplés', desc: 'modes propres et battements', code: `# -*- coding: utf-8 -*-
+# TD M1 - Exercice Python: Oscillateurs mécaniques couplés
+import numpy as np
+import matplotlib.pyplot as plt
+from scipy.integrate import solve_ivp
+
+omega0 = 1.0
+a = 1.0
+
+# var = [X1, X2, dX1/dt, dX2/dt]
+def fonction(t, var):
+    X1, X2, V1, V2 = var
+    return [V1, V2, omega0**2*(-2*X1 + X2), omega0**2*(X1 - 2*X2)]
+
+tmax = 40
+t = np.arange(0, tmax, 0.01)
+
+cas = [([a, a, 0, 0], "X1 = X2 = a : mode symétrique (pulsation omega0)"),
+       ([a, -a, 0, 0], "X1 = -X2 = a : mode antisymétrique (pulsation omega0*sqrt(3))"),
+       ([2*a, 0, 0, 0], "X1 = 2a, X2 = 0 : superposition des deux modes (battements)")]
+
+for condini, titre in cas:
+    solution = solve_ivp(fonction, (0, tmax), condini, t_eval=t, rtol=1e-8, atol=1e-8)
+    plt.figure(titre)
+    plt.plot(t, solution.y[0], label='$X_1$')
+    plt.plot(t, solution.y[1], '--', label='$X_2$')
+    plt.xlabel('$t$')
+    plt.title(titre, fontsize=10)
+    plt.legend()
+    plt.show()
+` },
+  { g: 'td', nom: 'TD M2 · Retour sur le pendule de Foucault', desc: 'trajectoire dans le plan horizontal', code: `# -*- coding: utf-8 -*-
+# TD M2 - Exercice Python: Retour sur le pendule de Foucault
+# Petites oscillations (z ~ 0) dans le référentiel terrestre à Caen:
+#   x'' = -omega0^2 x + 2 Omega sin(lambda) y'
+#   y'' = -omega0^2 y - 2 Omega sin(lambda) x'
+import numpy as np
+import matplotlib.pyplot as plt
+from scipy.integrate import solve_ivp
+
+g = 9.81
+ell = 67.0                          # longueur du pendule du Panthéon (m)
+omega0 = np.sqrt(g/ell)
+Omega = 2*np.pi/86164               # rotation de la Terre (rad/s)
+lat = 47.1829*np.pi/180             # latitude donnée dans l'énoncé
+Oz = Omega*np.sin(lat)
+
+# Pour voir la rotation du plan d'oscillation en quelques oscillations,
+# on peut exagérer la rotation de la Terre: facteur = 1 pour la réalité
+facteur = 200
+Oz = facteur*Oz
+
+# X = [x, y, x', y']
+def F(t, X):
+    x, y, vx, vy = X
+    return [vx, vy, -omega0**2*x + 2*Oz*vy, -omega0**2*y - 2*Oz*vx]
+
+# conditions initiales: angle non nul, vitesses nulles
+theta0 = 0.05
+X0 = [ell*np.sin(theta0), 0, 0, 0]
+
+T0 = 2*np.pi/omega0
+tmax = 20*T0
+t = np.linspace(0, tmax, 20000)
+sol = solve_ivp(F, (0, tmax), X0, t_eval=t, rtol=1e-9, atol=1e-9)
+
+plt.figure("Pendule de Foucault")
+plt.plot(sol.y[0], sol.y[1], lw=0.8)
+plt.axis('equal')
+plt.xlabel('$x$ (m)')
+plt.ylabel('$y$ (m)')
+plt.title("Trajectoire dans le plan horizontal (rotation x{})".format(facteur))
+plt.show()
+
+# Période de rotation du plan d'oscillation (valeur réelle)
+print("Période de rotation du plan :", 2*np.pi/(Omega*np.sin(lat))/3600, "h")
+` },
+  { g: 'td', nom: 'TD M3 · Phénomène de stick-slip', desc: 'méthode d\'Euler, adhérence et glissement', code: `# -*- coding: utf-8 -*-
+# TD M3 - Exercice Python: Phénomène de stick-slip (méthode d'Euler explicite)
+import numpy as np
+import matplotlib.pyplot as plt
+
+m = 1.0       # kg
+k = 20        # N/m
+g = 9.8       # m/s^2
+fs = 0.20     # coefficient de frottement statique
+fd = 0.10     # coefficient de frottement dynamique
+v0 = 0.10     # m/s
+epsilon = 1e-5
+tf = 10
+N = 100000    # 10^6 dans l'énoncé: 10^5 suffit et va 10 fois plus vite
+
+# x est l'allongement compté à partir de la longueur à vide: k*(v0*t - x)
+# est la force exercée par le ressort sur le pavé
+def acceleration(x, v, t):
+    return k/m*(v0*t - x) - fd*g
+
+pas = tf/N
+T = [i*pas for i in range(N)]
+X = [0]
+V = [0]
+
+for i in range(N-1):
+    t = T[i]
+    x, v = X[i], V[i]
+    if v < epsilon and k*(v0*t - x) < fs*m*g:
+        # phase d'adhérence: le pavé reste immobile
+        X.append(x)
+        V.append(0)
+    else:
+        # phase de glissement
+        X.append(x + pas*v)
+        V.append(max(v + pas*acceleration(x, v, t), 0))
+
+plt.figure("Stick-slip")
+plt.subplot(121)
+plt.plot(T, X)
+plt.xlabel(r'$t$ (s)')
+plt.ylabel(r'$x(t)$ (m)')
+plt.subplot(122)
+plt.plot(T, V)
+plt.xlabel(r'$t$ (s)')
+plt.ylabel(r'$v(t)$ (m/s)')
+plt.tight_layout()
+plt.show()
+` },
+  { g: 'td', nom: 'TD EM1 · Lignes de champ de charges coplanaires', desc: 'équipotentielles et champ de 2 puis 4 charges', code: `# -*- coding: utf-8 -*-
+# TD EM1 - Exercice Python: Lignes de champ d'un système de charges coplanaires
+import numpy as np
+import matplotlib.pyplot as plt
+
+# constantes
+epsilon0 = 10**(-9)/(36*np.pi)
+K = 1/(4*np.pi*epsilon0)
+q = 1.6e-19
+
+xmax, ymax = .1, .1
+d0 = 0.001
+N = 300   # nombre de noeuds
+
+x = np.linspace(-xmax, xmax, N)
+y = np.linspace(-ymax, ymax, N)
+X, Y = np.meshgrid(x, y)
+
+# Fonction qui calcule le potentiel d'une charge
+def Potentiel(charge, xs, ys):
+    return K*charge*((X-xs)**2 + (Y-ys)**2)**(-0.5)
+
+# Tracé des équipotentielles
+def Equipotentielles(PotentielTot, scalemin, scalemax):
+    scale = np.linspace(scalemin, scalemax, 30)
+    plt.contour(X, Y, PotentielTot, scale)
+    plt.gca().set_aspect('equal')
+    plt.title('Équipotentielles')
+    plt.colorbar()
+
+# Calcul de E = -grad V (np.gradient dérive d'abord selon y puis selon x;
+# sans pas indiqué, E est en volts par noeud du maillage)
+def CalculChamp(PotentielTot):
+    Ey, Ex = np.gradient(PotentielTot)
+    return -Ex, -Ey
+
+# Tracé du champ: flèches de même longueur (direction de E),
+# couleur selon log10 de la norme (le champ varie énormément près des charges)
+def LigneChamp(PotentielTot):
+    Ex, Ey = CalculChamp(PotentielTot)
+    norme = np.sqrt(Ex**2 + Ey**2)
+    plt.quiver(X[::8, ::8], Y[::8, ::8], (Ex/norme)[::8, ::8], (Ey/norme)[::8, ::8],
+               np.log10(norme[::8, ::8]), cmap='plasma', pivot='mid')
+    plt.colorbar(label='log10 |E| (unité arbitraire)')
+    plt.gca().set_aspect('equal')
+    plt.title('Direction du champ électrique')
+
+def Dessine(PotentielTot, charges, titre):
+    fig1 = plt.figure(titre + " : équipotentielles")
+    Equipotentielles(PotentielTot, -1e-7, 1e-7)
+    for (qi, xi, yi) in charges:
+        fig1.gca().add_artist(plt.Circle((xi, yi), d0, color='r' if qi < 0 else 'b'))
+    plt.show()
+    plt.figure(titre + " : champ")
+    LigneChamp(PotentielTot)
+    plt.show()
+    # complément: lignes de champ tracées par matplotlib
+    Ex, Ey = CalculChamp(PotentielTot)
+    plt.figure(titre + " : lignes de champ")
+    plt.streamplot(X, Y, Ex, Ey, density=1.5, color='k', linewidth=0.7)
+    for (qi, xi, yi) in charges:
+        plt.gca().add_artist(plt.Circle((xi, yi), 2*d0, color='r' if qi < 0 else 'b'))
+    plt.gca().set_aspect('equal')
+    plt.title('Lignes de champ')
+    plt.show()
+
+# Question 4: -q en (-a,0) et +q en (a,0)
+a = 0.02
+charges = [(-q, -a, 0), (q, a, 0)]
+PotentielTot = Potentiel(-q, -a, 0) + Potentiel(q, a, 0)
+Dessine(PotentielTot, charges, "Deux charges")
+
+# Question 5: +q en (a,a) et (-a,-a), -q en (a,-a) et (-a,a)
+charges = [(q, a, a), (q, -a, -a), (-q, a, -a), (-q, -a, a)]
+PotentielTot = (Potentiel(q, a, a) + Potentiel(q, -a, -a)
+                + Potentiel(-q, a, -a) + Potentiel(-q, -a, a))
+Dessine(PotentielTot, charges, "Quatre charges")
+` },
+  { g: 'td', nom: 'TD EM2 · Chute dans un tunnel (modèle réaliste)', desc: 'longueur Caen-San Francisco, traînée quadratique', code: `# -*- coding: utf-8 -*-
+# TD EM2 - Exercice Python: Modèle plus réaliste de la chute dans un tunnel
+# Tunnel rectiligne entre deux villes, train soumis à la gravité à l'intérieur
+# de la Terre (théorème de Gauss: g(r) = g0 r/RT) et à la traînée quadratique.
+# Selon l'axe du tunnel (x = 0 au milieu):  x'' = -(g0/RT) x - k x'|x'|
+import numpy as np
+import matplotlib.pyplot as plt
+from scipy.integrate import solve_ivp
+
+RT = 6.371e6      # rayon terrestre (m)
+g0 = 9.81         # m/s^2
+
+# Question 2: longueur du tunnel (corde entre les deux villes)
+def deg(d, m, s):
+    return np.sign(d)*(abs(d) + m/60 + s/3600)*np.pi/180
+
+def longueur_tunnel(lat1, lon1, lat2, lon2):
+    # angle au centre entre les deux points (produit scalaire)
+    c = (np.sin(lat1)*np.sin(lat2)
+         + np.cos(lat1)*np.cos(lat2)*np.cos(lon1 - lon2))
+    alpha = np.arccos(c)
+    return 2*RT*np.sin(alpha/2)
+
+caen = (deg(49, 10, 58.307), -deg(0, 22, 14.444))
+sf = (deg(37, 47, 16.778), -deg(122, 24, 26.773))
+Ltun = longueur_tunnel(*caen, *sf)
+print("Longueur du tunnel : {:.0f} km".format(Ltun/1e3))
+
+# Question 3: valeurs numériques réalistes
+rho = 1.2         # masse volumique de l'air (kg/m^3), on la suppose uniforme
+S = 10.0          # surface frontale du train (m^2)
+Cx = 0.2
+M = 4e5           # masse du train (kg)
+k = 0.5*rho*S*Cx/M
+w0 = np.sqrt(g0/RT)
+
+# X = [x, dx/dt], départ immobile à une extrémité
+def F(t, X):
+    x, v = X
+    return [v, -w0**2*x - k*v*abs(v)]
+
+tmax = 3*3600
+t = np.linspace(0, tmax, 5000)
+sansfrot = solve_ivp(lambda t, X: [X[1], -w0**2*X[0]], (0, tmax), [-Ltun/2, 0],
+                     t_eval=t, rtol=1e-9, atol=1e-6)
+avecfrot = solve_ivp(F, (0, tmax), [-Ltun/2, 0], t_eval=t, rtol=1e-9, atol=1e-6)
+
+plt.figure("Tunnel")
+plt.subplot(211)
+plt.plot(t/60, sansfrot.y[0]/1e3, '--', label='sans frottement')
+plt.plot(t/60, avecfrot.y[0]/1e3, label='traînée quadratique')
+plt.ylabel('$x$ (km)')
+plt.legend()
+plt.subplot(212)
+plt.plot(t/60, sansfrot.y[1], '--')
+plt.plot(t/60, avecfrot.y[1])
+plt.xlabel('$t$ (min)')
+plt.ylabel('$v$ (m/s)')
+plt.tight_layout()
+plt.show()
+
+print("Durée d'un trajet sans frottement : {:.1f} min".format(np.pi/w0/60))
+print("Vitesse maximale avec frottement : {:.0f} m/s".format(max(abs(avecfrot.y[1]))))
+print("Position atteinte au premier arrêt : x = {:.0f} km (arrivée à {:.0f} km)".format(
+    avecfrot.y[0][np.argmax(avecfrot.y[0])]/1e3, Ltun/2e3))
+` },
+  { g: 'td', nom: 'TD EM3 · Champ dans le plan d\'une spire', desc: 'intégrale de Biot et Savart avec quad', code: `# -*- coding: utf-8 -*-
+# TD EM3 - Exercice Python: Champ dans le plan d'une spire
+import scipy.integrate as integrate
+import numpy as np
+import matplotlib.pyplot as plt
+
+# Exemple de l'énoncé: intégrale de exp(-a x^2) entre -10 et 10
+f = lambda x, a: np.exp(-a*x*x)
+a = 1
+result = integrate.quad(f, -10, 10, args=(a,))[0]
+print(result - np.sqrt(np.pi))
+
+# Champ dans le plan de la spire, sur l'axe Ox
+mu0 = 4*np.pi*1e-7
+I0 = 1.0
+R = 0.05
+
+def integrande(theta, rho):
+    return (1 - rho*np.cos(theta))/(1 + rho**2 - 2*rho*np.cos(theta))**1.5
+
+def B(rho):
+    return mu0*I0/(4*np.pi*R)*integrate.quad(integrande, 0, 2*np.pi, args=(rho,))[0]
+
+# on évite rho = 1 (le point est sur le fil: le champ diverge)
+rhos = np.concatenate([np.linspace(0, 0.95, 200), np.linspace(1.05, 3, 200)])
+Bs = [B(r) for r in rhos]
+
+plt.figure("Champ d'une spire")
+plt.plot(rhos[:200], Bs[:200], 'b')
+plt.plot(rhos[200:], Bs[200:], 'b')
+plt.axhline(0, color='k', lw=0.5)
+plt.axvline(1, color='r', ls='--', label='fil (rho = 1)')
+plt.xlabel(r'$\\rho = x/R$')
+plt.ylabel('$B$ (T)')
+plt.legend()
+plt.show()
+print("B au centre :", B(0), "T ; mu0 I/(2R) =", mu0*I0/(2*R), "T")
+` },
+  { g: 'td', nom: 'TD EM4 · Potentiel entre trois conducteurs', desc: 'différences finies et série de Fourier', code: `# -*- coding: utf-8 -*-
+# TD EM4 - Exercice Python: Potentiel entre trois conducteurs
+# Méthode des différences finies (relaxation)
+import numpy as np
+import matplotlib.pyplot as plt
+
+l, L = 2, 10        # l = b (selon x), L: hauteur étudiée (selon y)
+N, M = 100, 20      # N points selon y, M points selon x
+
+V0 = 10
+
+# V[i, j]: i selon x (0 <= i < M), j selon y (0 <= j < N)
+V = np.zeros((M, N))
+
+V[0, :] = 0         # conducteur x = 0 relié à la masse
+V[M-1, :] = 0       # conducteur x = b relié à la masse
+V[1:M-1, 0] = V0    # conducteur y = 0 porté à V0 (isolants en A et B)
+
+iterations = 0
+seuil = 1e-8
+erreur = 2*seuil
+
+while iterations < 1e4 and erreur > seuil:
+    V_copie = np.copy(V)
+    # Chaque noeud intérieur prend la moyenne de ses quatre voisins.
+    # Cette ligne remplace les deux boucles « for j in range(1,N-1):
+    # for i in range(1,M-1): V[i,j] = 0.25*(...) » : même calcul,
+    # mais beaucoup plus rapide dans le navigateur.
+    V[1:M-1, 1:N-1] = 0.25*(V_copie[2:, 1:N-1] + V_copie[:M-2, 1:N-1]
+                            + V_copie[1:M-1, 2:] + V_copie[1:M-1, :N-2])
+    erreur = np.sum(np.abs(V - V_copie))/(N*M)
+    iterations += 1
+
+print('iterations =', iterations)
+
+x = np.linspace(0, l, M)
+y = np.linspace(0, L, N)
+
+Y, X = np.meshgrid(y, x)
+
+fig = plt.figure("Potentiel (différences finies)")
+ax = fig.add_subplot(projection='3d')
+ax.plot_surface(X, Y, V, rstride=1, cstride=1, cmap='jet')
+ax.set_xlabel('$x$')
+ax.set_ylabel('$y$')
+ax.set_zlabel('$V$')
+plt.show()
+
+# Question suivante: solution analytique (série de Fourier)
+V2 = np.zeros((M, N))
+for p in range(100):
+    V2 += (4*V0/((2*p+1)*np.pi)*np.sin((2*p+1)*np.pi*X/l)
+           * np.exp(-(2*p+1)*np.pi*Y/l))
+
+plt.figure("Comparaison")
+for k in range(1, M, 4):
+    courbe, = plt.plot(y, V[k, :], label='x = {:.2f}'.format(x[k]))
+    plt.plot(y, V2[k, :], 'o', ms=3, color=courbe.get_color())
+plt.xlim(0, 3)
+plt.xlabel('$y$')
+plt.ylabel('$V$')
+plt.title('Traits: différences finies ; points: série de Fourier')
+plt.legend()
+plt.show()
+` },
+  { g: 'td', nom: 'TD EM5 · Animation d\'une courbe', desc: 'onde progressive sinusoïdale puis gaussienne', code: `# -*- coding: utf-8 -*-
+# TD EM5 - Exercice Python: Animation d'une courbe (propagation d'une onde)
+# L'applet ne permet pas les animations (FuncAnimation): on superpose
+# la courbe à plusieurs instants, puis on trace la carte espace-temps.
+from math import sin, pi, exp
+import matplotlib.pyplot as plt
+
+# échelle max selon l'axe de propagation
+Xmax = 10.0
+# échelle max selon le temps
+Tmax = 10.0
+# nombre d'échantillons
+NbEchantillons = 200
+
+# positions de calcul de la courbe
+positionsx = [i*Xmax/NbEchantillons for i in range(NbEchantillons)]
+# instants de calcul de la courbe
+temps = [i*Tmax/NbEchantillons for i in range(NbEchantillons)]
+
+# Question 1: onde sinusoïdale
+A = 1.0      # amplitude
+T = 2.0      # période
+c = 1.0      # vitesse
+
+def sinusoide(x, t):
+    return A*sin(-2*pi/T*(t - x/c))
+
+# Question 2: onde progressive de forme gaussienne f(x, 0) = A exp(-x^2/d^2)
+d = 0.8
+x0 = 1.0     # on décale le départ pour voir l'impulsion entière
+def gaussienne(x, t):
+    return A*exp(-(x - x0 - c*t)**2/d**2)
+
+for onde, nom, pasn in [(sinusoide, "Onde sinusoïdale", 5), (gaussienne, "Impulsion gaussienne", 20)]:
+    mescourbes = [[onde(x, t) for x in positionsx] for t in temps]
+
+    plt.figure(nom)
+    for n in range(0, 5*pasn, pasn):       # 5 instants régulièrement espacés
+        plt.plot(positionsx, mescourbes[n], label='t = {:.1f}'.format(temps[n]))
+    plt.xlim(0, Xmax)
+    plt.ylim(-2, 2)
+    plt.xlabel('X')
+    plt.ylabel('Y')
+    plt.title(nom + " (c = {})".format(c))
+    plt.legend()
+    plt.show()
+
+    # carte espace-temps: les droites x - c t = cte montrent la propagation
+    plt.figure(nom + " : carte (x, t)")
+    plt.imshow(mescourbes, origin='lower', aspect='auto',
+               extent=[0, Xmax, 0, Tmax], cmap='coolwarm')
+    plt.colorbar(label='Y')
+    plt.xlabel('x')
+    plt.ylabel('t')
+    plt.show()
+` },
+  { g: 'td', nom: 'TD EM6 · Paquet d\'onde sur une interface vide-plasma', desc: 'réflexion et transmission d\'un paquet', code: `# -*- coding: utf-8 -*-
+# TD EM6 - Exercice Python: Réflexion d'un paquet d'onde sur une interface vide-plasma
+# L'applet ne permet pas les animations: on trace le paquet à plusieurs instants.
+import numpy as np
+import matplotlib.pyplot as plt
+
+# Paramètres du paquet d'onde
+# w0 contrôle la pulsation centrale, dw l'étalement,
+# et N le nombre de pulsations différentes dans le paquet
+w0, dw, N = 1, 0.05, 21
+
+# Relations de dispersion: k_g (à gauche) et k_d (à droite) en fonction de w
+def Kg(w):
+    return 1.0*w                    # vide
+
+def Kd(w):
+    return np.sqrt(w**2 - 0.5 + 0j)   # plasma (pulsation plasma au carré: 0,5)
+
+titre = "Réflexion sur une interface vide-plasma"
+
+# Création du paquet d'onde
+W = np.linspace(w0 - 2*dw, w0 + 2*dw, N)
+A = np.exp(-((W - w0)/dw)**2)
+
+# Calcul des K correspondants
+K1, K2 = Kg(W), Kd(W)
+
+# Position de l'interface, choix des abscisses
+d = 30
+X1 = np.linspace(0, d, 1000)
+X2 = np.linspace(d, 2*d, 1000)
+X = np.concatenate([X1, X2])
+
+# Coefficients de réflexion et de transmission
+R = (K1 - K2)/(K1 + K2)*np.exp(4j*np.pi*K1*d)
+T = np.exp(2j*np.pi*(K1 - K2)*d) + R*np.exp(-2j*np.pi*(K1 + K2)*d)
+
+# Amplitudes des ondes réfléchies et transmises
+Ar, At = R*A, T*A
+
+# Onde à l'instant t
+def Onde(t):
+    Y1 = np.real(sum(A[i]*np.exp(2j*np.pi*(K1[i]*X1 - W[i]*t)) for i in range(len(W))))
+    Y1 += np.real(sum(Ar[i]*np.exp(2j*np.pi*(-K1[i]*X1 - W[i]*t)) for i in range(len(W))))
+    Y2 = np.real(sum(At[i]*np.exp(2j*np.pi*(K2[i]*X2 - W[i]*t)) for i in range(len(W))))
+    return np.concatenate([Y1, Y2])
+
+instants = [10, 22, 30, 38, 50]
+fig, axes = plt.subplots(len(instants), 1, sharex=True, figsize=(8, 9), num=titre)
+for ax, t in zip(axes, instants):
+    ax.plot(X, Onde(t), lw=0.8)
+    ax.axvspan(d, 2*d, facecolor='y', alpha=0.5)
+    ax.set_ylim(-15.0, 15.0)
+    ax.set_ylabel('t = {}'.format(t))
+axes[0].set_title(titre)
+axes[-1].set_xlabel('x')
+plt.tight_layout()
+plt.show()
+
+# Coefficient de réflexion en énergie pour chaque pulsation du paquet
+plt.figure("Coefficient de réflexion")
+plt.plot(W, abs((K1 - K2)/(K1 + K2))**2, 'o-')
+plt.xlabel(r'$\\omega$')
+plt.ylabel(r'$|r|^2$')
+plt.show()
+` },
+  { g: 'td', nom: 'TD T1 · Gaz de Van der Waals', desc: 'isothermes de Clapeyron et d\'Amagat', code: `# -*- coding: utf-8 -*-
+# TD T1 - Exercice Python: Gaz de Van der Waals (CO2)
+import numpy as np
+import matplotlib.pyplot as plt
+
+a = 0.36           # Pa.m^6.mol^-2
+b = 42.6e-6        # m^3.mol^-1
+R = 8.314          # J.K^-1.mol^-1
+
+# Températures: l'énoncé propose T = [10*i for i in range(1, 15)], soit 10 à 140 K,
+# bien en dessous de la température critique du CO2 (Tc = 8a/(27Rb) ~ 300 K):
+# toutes les isothermes y donnent des pressions négatives. On prend 250 à 380 K.
+T = [250 + 10*i for i in range(14)]
+# Volume molaire
+V = np.linspace(5e-5, 2.5e-4, 1000)
+
+# Question 3: diagramme de Clapeyron (P, V)
+plt.figure("Clapeyron")
+for t in T:
+    P = R*t/(V - b) - a/V**2
+    courbe, = plt.plot(V, P, '-')
+    plt.plot(V, R*t/V, ':', color=courbe.get_color())
+plt.xlabel('$V_m$ (m$^3$/mol)')
+plt.ylabel('$P$ (Pa)')
+plt.title('Isothermes : Van der Waals (traits pleins), gaz parfait (pointillés)')
+plt.ylim(0, 2e7)
+plt.show()
+
+# Question 4: diagramme d'Amagat (P, PV)
+plt.figure("Amagat")
+for t in T:
+    P = R*t/(V - b) - a/V**2
+    courbe, = plt.plot(P, P*V, '-')
+    plt.plot(R*t/V, R*t*np.ones(len(V)), ':', color=courbe.get_color())
+plt.xlabel('$P$ (Pa)')
+plt.ylabel('$PV_m$ (J/mol)')
+plt.title("Diagramme d'Amagat")
+plt.xlim(0, 2e7)
+plt.ylim(0, 3500)
+plt.xlim(0, 2e7)
+plt.show()
+
+print("Rayon d'une molécule (b = 4 N_A (4/3) pi r^3) :",
+      (3*b/(16*np.pi*6.022e23))**(1/3), "m")
+print("Température critique 8a/(27Rb) =", 8*a/(27*R*b), "K")
+` },
+  { g: 'td', nom: 'TD D · Méthode flash-laser (oral Centrale)', desc: 'température réduite de Parker, temps de demi-montée', code: `# -*- coding: utf-8 -*-
+# TD D (diffusion thermique) - Exercice Python: Méthode Flash-Laser (oral Centrale)
+# Température réduite en face arrière (modèle de Parker):
+#   u(t) = 1 + 2 somme_{n>=1} (-1)^n exp(-n^2 pi^2 D t/e^2)
+# Approximation aux temps longs: on garde le premier terme de la somme.
+import numpy as np
+import matplotlib.pyplot as plt
+
+# exemple d'application numérique
+e = 1         # épaisseur en mm
+T = 1         # durée de l'expérience en s
+dt = 0.001    # en s
+Diff = .5     # diffusivité en mm2/s
+
+tps = np.arange(dt, T, dt)   # la série ne converge pas en t = 0
+
+u = np.ones(len(tps))
+for n in range(1, 200):
+    u += 2*(-1)**n*np.exp(-n**2*np.pi**2*Diff*tps/e**2)
+u_approx = 1 - 2*np.exp(-np.pi**2*Diff*tps/e**2)
+
+plt.plot(tps, u, 'b')         # solution exacte
+plt.plot(tps, u_approx, 'r')  # solution approchée
+plt.axis([0, T, 0, 1])
+plt.xlabel('temps (s)', fontsize=14)
+plt.ylabel('Température réduite', fontsize=14)
+plt.legend(('Courbe analytique', 'Courbe approchée'))
+plt.show()
+
+# Question d: temps de demi-montée et diffusivité (formule de Parker)
+i = np.argmax(u >= 0.5)
+t12 = tps[i]
+print("t1/2 =", t12, "s")
+print("D retrouvée = 0,1388 e^2/t1/2 =", 0.1388*e**2/t12, "mm2/s (valeur entrée:", Diff, ")")
+` },
+  { g: 'td', nom: 'TD O1 · Contraste d\'une figure d\'interférences', desc: 'trous d\'Young, largeur de la fente source', code: `# -*- coding: utf-8 -*-
+# TD O1 - Exercice Python: Étude du contraste d'une figure d'interférences
+# Trous d'Young éclairés par une fente source de largeur b
+import numpy as np
+import matplotlib.pyplot as plt
+
+## Constantes
+# Longueur d'onde (en mètres)
+lbda = 550*10**(-9)
+# Distance entre la source et les trous d'Young (en mètres)
+l = 0.3
+# Écart entre les trous (en mètres)
+a = 0.001
+# Distance entre les trous et l'écran (en mètres)
+D = 1
+
+def u(b):
+    return np.pi*a*b/(lbda*l)
+
+# Intensité de référence
+I0 = 1
+
+## Positions sur l'écran
+xmin = -0.0025
+xmax = +0.0025
+Nbpt = 10000
+x = np.linspace(xmin, xmax, Nbpt)
+
+## Intensité idéale (source ponctuelle)
+def Ii(x, lbda):
+    return I0*(1 + np.cos(2*np.pi*a*x/(lbda*D)))
+
+## Intensité avec une source de largeur b
+# attention: np.sinc(z) = sin(pi z)/(pi z), d'où la division par pi
+def I(x, b):
+    return I0*(1 + np.sinc(u(b)/np.pi)*np.cos(2*np.pi*a*x/(lbda*D)))
+
+## Contraste (visibilité): V = sin(u)/u, qui vaut 1 pour b = 0
+def V(b):
+    return np.sinc(u(b)/np.pi)
+
+## Question 1: tracé idéal, effet de la longueur d'onde
+plt.figure("Intensité idéale")
+for lb, coul in [(450e-9, 'b'), (550e-9, 'g'), (650e-9, 'r')]:
+    plt.plot(x, Ii(x, lb), coul, label="{:.0f} nm".format(lb*1e9))
+plt.xlabel("Position sur l'écran $x$ (m)")
+plt.ylabel("Intensité $I$")
+plt.legend()
+plt.show()
+
+## Question 2
+def intensite(N):
+    bmin = 0.0      # valeur basse de la largeur de la fente (m)
+    bmax = 0.0002   # valeur haute (m)
+    b = np.linspace(bmin, bmax, N)
+    plt.figure("Intensité pour plusieurs largeurs de fente")
+    for i in range(N):
+        plt.plot(x, I(x, b[i]), label="b = {:.3f} mm".format(1000*b[i]))
+    plt.xlabel("Position sur l'écran $x$ (m)")
+    plt.ylabel("Intensité $I$")
+    plt.title("Intensité en fonction de la position")
+    plt.legend()
+    plt.show()
+
+def contraste(N):
+    bmin = 0.0
+    bmax = 0.001
+    b = np.linspace(bmin, bmax, N)
+    plt.figure("Contraste")
+    plt.plot(1000*b, V(b))
+    plt.axhline(0, color='k', lw=0.5)
+    plt.xlabel("Largeur de la fente $b$ (mm)")
+    plt.ylabel("Contraste $V$")
+    plt.title("Contraste en fonction de la largeur de la fente")
+    plt.show()
+
+intensite(4)
+contraste(500)
+print("Première annulation du contraste pour b = lambda l / a =", lbda*l/a*1000, "mm")
+` },
+  { g: 'td', nom: 'TD O2 · Michelson en lame d\'air', desc: 'anneaux, doublet et battements', code: `# -*- coding: utf-8 -*-
+# TD O2 - Exercice Python: Interféromètre de Michelson en lame d'air
+# Anneaux observés dans le plan focal d'une lentille (rayon rho = f' tan i ~ f' i)
+import numpy as np
+import matplotlib.pyplot as plt
+
+I0 = 1
+lambdaa = 500          # nm
+
+# épaisseur de la lame d'air (nm) en fonction de l'ordre au centre p0 = 2e/lambda
+e = lambda ordre: lambdaa*ordre/2
+delta = lambda i, ordre: 2*e(ordre)*np.cos(i)
+Intensite = lambda i, ordre, lam: 2*I0*(1 + np.cos(2*np.pi*delta(i, ordre)/lam))
+
+x = np.linspace(-.1, .1, 600)
+y = np.linspace(-.1, .1, 600)
+X, Y = np.meshgrid(x, y)
+inclinaison = np.sqrt(X**2 + Y**2)     # angle i (rad) avec f' = 1
+
+# Question 1: centre sombre si l'ordre au centre est demi-entier
+for ordre in [1000.5, 2000.5, 400.5]:     # Question 2: plus ou moins d'anneaux
+    plt.figure("Ordre au centre {}".format(ordre))
+    plt.contourf(X, Y, Intensite(inclinaison, ordre, lambdaa), 50, cmap='Greens_r')
+    plt.gca().set_aspect('equal')
+    plt.colorbar(label='Intensité')
+    plt.title("e = {:.2f} µm".format(e(ordre)/1000))
+    plt.show()
+
+# Question 3: doublet 500 nm et 510 nm (sources incohérentes: on ajoute les intensités)
+# Le décalage entre les ordres des deux raies vaut p0*(510-500)/510 ~ p0/51:
+# coïncidence s'il est entier, anticoïncidence (brouillage) s'il est demi-entier.
+for ordre in [1020.5, 1045.5]:
+    F = Intensite(inclinaison, ordre, 500) + Intensite(inclinaison, ordre, 510)
+    plt.figure("Doublet, ordre {}".format(ordre))
+    plt.contourf(X, Y, F, 50, cmap='Greens_r')
+    plt.gca().set_aspect('equal')
+    plt.colorbar(label='Intensité')
+    plt.title("Doublet 500 / 510 nm, e = {:.1f} µm".format(e(ordre)/1000))
+    plt.show()
+
+# Contraste en fonction de l'épaisseur e au centre: battements
+ep = np.linspace(0, 40000, 4000)         # nm
+Ic = 2*I0*(1 + np.cos(4*np.pi*ep/500)) + 2*I0*(1 + np.cos(4*np.pi*ep/510))
+plt.figure("Intensité au centre")
+plt.plot(ep/1000, Ic)
+plt.xlabel('$e$ (µm)')
+plt.ylabel('Intensité au centre')
+plt.title('Battements : anticoïncidences tous les lambda²/(2 dlambda) ~ 12,5 µm')
+plt.show()
+` },
+  { g: 'td', nom: 'TD MQ · Effet tunnel', desc: 'paquet d\'ondes sur une barrière (Schrödinger)', code: `# -*- coding: utf-8 -*-
+# TD MQ - Exercices numériques: Effet tunnel
+# Paquet d'ondes gaussien envoyé sur une barrière rectangulaire.
+# L'applet ne permet pas les animations: on trace la densité de probabilité
+# à plusieurs instants et on calcule la probabilité de transmission.
+import numpy as np
+import matplotlib.pyplot as plt
+import scipy.sparse
+from scipy.integrate import solve_ivp
+
+largeur_de_barriere = 0.2
+hauteur_de_barriere = 50
+energie_de_particule_incidente = 10
+
+j = complex(0., 1.)
+
+m = 1
+hbar = 1.0
+
+pas_de_quantification = 0.04
+x = np.arange(-30, 30, step=pas_de_quantification)
+dx = pas_de_quantification
+
+t_final = 3
+t = np.linspace(0, t_final, 7)        # instants des instantanés
+
+# Hamiltonien cinétique (dérivée seconde par différences finies) -------
+Hk = np.zeros((3, x.size))
+Hk[0, :] = -hbar**2/(2*m*dx**2)*(-2)*np.ones(x.size)
+Hk[1, :] = -hbar**2/(2*m*dx**2)*(1)*np.ones(x.size)
+Hk[2, :] = Hk[1, :]
+Hk = scipy.sparse.dia_matrix((Hk, np.array([0, 1, -1])), shape=(x.size, x.size))
+
+def pot(x):   # barrière carrée
+    res = np.zeros(x.size)
+    for i in range(x.size):
+        if x[i] > 0 and x[i] < largeur_de_barriere:
+            res[i] = hauteur_de_barriere
+    return res
+
+V = scipy.sparse.dia_matrix((pot(x), np.array([0])), shape=(x.size, x.size))
+
+# Équation de Schrödinger: i hbar dpsi/dt = H psi ---------------------
+H = (Hk + V).tocsr()
+
+def schrodi(t, psi):
+    return -j*H.dot(psi)/hbar
+
+# État initial: paquet gaussien centré en -3, d'énergie moyenne E --------
+def paquet_gaussien(x):
+    position_initiale = -3
+    k = np.sqrt(2*m*energie_de_particule_incidente)/hbar
+    largeur = 1.0
+    return np.exp(-0.5*(x - position_initiale)**2/largeur**2)*np.exp(j*k*x)
+
+psi0 = paquet_gaussien(x)
+psi0 = psi0/np.sqrt(np.sum(abs(psi0)**2)*dx)      # normalisation
+
+# Intégration (tous les calculs se font ici) ---------------------------
+sol = solve_ivp(schrodi, (0, t_final), psi0, t_eval=t, rtol=1e-6, atol=1e-8)
+
+# Densités de probabilité -----------------------------------------------
+amplitude = [abs(sol.y[:, i])**2 for i in range(len(t))]
+
+plt.figure("Effet tunnel")
+echelle = amplitude[0].max()/hauteur_de_barriere
+plt.fill_between(x, pot(x)*echelle, color='b', alpha=0.3, label='barrière (échelle arbitraire)')
+for i in range(len(t)):
+    plt.plot(x, amplitude[i], label='t = {:.1f}'.format(t[i]))
+plt.xlim(-20, 20)
+plt.xlabel('x')
+plt.ylabel('densité de probabilité de présence')
+plt.title('Effet tunnel')
+plt.legend(fontsize=8)
+plt.show()
+
+# Probabilité de trouver la particule au-delà de la barrière
+P_T = np.sum(amplitude[-1][x > largeur_de_barriere])*dx
+print("Probabilité de transmission : {:.3f}".format(P_T))
+print("Probabilité de réflexion    : {:.3f}".format(np.sum(amplitude[-1][x < 0])*dx))
+` },
+  { g: 'td', nom: 'TD MQ · Polariseur à neutrons', desc: 'coefficients R et T, taux de polarisation', code: `# -*- coding: utf-8 -*-
+# TD MQ - Exercices numériques: Polariseur à neutrons
+# Marche de potentiel V0 -/+ hbar*omega_L/2 selon l'état de spin.
+# Dans le cas F < 0 < G, un seul état de spin peut être transmis.
+import numpy as np
+import matplotlib.pyplot as plt
+
+hbar = 1.055e-34
+e = 1.602e-19
+mn = 1.67e-27
+mu_n = 9.66e-27            # moment magnétique du neutron (J/T)
+
+V0 = 1e-3*e                # J
+B0 = 1.0                   # T
+hwL2 = mu_n*B0             # hbar*omega_L/2 = |gamma| hbar B0/2
+print("hbar omega_L / 2 = {:.2e} eV".format(hwL2/e))
+
+# Énergies telles que F < 0 < G: V0 - hbar wL/2 < E < V0 + hbar wL/2
+E = np.linspace(V0 - 0.999*hwL2, V0 + 0.999*hwL2, 1000)
+
+k = np.sqrt(2*mn*E)/hbar
+q = np.sqrt(2*mn*(E - V0 + hwL2))/hbar     # spin transmis: q^2 = G
+R = ((k - q)/(k + q))**2
+T = 4*k*q/(k + q)**2
+
+plt.figure("Polariseur à neutrons")
+plt.plot((E - V0)/hwL2, T, label='$T$ (spin transmis)')
+plt.plot((E - V0)/hwL2, R, label='$R$ (spin transmis)')
+plt.plot((E - V0)/hwL2, T/2, '--', label='taux de polarisation $T/2$')
+plt.xlabel(r'$(E-V_0)/(\\hbar\\omega_L/2)$')
+plt.legend()
+plt.show()
+
+i = np.argmin(abs(E - V0))
+print("Pour E = V0 : T = {:.4f}, taux de polarisation = {:.4f}".format(T[i], T[i]/2))
+` },
+  { g: 'td', nom: 'TD PS · Aimantation d\'un système', desc: 'entropie S(n) de N moments magnétiques', code: `# -*- coding: utf-8 -*-
+# TD PS (physique statistique) - Exercice Python: Aimantation d'un système
+# Entropie S(n) = k ln(Omega), Omega = N! / (((N-n)/2)! ((N+n)/2)!)
+# ln(p!) est calculé avec math.lgamma(p+1) pour éviter les très grands entiers.
+from math import lgamma, log
+import matplotlib.pyplot as plt
+
+N = 1000
+
+def lnfact(p):
+    return lgamma(p + 1)
+
+def S_sur_k(n):
+    return lnfact(N) - lnfact((N - n)/2) - lnfact((N + n)/2)
+
+def S_stirling(n):
+    # même calcul avec ln(p!) ~ p ln p - p
+    def st(p):
+        return p*log(p) - p if p > 0 else 0
+    return st(N) - st((N - n)/2) - st((N + n)/2)
+
+liste_n = list(range(-N, N + 1, 2))     # n et N ont la même parité
+S = [S_sur_k(n) for n in liste_n]
+S2 = [S_stirling(n) for n in liste_n]
+
+plt.figure("Entropie")
+plt.plot(liste_n, S, label='exact')
+plt.plot(liste_n, S2, '--', label='Stirling')
+plt.xlabel('$n = N_- - N_+$')
+plt.ylabel('$S/k$')
+plt.title('N = {} moments magnétiques'.format(N))
+plt.legend()
+plt.show()
+# S est maximale pour n = 0 (désordre maximal, U = 0) ; pour n > 0, l'énergie
+# U = n mu_B B0 est positive et dS/dU < 0: températures négatives.
+print("S max / (N k) =", max(S)/N, " ; ln 2 =", log(2))
+` },
+  { g: 'cours', nom: 'Équation de Poisson (2D)', desc: 'relaxation, équipotentielles et lignes de champ', code: `# -*- coding: utf-8 -*-
+# Cours - Résolution numérique de l'équation de Poisson (2D)
+#   d2V/dx2 + d2V/dy2 = -rho/epsilon0   (unités telles que epsilon0 = 1)
+# Maillage régulier N x N de pas h, méthode de relaxation:
+#   V[i,j] = (V[i+1,j] + V[i-1,j] + V[i,j+1] + V[i,j-1] + rho[i,j] h^2)/4
+import numpy as np
+import matplotlib.pyplot as plt
+
+L = 2.0              # largeur
+N = 50               # nombre de points du maillage
+h = L/(N-1)          # pas
+
+# Matrice des charges
+q = 5.0                  # charge totale
+rho0 = q/h**2            # charge en un point
+rho = np.zeros((N, N))   # matrice des charges remplie de zéros
+
+# Matrice initiale du potentiel (V = 0 sur les bords)
+V = np.zeros((N, N))
+
+# Points où placer les charges
+rho[10, 10] = rho0
+rho[25, 25] = -2*rho0
+
+iterations = 0
+seuil = 1e-8                 # seuil d'erreur
+erreur = 2*seuil             # valeur arbitraire pour initialiser l'erreur
+
+while iterations < 1e4 and erreur > seuil:
+    V_copie = np.copy(V)
+    # Mise à jour de tous les points intérieurs du maillage.
+    # Cette ligne fait le même calcul que les deux boucles
+    #   for j in range(1,N-1): for i in range(1,N-1): V[i,j] = 0.25*(...)
+    # mais beaucoup plus vite (les boucles prendraient des minutes ici).
+    V[1:N-1, 1:N-1] = 0.25*(V_copie[2:, 1:N-1] + V_copie[:N-2, 1:N-1]
+                            + V_copie[1:N-1, :N-2] + V_copie[1:N-1, 2:]
+                            + rho[1:N-1, 1:N-1]*h*h)
+    erreur = np.sum(np.abs(V - V_copie))/N**2
+    iterations += 1
+
+print("iterations =", iterations)
+
+# Tracé des équipotentielles
+x = np.linspace(0, L, N)
+y = np.linspace(0, L, N)
+Y, X = np.meshgrid(y, x)
+
+plt.figure("Équation de Poisson")
+CS = plt.contour(X, Y, V, 30)
+plt.colorbar(CS, shrink=0.8, extend='both')
+plt.gca().set_aspect('equal')
+plt.title('Équipotentielles : deux charges ponctuelles dans une boîte à V = 0')
+plt.show()
+
+# Champ électrique E = -grad V et lignes de champ
+dVx, dVy = np.gradient(V, x, y)
+plt.figure("Lignes de champ")
+plt.contour(X, Y, V, 30, cmap='coolwarm', linewidths=0.6)
+plt.streamplot(x, y, -dVx.T, -dVy.T, density=1.2, color='k', linewidth=0.7)
+plt.gca().set_aspect('equal')
+plt.title('Lignes de champ et équipotentielles')
+plt.show()
+` },
+  { g: 'cours', nom: 'Équation de la chaleur (1D)', desc: 'schéma d\'Euler explicite, stabilité', code: `# -*- coding: utf-8 -*-
+# Cours - Résolution numérique de l'équation de la chaleur (1D)
+# Barre de longueur L, T(0,t) = T0, T(L,t>0) = T1, T(x,0) = T0
+#   dT/dt = D d2T/dx2, schéma d'Euler explicite:
+#   T[i+1][j] = T[i][j] + alpha (T[i][j+1] + T[i][j-1] - 2 T[i][j]),
+#   alpha = D tau / h^2 ; le schéma n'est stable que si alpha <= 1/2.
+import matplotlib.pyplot as plt
+
+L = 1.0          # longueur (m)
+du = 1000        # durée (s)
+h = 0.02         # pas spatial (m)
+tau = 0.2        # pas temporel (s)
+D = 0.0005       # coefficient de diffusion thermique (m^2/s)
+T0 = 10          # température en x = 0
+T1 = 40          # température en x = L
+alpha = D*tau/(h*h)
+print("alpha =", alpha, "(stable si alpha <= 0,5)")
+
+Nx = int(L/h) + 1        # points x_j = j h, de 0 à L
+Nt = int(du/tau) + 1     # instants t_i = i tau, de 0 à du
+
+# conditions aux bords et initiales
+T = [[T1 if j == Nx-1 else T0 for j in range(Nx)] for i in range(Nt)]
+
+# boucle de calcul
+for i in range(Nt-1):
+    for j in range(1, Nx-1):
+        T[i+1][j] = T[i][j] + alpha*(T[i][j+1] + T[i][j-1] - 2*T[i][j])
+
+espace = [j*h for j in range(Nx)]
+
+plt.figure("Équation de la chaleur")
+plt.plot(espace, T[(Nt-1)//20], 'ys', linewidth=1)
+plt.plot(espace, T[(Nt-1)//4], 'r--', linewidth=3)
+plt.plot(espace, T[(Nt-1)//2], 'b-.', linewidth=3)
+plt.plot(espace, T[3*(Nt-1)//4], 'g:', linewidth=3)
+plt.plot(espace, T[-1], 'k', linewidth=3)
+plt.xlabel('longueur (m)', fontsize=14)
+plt.ylabel('température', fontsize=14)
+plt.legend(('t=50s', 't=250s', 't=500s', 't=750s', 't=1000s'), loc='upper left')
+plt.show()
+
+# Essai: avec tau = 0.5 s, alpha = 0,625 > 0,5 et le schéma diverge.
+` },
+  { g: 'cours', nom: 'Chauffage d\'une plaque (chaleur 2D)', desc: 'différences finies et solve_ivp', code: `# -*- coding: utf-8 -*-
+# Cours - Équation de la chaleur en 2D: chauffage d'une plaque de cuivre
+# Discrétisation en espace (différences finies), intégration en temps par solve_ivp.
+# L'applet ne permet pas les animations: on trace la plaque à plusieurs instants.
+import numpy as np
+import matplotlib.pyplot as plt
+from scipy.integrate import solve_ivp
+
+# Paramètres de la plaque
+e = 0.001         # épaisseur (m)
+delta = 0.01      # pas du maillage (m)
+Nx, Ny = 40, 30
+
+# Propriétés physiques du cuivre
+lambd = 401.0     # W/(m.K)
+c = 385.0         # J/(kg.K)
+rho = 8970.0      # kg/m^3
+
+# Puissance de chauffage, apportée sur 4 x 4 mailles au centre
+P = 1000.0        # W
+
+# Calcul des dérivées dT/dt (les bords restent à la température initiale)
+def Der(t, Y):
+    A = Y.reshape((Ny, Nx))       # A: tableau des températures
+    D = np.zeros((Ny, Nx))        # D: tableau des dT/dt
+    # conduction thermique
+    D[1:-1, 1:-1] = (A[:-2, 1:-1] + A[2:, 1:-1] + A[1:-1, :-2]
+                     + A[1:-1, 2:] - 4*A[1:-1, 1:-1])
+    D *= lambd/(rho*c*delta**2)
+    # terme de chauffage
+    Pvol = P/(16*delta**2*e)
+    D[Ny//2-2:Ny//2+2, Nx//2-2:Nx//2+2] += Pvol/(rho*c)
+    return D.reshape((Ny*Nx,))
+
+# Instants de calcul
+instants = [0, 10, 30, 60, 120]
+
+# Conditions initiales
+T0 = 300   # K
+A_ini = T0*np.ones((Ny, Nx))
+
+# Intégration des équations différentielles
+res = solve_ivp(Der, (0, 120), A_ini.reshape((Ny*Nx,)), t_eval=instants, method='RK45')
+
+fig, axes = plt.subplots(1, len(instants), figsize=(14, 3.4), num="Chauffage d'une plaque")
+for k, ax in enumerate(axes):
+    img = ax.imshow(res.y[:, k].reshape((Ny, Nx)), extent=[0, Nx*delta, 0, Ny*delta],
+                    cmap="jet", vmin=300, vmax=1200, origin='lower')
+    ax.set_title('t = {} s'.format(instants[k]))
+fig.colorbar(img, ax=axes, label='T (K)')
+plt.show()
+
+# Surface 3D au dernier instant
+X, Y = np.meshgrid(delta*np.arange(Nx), delta*np.arange(Ny))
+fig = plt.figure("Plaque en 3D")
+ax = fig.add_subplot(projection='3d')
+ax.plot_surface(X, Y, res.y[:, -1].reshape((Ny, Nx)), rstride=1, cstride=1,
+                cmap="jet", vmin=300, vmax=1200)
+ax.set_zlim(300, 1200)
+ax.set_title('t = 120 s')
+plt.show()
+` },
 ];
+const GROUPES = [['gen', 'Exemples généraux'], ['td', 'Exercices des TD'], ['cours', 'Programmes du cours']];
+let groupeOuvert = 'gen';
 function buildExamples() {
   const m = $('#exMenu');
-  m.innerHTML = EXAMPLES.map((e, i) => `<div data-ex="${i}">${esc(e.nom)}<small>${esc(e.desc)}</small></div>`).join('');
+  m.innerHTML = GROUPES.map(([g, titre]) => `<div class="grp${g === groupeOuvert ? ' ouvert' : ''}" data-g="${g}">${g === groupeOuvert ? '▾' : '▸'} ${esc(titre)}</div>` +
+    (g === groupeOuvert ? EXAMPLES.map((e, i) => (e.g || 'gen') === g ? `<div data-ex="${i}">${esc(e.nom)}<small>${esc(e.desc)}</small></div>` : '').join('') : '')).join('');
+  $$('[data-g]', m).forEach(d => d.onclick = () => { groupeOuvert = d.dataset.g; buildExamples(); });
   $$('[data-ex]', m).forEach(d => d.onclick = () => { const e = EXAMPLES[+d.dataset.ex]; $('#ddEx').classList.remove('open'); Ed.add(e.nom.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '') + '.py', e.code); });
 }
 
