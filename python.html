@@ -2301,7 +2301,7 @@ function buildExamples() {
   const m = $('#exMenu');
   m.innerHTML = GROUPES.map(([g, titre]) => `<div class="grp${g === groupeOuvert ? ' ouvert' : ''}" data-g="${g}">${g === groupeOuvert ? '▾' : '▸'} ${esc(titre)}</div>` +
     (g === groupeOuvert ? EXAMPLES.map((e, i) => (e.g || 'gen') === g ? `<div data-ex="${i}">${esc(e.nom)}<small>${esc(e.desc)}</small></div>` : '').join('') : '')).join('');
-  $$('[data-g]', m).forEach(d => d.onclick = () => { groupeOuvert = d.dataset.g; buildExamples(); });
+  $$('[data-g]', m).forEach(d => d.onclick = ev => { ev.stopPropagation(); groupeOuvert = d.dataset.g; buildExamples(); });
   $$('[data-ex]', m).forEach(d => d.onclick = () => { const e = EXAMPLES[+d.dataset.ex]; $('#ddEx').classList.remove('open'); Ed.add(e.nom.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '') + '.py', e.code); });
 }
 
