@@ -1,0 +1,340 @@
+<!doctype html>
+<html lang="fr" data-domaine="complements">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Les marées — MP* Malherbe</title>
+<link rel="stylesheet" href="complements.css">
+<link rel="stylesheet" href="domaines.css">
+<style>
+#hud { max-width: 50%; }
+</style>
+</head>
+<body>
+<script src="complements.js"></script>
+<script src="visite.js"></script>
+<script>
+"use strict";
+/* Les marées : champ de marée de la Lune et du Soleil, marée d'équilibre (modèle de Newton), vives-eaux et mortes-eaux,
+   bourrelet en avance dû aux frottements et éloignement de la Lune.
+   Champ de marée créé par un astre de masse M à la distance D, au point P de la Terre (rayon R) :
+     a_marée(P) = G M [ (r_astre − r_P)/|r_astre − r_P|³ − r_astre/|r_astre|³ ]  ≈  (G M R / D³) (3 cos²θ u_astre... )
+   Marée d'équilibre (dans le plan de l'équateur, sans déclinaison) :  h(φ) = A (3 cos²(φ − φ_astre) − 1)/2,
+   A_Lune = 0,36 m, A_Soleil = 0,16 m (rapport (M_S/M_L)(D_L/D_S)³ ≈ 0,46). Vue depuis le dessus du pôle Nord. */
+const C = Cadre("Les marées", "Marées");
+const ctx = C.ctx, el = C.el, fr = C.fr;
+const P = { vue: "lune", exag: 1, soleil: false, vecteurs: true, differentiel: true, retard: 0, vitJ: 1 };
+const JSID = 23.934, TLUNE = 27.32 * 24, TAN = 365.25 * 24;   // heures
+const AL = 0.36, AS = 0.165;
+let t = 0;                   // heures
+const histo = [];            // [t, h]
+
+// ---------------------------------------------------------------- la Terre vue du pôle Nord (texture polaire)
+const terre = document.createElement("canvas");
+(function () {
+  const n = 420; terre.width = terre.height = n; const g = terre.getContext("2d"), im = g.createImageData(n, n);
+  let s = 11; const r = () => { s = (s * 16807) % 2147483647; return s / 2147483647; };
+  const tab = Array.from({ length: 4 }, (_, o) => { const m = 6 << o; return { m, v: Array.from({ length: (m + 1) * (m + 1) }, r) }; });
+  const bruit = (x, y) => { let t = 0, a = 1, ta = 0; for (const { m, v } of tab) { const X = x * m, Y = y * m, i = Math.floor(X), j = Math.floor(Y), fx = X - i, fy = Y - j, sx = fx * fx * (3 - 2 * fx), sy = fy * fy * (3 - 2 * fy); const w = m + 1, at = (a2, b2) => v[Math.min(m, Math.max(0, b2)) * w + Math.min(m, Math.max(0, a2))]; const p = at(i, j), q = at(i + 1, j), c = at(i, j + 1), d = at(i + 1, j + 1); t += a * (p + (q - p) * sx + (c - p) * sy + (p - q - c + d) * sx * sy); ta += a; a *= 0.5; } return t / ta; };
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+    const x = (i + 0.5) / n * 2 - 1, y = (j + 0.5) / n * 2 - 1, rr = Math.hypot(x, y), p = (j * n + i) * 4;
+    if (rr > 1) { im.data[p + 3] = 0; continue; }
+    const b = bruit((x + 1) / 2, (y + 1) / 2);
+    const terreF = b > 0.53 + 0.05 * rr;
+    let c;
+    if (rr < 0.09 + 0.03 * b) c = [200, 215, 235];                         // banquise
+    else if (terreF) c = b > 0.62 ? [120, 105, 80] : [50 + 60 * b, 110 + 40 * b, 50];
+    else c = [12, 50 + 40 * rr, 120 + 60 * rr];
+    const ombre = 0.55 + 0.45 * Math.sqrt(1 - rr * rr);
+    im.data[p] = c[0] * ombre; im.data[p + 1] = c[1] * ombre; im.data[p + 2] = c[2] * ombre; im.data[p + 3] = 255;
+  }
+  g.putImageData(im, 0, 0);
+})();
+
+// ---------------------------------------------------------------- positions (référentiel géocentrique non tournant)
+const angTerre = () => 2 * Math.PI * t / JSID;            // rotation propre
+const angLune = () => 2 * Math.PI * t / TLUNE + 0.6;       // longitude de la Lune
+const angSoleil = () => Math.PI + 2 * Math.PI * t / TAN;   // direction du Soleil (à gauche au départ)
+const LONG_PORT = 0.3;
+function hauteur(phi, avecSoleil) {
+  const d = P.retard * Math.PI / 180;
+  let h = AL * (3 * Math.cos(phi - angLune() - d) ** 2 - 1) / 2;
+  if (avecSoleil) h += AS * (3 * Math.cos(phi - angSoleil() - d) ** 2 - 1) / 2;
+  return h;
+}
+const hPort = () => hauteur(angTerre() + LONG_PORT, P.soleil || P.vue === "vives");
+
+// ---------------------------------------------------------------- dessin
+function fond() {
+  ctx.fillStyle = "#020108"; ctx.fillRect(0, 0, C.W, C.H);
+  for (let k = 0; k < 300; k++) { const x = (k * 0.6180339 % 1) * C.W, y = (k * 0.7548777 % 1) * C.H; ctx.fillStyle = `rgba(255,255,255,${0.1 + 0.3 * ((k * 0.37) % 1)})`; ctx.fillRect(x, y, 1.2, 1.2); }
+}
+function fleche(x, y, dx, dy, col, larg) {
+  const L = Math.hypot(dx, dy); if (L < 2) return;
+  const ux = dx / L, uy = dy / L;
+  ctx.strokeStyle = col; ctx.fillStyle = col; ctx.lineWidth = larg || 2;
+  ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + dx - ux * 6, y + dy - uy * 6); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(x + dx, y + dy); ctx.lineTo(x + dx - ux * 9 - uy * 5, y + dy - uy * 9 + ux * 5); ctx.lineTo(x + dx - ux * 9 + uy * 5, y + dy - uy * 9 - ux * 5); ctx.fill();
+}
+function dessinerSysteme(cx, cy, R, dLune) {
+  const aL = angLune(), aS = angSoleil(), aT = angTerre(), soleil = P.soleil || P.vue === "vives";
+  // rayons du Soleil
+  const sx = Math.cos(aS), sy = -Math.sin(aS);
+  const g = ctx.createLinearGradient(cx + sx * C.W, cy + sy * C.W, cx, cy);
+  g.addColorStop(0, "rgba(255,200,80,0.18)"); g.addColorStop(1, "rgba(255,200,80,0)");
+  ctx.fillStyle = g; ctx.fillRect(0, 0, C.W, C.H);
+  const bordX = Math.max(70, Math.min(C.W * 0.6, cx + sx * Math.min(C.W, C.H) * 0.47)), bordY = Math.max(110, Math.min(C.H - 70, cy + sy * Math.min(C.W, C.H) * 0.47));
+  C.halo(bordX, bordY, 40, "rgba(255,220,100,0.9)", 1);
+  ctx.fillStyle = "#ffe600"; ctx.font = "600 13px system-ui"; ctx.textAlign = "center"; ctx.fillText("vers le Soleil", bordX, bordY + 56);
+  // océan déformé (enveloppe), exagéré
+  const k = R * 0.42 * P.exag;
+  ctx.beginPath();
+  for (let i = 0; i <= 240; i++) {
+    const phi = i / 240 * 2 * Math.PI, h = hauteur(phi, soleil), r = R * 1.04 + k * h / AL;
+    const x = cx + r * Math.cos(phi), y = cy - r * Math.sin(phi);
+    if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y);
+  }
+  ctx.closePath();
+  const go = ctx.createRadialGradient(cx, cy, R, cx, cy, R * 1.5);
+  go.addColorStop(0, "rgba(0,200,255,0.75)"); go.addColorStop(1, "rgba(0,120,255,0.35)");
+  ctx.fillStyle = go; ctx.shadowColor = "#00f0ff"; ctx.shadowBlur = 18; ctx.fill(); ctx.shadowBlur = 0;
+  ctx.strokeStyle = "#7ff9ff"; ctx.lineWidth = 1.5; ctx.stroke();
+  // Terre qui tourne
+  ctx.save(); ctx.translate(cx, cy); ctx.rotate(-aT); ctx.drawImage(terre, -R, -R, 2 * R, 2 * R); ctx.restore();
+  // côté nuit
+  ctx.save(); ctx.beginPath(); ctx.arc(cx, cy, R, 0, 2 * Math.PI); ctx.clip();
+  const gn = ctx.createLinearGradient(cx + sx * R * 0.15, cy + sy * R * 0.15, cx - sx * R * 0.25, cy - sy * R * 0.25);
+  gn.addColorStop(0, "rgba(0,0,10,0)"); gn.addColorStop(1, "rgba(0,0,10,0.6)");
+  ctx.fillStyle = gn; ctx.fillRect(cx - R, cy - R, 2 * R, 2 * R); ctx.restore();
+  // port
+  const ap = aT + LONG_PORT, px = cx + R * Math.cos(ap), py = cy - R * Math.sin(ap);
+  C.halo(px, py, 12, "rgba(255,43,214,1)", 1);
+  ctx.fillStyle = "#ff2bd6"; ctx.beginPath(); ctx.arc(px, py, 4.5, 0, 6.2832); ctx.fill();
+  ctx.fillStyle = "#ff8cf0"; ctx.font = "600 12px system-ui"; ctx.fillText("port", px + 22 * Math.cos(ap), py - 22 * Math.sin(ap) + 4);
+  // Lune
+  const lx = cx + dLune * Math.cos(aL), ly = cy - dLune * Math.sin(aL), rl = R * 0.27;
+  const gl = ctx.createRadialGradient(lx + rl * 0.5 * Math.cos(aS), ly - rl * 0.5 * Math.sin(aS), rl * 0.1, lx, ly, rl);
+  gl.addColorStop(0, "#f2f0ea"); gl.addColorStop(1, "#6d6a66");
+  C.halo(lx, ly, rl * 2.2, "rgba(220,220,255,0.35)", 1);
+  ctx.fillStyle = gl; ctx.beginPath(); ctx.arc(lx, ly, rl, 0, 6.2832); ctx.fill();
+  ctx.fillStyle = "#e8e6ff"; ctx.font = "600 13px system-ui"; ctx.fillText("Lune", lx, ly + rl + 18);
+  return { lx, ly };
+}
+function vecteursMaree(cx, cy, R, dLune) {
+  // champ de marée lunaire (et solaire) à la surface : composantes radiale et tangentielle, ∝ (3 cos²θ − 1)u_r − 3 sinθ cosθ u_θ...
+  const aL = angLune(), aS = angSoleil(), soleil = P.soleil || P.vue === "vives";
+  const n = 16, L = R * 0.36;
+  for (let i = 0; i < n; i++) {
+    const phi = i / n * 2 * Math.PI, x = cx + R * 1.02 * Math.cos(phi), y = cy - R * 1.02 * Math.sin(phi);
+    let ax = 0, ay = 0;
+    const terme = (ang, A) => {
+      const c = Math.cos(phi - ang), s = Math.sin(phi - ang);
+      // accélération de marée : (GM R/D³) [2 cos θ u_r − sin θ u_θ] projetée (θ : angle à l'astre)
+      const ar = 2 * c * c - s * s, at = -3 * s * c;
+      const ux = Math.cos(phi), uy = Math.sin(phi), tx = -Math.sin(phi), ty = Math.cos(phi);
+      ax += A * (ar * ux + at * tx); ay += A * (ar * uy + at * ty);
+    };
+    if (P.differentiel) { terme(aL, 1); if (soleil) terme(aS, AS / AL); }
+    fleche(x, y, ax * L * 0.5, -ay * L * 0.5, "#ffe600", 2.2);
+  }
+  if (!P.differentiel) {
+    // accélérations « absolues » dues à la Lune en trois points alignés
+    for (const [f, lab] of [[1, "A"], [0, "O"], [-1, "B"]]) {
+      const x = cx + f * R * Math.cos(aL), y = cy - f * R * Math.sin(aL);
+      const D = dLune / R, g = 1 / ((D - f) * (D - f)) / (1 / (D * D));
+      fleche(x, y, Math.cos(aL) * L * 1.1 * g, -Math.sin(aL) * L * 1.1 * g, f === 0 ? "#39ff14" : "#ff6a00", 3);
+      ctx.fillStyle = "#fff"; ctx.font = "700 14px system-ui"; ctx.fillText(lab, x - 14 * Math.sin(aL), y - 14 * Math.cos(aL));
+    }
+  }
+}
+function graphe(x0, y0, w, h, duree, titre) {
+  ctx.fillStyle = "rgba(5,3,14,0.85)"; ctx.strokeStyle = "rgba(255,43,214,0.55)"; ctx.beginPath(); ctx.roundRect(x0, y0, w, h, 8); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = "#ff8cf0"; ctx.font = "600 12.5px system-ui"; ctx.textAlign = "left"; ctx.fillText(titre, x0 + 10, y0 + 18);
+  const gx = x0 + 44, gw = w - 56, gy = y0 + h / 2 + 8, gh = (h - 46) / 2, hm = 0.62;
+  ctx.strokeStyle = "rgba(255,255,255,0.25)"; ctx.beginPath(); ctx.moveTo(gx, gy); ctx.lineTo(gx + gw, gy); ctx.stroke();
+  ctx.fillStyle = "#b9b0d8"; ctx.font = "11px system-ui"; ctx.textAlign = "right";
+  for (const v of [-0.5, 0, 0.5]) ctx.fillText((v > 0 ? "+" : "") + fr(v, 1) + " m", gx - 4, gy - v / hm * gh + 4);
+  const soleil = P.soleil || P.vue === "vives";
+  ctx.strokeStyle = "#00f0ff"; ctx.lineWidth = 2; ctx.shadowColor = "#00f0ff"; ctx.shadowBlur = 6; ctx.beginPath();
+  const t0 = t;
+  for (let i = 0; i <= gw; i++) {
+    const tt = t0 - duree + duree * i / gw;
+    const sv = t; t = tt; const hh = hauteur(angTerre() + LONG_PORT, soleil); t = sv;
+    const X = gx + i, Y = gy - hh / hm * gh;
+    if (i) ctx.lineTo(X, Y); else ctx.moveTo(X, Y);
+  }
+  ctx.stroke(); ctx.shadowBlur = 0;
+  ctx.fillStyle = "#ff2bd6"; ctx.beginPath(); ctx.arc(gx + gw, gy - hPort() / hm * gh, 5, 0, 6.2832); ctx.fill();
+  ctx.fillStyle = "#b9b0d8"; ctx.textAlign = "center";
+  const pasG = duree > 100 ? 24 * 5 : 12, unite = duree > 100 ? "j" : "h";
+  for (let k = 0; k <= duree; k += pasG) ctx.fillText("−" + (unite === "j" ? k / 24 : k) + " " + unite, gx + gw - k / duree * gw, y0 + h - 6);
+  return { gx, gw, gy, gh };
+}
+let hudC = 0;
+function dessiner(dt) {
+  fond();
+  const zoneW = C.W * (P.vue === "frein" ? 0.6 : 0.62);
+  const R = Math.min(zoneW, C.H) * 0.17, cx = zoneW * 0.5 + 10, cy = C.H * 0.47, dLune = Math.min(zoneW, C.H) * 0.4;
+  if (P.vue === "frein") { dessinerFrein(); if (hudC++ % 6 === 0) majHud(); return; }
+  dessinerSysteme(cx, cy, R, dLune);
+  if (P.vecteurs) vecteursMaree(cx, cy, R, dLune);
+  const gw = C.W - zoneW - 30;
+  if (P.vue === "vives") {
+    graphe(zoneW + 10, 20, gw, 240, 30 * 24, "Hauteur d'eau au port: 30 derniers jours");
+    // phase de la Lune
+    const ph = ((angLune() - angSoleil()) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI);
+    dessinerPhase(zoneW + 10 + gw / 2, 340, 46, ph);
+  } else graphe(zoneW + 10, 20, gw, 240, 3 * 24, "Hauteur d'eau au port: 3 derniers jours");
+  // jauge du port
+  const jx = zoneW + 10 + gw / 2, jy = C.H - 200;
+  if (P.vue !== "vives") {
+    ctx.fillStyle = "rgba(5,3,14,0.85)"; ctx.strokeStyle = "rgba(255,43,214,0.55)"; ctx.beginPath(); ctx.roundRect(jx - 130, jy - 70, 260, 210, 8); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = "#ff8cf0"; ctx.font = "600 12.5px system-ui"; ctx.textAlign = "center"; ctx.fillText("Au port (marée d'équilibre)", jx, jy - 50);
+    // quai
+    ctx.fillStyle = "#5a5560"; ctx.fillRect(jx - 110, jy - 30, 60, 150);
+    const hh = hPort(), ye = jy + 50 - hh / 0.6 * 70;
+    const gwv = ctx.createLinearGradient(0, ye, 0, jy + 120); gwv.addColorStop(0, "rgba(0,200,255,0.85)"); gwv.addColorStop(1, "rgba(0,60,160,0.9)");
+    ctx.fillStyle = gwv; ctx.beginPath(); ctx.moveTo(jx - 50, ye);
+    for (let x = jx - 50; x <= jx + 110; x += 4) ctx.lineTo(x, ye + 3 * Math.sin(x * 0.08 + t * 3));
+    ctx.lineTo(jx + 110, jy + 120); ctx.lineTo(jx - 50, jy + 120); ctx.fill();
+    // bateau
+    ctx.fillStyle = "#ffe600"; ctx.beginPath(); ctx.moveTo(jx + 10, ye - 2); ctx.lineTo(jx + 70, ye - 2); ctx.lineTo(jx + 60, ye + 10); ctx.lineTo(jx + 18, ye + 10); ctx.fill();
+    ctx.strokeStyle = "#fff"; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(jx + 38, ye - 2); ctx.lineTo(jx + 38, ye - 36); ctx.stroke();
+    ctx.fillStyle = "#ff2bd6"; ctx.beginPath(); ctx.moveTo(jx + 40, ye - 34); ctx.lineTo(jx + 62, ye - 8); ctx.lineTo(jx + 40, ye - 8); ctx.fill();
+    ctx.fillStyle = "#cfc8e8"; ctx.font = "12px system-ui";
+    ctx.fillText("h = " + (hh >= 0 ? "+" : "") + fr(hh * 100, 0) + " cm", jx + 40, jy + 112);
+  }
+  if (hudC++ % 6 === 0) majHud();
+}
+function dessinerPhase(x, y, r, ph) {
+  ctx.fillStyle = "#cfc8e8"; ctx.font = "600 12.5px system-ui"; ctx.textAlign = "center";
+  const noms = ["nouvelle Lune", "premier quartier", "pleine Lune", "dernier quartier"];
+  const k = Math.round(ph / (Math.PI / 2)) % 4;
+  ctx.fillText("Phase de la Lune: " + (Math.abs(ph - k * Math.PI / 2) < 0.35 || Math.abs(ph - 2 * Math.PI) < 0.35 ? noms[k] : "…"), x, y - r - 14);
+  ctx.fillStyle = "#1a1a24"; ctx.beginPath(); ctx.arc(x, y, r, 0, 6.2832); ctx.fill();
+  // partie éclairée vue depuis la Terre (ph = 0 : nouvelle Lune, π : pleine Lune)
+  const croissante = ph < Math.PI, kx = r * Math.cos(ph) * (croissante ? 1 : -1);
+  ctx.fillStyle = "#eeeae0"; ctx.beginPath();
+  ctx.arc(x, y, r, -Math.PI / 2, Math.PI / 2, !croissante);
+  for (let k = 0; k <= 40; k++) { const u = Math.PI / 2 - k / 40 * Math.PI; ctx.lineTo(x + kx * Math.cos(u), y + r * Math.sin(u)); }
+  ctx.closePath(); ctx.fill();
+  ctx.fillStyle = "#b9b0d8"; ctx.font = "12px system-ui";
+  const vives = Math.abs(Math.cos(ph)) > 0.85;
+  ctx.fillStyle = vives ? "#ffe600" : Math.abs(Math.cos(ph)) < 0.35 ? "#00f0ff" : "#b9b0d8";
+  ctx.fillText(vives ? "Soleil et Lune alignés: vives-eaux" : Math.abs(Math.cos(ph)) < 0.35 ? "Soleil et Lune en quadrature: mortes-eaux" : "", x, y + r + 22);
+}
+// ---------------------------------------------------------------- vue : frottements et éloignement de la Lune
+function dessinerFrein() {
+  const cx = C.W * 0.26, cy = C.H * 0.42, R = Math.min(C.W, C.H) * 0.15, dL = Math.min(C.W * 0.55, C.H) * 0.52;
+  const d = Math.max(P.retard, 3) * Math.PI / 180 * 3;   // décalage exagéré pour la lisibilité
+  const aL = 0;
+  // océan en avance
+  ctx.beginPath();
+  for (let i = 0; i <= 240; i++) { const phi = i / 240 * 2 * Math.PI, h = (3 * Math.cos(phi - aL - d) ** 2 - 1) / 2, r = R * (1.06 + 0.4 * h); const x = cx + r * Math.cos(phi), y = cy - r * Math.sin(phi); if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y); }
+  ctx.closePath(); ctx.fillStyle = "rgba(0,170,255,0.55)"; ctx.shadowColor = "#00f0ff"; ctx.shadowBlur = 16; ctx.fill(); ctx.shadowBlur = 0;
+  ctx.save(); ctx.translate(cx, cy); ctx.rotate(-angTerre()); ctx.drawImage(terre, -R, -R, 2 * R, 2 * R); ctx.restore();
+  // sens de rotation de la Terre
+  ctx.strokeStyle = "#39ff14"; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.arc(cx, cy, R * 0.55, -0.3, -1.6, true); ctx.stroke();
+  fleche(cx + R * 0.55 * Math.cos(1.6), cy - R * 0.55 * Math.sin(1.6), -10, 4, "#39ff14", 2.5);
+  // Lune et son orbite
+  const lx = cx + dL, ly = cy;
+  ctx.strokeStyle = "rgba(255,255,255,0.18)"; ctx.setLineDash([4, 6]); ctx.beginPath(); ctx.arc(cx, cy, dL, -0.5, 0.5); ctx.stroke(); ctx.setLineDash([]);
+  const gl = ctx.createRadialGradient(lx - 8, ly - 8, 2, lx, ly, R * 0.3); gl.addColorStop(0, "#f2f0ea"); gl.addColorStop(1, "#6d6a66");
+  ctx.fillStyle = gl; ctx.beginPath(); ctx.arc(lx, ly, R * 0.3, 0, 6.2832); ctx.fill();
+  fleche(lx, ly, 0, -70, "#e8e6ff", 2);
+  ctx.fillStyle = "#e8e6ff"; ctx.font = "600 13px system-ui"; ctx.textAlign = "center"; ctx.fillText("Lune (vitesse orbitale)", lx, ly - 80);
+  // attractions des deux bourrelets sur la Lune
+  const b1x = cx + R * 1.3 * Math.cos(d), b1y = cy - R * 1.3 * Math.sin(d), b2x = cx - R * 1.3 * Math.cos(d), b2y = cy + R * 1.3 * Math.sin(d);
+  C.halo(b1x, b1y, 14, "rgba(255,230,0,1)", 1); C.halo(b2x, b2y, 14, "rgba(255,230,0,1)", 1);
+  ctx.strokeStyle = "rgba(255,230,0,0.5)"; ctx.setLineDash([3, 4]);
+  ctx.beginPath(); ctx.moveTo(b1x, b1y); ctx.lineTo(lx, ly); ctx.moveTo(b2x, b2y); ctx.lineTo(lx, ly); ctx.stroke(); ctx.setLineDash([]);
+  const u1 = [b1x - lx, b1y - ly], n1 = Math.hypot(...u1), u2 = [b2x - lx, b2y - ly], n2 = Math.hypot(...u2);
+  const f1 = 1 / (n1 * n1) / (1 / (dL * dL)), f2 = 1 / (n2 * n2) / (1 / (dL * dL));
+  fleche(lx, ly, u1[0] / n1 * 70 * f1, u1[1] / n1 * 70 * f1, "#ffe600", 2.5);
+  fleche(lx, ly, u2[0] / n2 * 70 * f2, u2[1] / n2 * 70 * f2, "#ff6a00", 2.5);
+  const tx = u1[1] / n1 * 70 * f1 + u2[1] / n2 * 70 * f2;
+  fleche(lx + 26, ly, 0, tx * 6, "#ff2bd6", 3.5);
+  ctx.fillStyle = "#ff2bd6"; ctx.textAlign = "left"; ctx.fillText("force tangentielle résultante (×6)", lx + 34, ly + 30);
+  ctx.fillStyle = "#ffe600"; ctx.textAlign = "center"; ctx.fillText("bourrelet en avance", b1x + 10, b1y - 22);
+  ctx.fillStyle = "#cfc8e8"; ctx.font = "12px system-ui"; ctx.fillText("décalage δ exagéré", cx, cy + R * 1.75);
+  // frise de l'histoire Terre-Lune
+  const x0 = C.W * 0.6, w = C.W - x0 - 24, y0 = C.H * 0.6, h = C.H * 0.34;
+  ctx.fillStyle = "rgba(5,3,14,0.85)"; ctx.strokeStyle = "rgba(255,43,214,0.55)"; ctx.beginPath(); ctx.roundRect(x0, y0, w, h, 8); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = "#ff8cf0"; ctx.font = "600 12.5px system-ui"; ctx.textAlign = "left"; ctx.fillText("Durée du jour au cours des temps géologiques", x0 + 10, y0 + 18);
+  const D = [[-1.4, 18.7, "sédiments: 18,7 h"], [-0.62, 21.9, ""], [-0.4, 22, "coraux: 400 jours par an"], [0, 24, "aujourd'hui"]];
+  const gx = x0 + 40, gw = w - 56, gy = y0 + h - 30, gh = h - 62, X = a => gx + (a + 1.5) / 1.5 * gw, Y = j => gy - (j - 17) / 8 * gh;
+  ctx.strokeStyle = "rgba(255,255,255,0.3)"; ctx.beginPath(); ctx.moveTo(gx, gy - gh); ctx.lineTo(gx, gy); ctx.lineTo(gx + gw, gy); ctx.stroke();
+  ctx.fillStyle = "#b9b0d8"; ctx.font = "11px system-ui"; ctx.textAlign = "center";
+  for (const a of [-1.5, -1, -0.5, 0]) ctx.fillText(fr(a, 1) + " Ga", X(a), gy + 13);
+  ctx.textAlign = "right"; for (const j of [18, 20, 22, 24]) ctx.fillText(j + " h", gx - 4, Y(j) + 4);
+  ctx.strokeStyle = "#00f0ff"; ctx.lineWidth = 2; ctx.setLineDash([4, 4]); ctx.beginPath(); D.forEach(([a, j], k) => k ? ctx.lineTo(X(a), Y(j)) : ctx.moveTo(X(a), Y(j))); ctx.stroke(); ctx.setLineDash([]);
+  ctx.textAlign = "left";
+  for (const [a, j, n] of D) { C.halo(X(a), Y(j), 7, "rgba(255,43,214,1)", 1); ctx.fillStyle = "#cfc8e8"; ctx.textAlign = a > -0.2 ? "right" : "left"; ctx.fillText(n, X(a) + (a > -0.2 ? -8 : 8), Y(j) + (a > -0.2 ? -8 : 4)); }
+  C.hud.innerHTML = `<span class="grand">Les frottements freinent la Terre et éloignent la Lune</span><br>la Lune s'éloigne de <span class="v">3,8</span> cm par an (mesuré par laser) · le jour s'allonge de <span class="v">2,3</span> ms par siècle`;
+}
+function majHud() {
+  if (P.vue === "frein") return;
+  const jour = Math.floor(t / 24), heure = t % 24;
+  C.hud.innerHTML = `<span class="grand">${P.vue === "vives" ? "La Lune et le Soleil: vives-eaux et mortes-eaux" : "La marée lunaire: deux marées hautes par jour"}</span><br>jour <span class="v">${jour}</span>, <span class="v">${fr(heure, 1)}</span> h · hauteur au port: <span class="v">${hPort() >= 0 ? "+" : ""}${fr(hPort() * 100, 0)}</span> cm (marée d'équilibre, en pleine mer)<br>déformation de l'océan exagérée environ 10⁵ fois · distances non à l'échelle`;
+}
+function pas(dt) { V.avancer(dt); t += dt * (P.vue === "vives" ? 30 : 4) * P.vitJ; }
+
+// ---------------------------------------------------------------- panneau
+C.note(C.pan, "La Lune et le Soleil déforment légèrement l'océan. La Terre tourne sous ces deux bourrelets: un port passe par deux marées hautes et deux marées basses par jour. Vue depuis le dessus du pôle Nord.").style.fontStyle = "normal";
+const ETAPES = [
+  { t: "Deux bourrelets", vue: "lune", soleil: false, vec: true, diff: true, d: 12,
+    x: "L'attraction de la Lune déforme l'océan en un ellipsoïde, avec <b>deux bourrelets</b>: l'un tourné vers la Lune, l'autre à l'opposé. La Terre tourne sur elle-même en un jour sous ces bourrelets: le port (point magenta) les traverse deux fois par jour, d'où deux pleines mers et deux basses mers par jour." },
+  { t: "Pourquoi un bourrelet du côté opposé?", vue: "lune", diff: false, d: 14,
+    x: "La Lune attire plus fortement le point A, proche, que le centre O de la Terre, et plus faiblement le point B, éloigné (flèches). La Terre entière « tombe » vers la Lune avec l'accélération de son centre: dans le référentiel de la Terre, on retranche cette accélération. A est alors tiré vers la Lune, et B est tiré <b>à l'opposé</b>: il « reste en arrière »." },
+  { t: "Le champ de marée", vue: "lune", diff: true, d: 12,
+    x: "Une fois l'accélération du centre retranchée, il reste le <b>champ de marée</b> (flèches jaunes): il étire la Terre selon l'axe Terre-Lune et la comprime sur les côtés. Il est minuscule: 10⁻⁷ g. Mais, appliqué à tout l'océan, il soulève une marée d'équilibre de 36 cm environ." },
+  { t: "Une marée toutes les 12 h 25", vue: "lune", d: 12,
+    x: "Pendant que la Terre fait un tour, la Lune avance sur son orbite (un tour en 27 jours): il faut 24 h 50 min pour retrouver la Lune au même endroit. Les pleines mers se succèdent donc toutes les <b>12 h 25 min</b> et arrivent chaque jour 50 minutes plus tard (courbe en haut à droite)." },
+  { t: "Le Soleil s'en mêle", vue: "vives", d: 14,
+    x: "Le Soleil crée lui aussi une marée, deux fois plus faible environ (il est 27 millions de fois plus massif que la Lune, mais 390 fois plus loin, et le champ de marée varie en M/D³). Quand le Soleil et la Lune sont alignés (nouvelle et pleine Lune), les marées s'ajoutent: ce sont les <b>vives-eaux</b>. En quadrature (premier et dernier quartiers), elles se contrarient: les <b>mortes-eaux</b>." },
+  { t: "Le bourrelet en avance", vue: "frein", retard: 3, d: 14,
+    x: "La Terre tourne plus vite que la Lune ne tourne autour d'elle; les frottements de l'océan sur les fonds entraînent les bourrelets un peu <b>en avance</b> sur la direction de la Lune. Le bourrelet proche tire la Lune vers l'avant plus que le bourrelet lointain ne la tire vers l'arrière: la Lune gagne du moment cinétique et <b>s'éloigne</b>; la Terre en perd et <b>ralentit</b>." },
+  { t: "Des jours de plus en plus longs", vue: "frein", d: 12,
+    x: "Le jour s'allonge de 2,3 ms par siècle. Les stries de croissance de coraux fossiles montrent qu'il y a 400 millions d'années l'année comptait environ 400 jours de 22 heures. Dans un avenir très lointain, la Terre tournerait en un mois, en présentant toujours la même face à la Lune, comme la Lune le fait déjà vis-à-vis de la Terre: c'est la <b>rotation synchrone</b>." },
+];
+function appliquer(e) {
+  if (e.vue) rVue.fixer(e.vue);
+  if (e.soleil !== undefined) { P.soleil = e.soleil; cSol.checked = e.soleil; }
+  if (e.vec !== undefined) { P.vecteurs = e.vec; cVec.checked = e.vec; }
+  if (e.diff !== undefined) { P.differentiel = e.diff; cDif.checked = e.diff; }
+  if (e.retard !== undefined) cRet.fixer(e.retard);
+  C.lecture = true; C.majLecture();
+}
+const V = Visite(C, ETAPES, appliquer);
+V.bouton();
+const s1 = C.section("Vue");
+const rVue = C.radios(s1, [["lune", "La marée lunaire"], ["vives", "Lune et Soleil: vives-eaux, mortes-eaux (sur un mois)"], ["frein", "Frottements: la Lune s'éloigne"]], P, "vue");
+const s2 = C.section("Affichage");
+const cSol = C.caseC(s2, "Ajouter la marée solaire", P, "soleil");
+const cVec = C.caseC(s2, "Flèches du champ de marée", P, "vecteurs");
+const cDif = C.caseC(s2, "Accélérations relatives au centre de la Terre (sinon: attraction de la Lune en A, O, B)", P, "differentiel");
+C.curseur(s2, "Exagération de la déformation", P, "exag", 0.2, 2, 0.05, v => "×" + fr(v, 2));
+const cRet = C.curseur(s2, "Avance du bourrelet δ", P, "retard", 0, 20, 0.5, v => fr(v, 1) + "°");
+C.curseur(s2, "Vitesse", P, "vitJ", 0.1, 4, 0.1, v => "×" + fr(v, 1));
+C.temps(() => { t = 0; }, { vitesse: false });
+const q = Comprendre(C);
+q("Le champ de marée",
+  "Dans le référentiel géocentrique, en translation par rapport à un référentiel galiléen, une masse m à la surface subit l'attraction de la Lune et la force d'inertie d'entraînement −m a(O), où a(O) est l'accélération du centre de la Terre, due à la Lune. La somme est la force de marée:" +
+  "<span class='fbloc'>a<sub>marée</sub>(P) = G M<sub>L</sub> [ PL/PL³ − OL/OL³ ]</span>" +
+  "Au premier ordre en R/D, au point repéré par l'angle θ avec la direction de la Lune: composante radiale <span class='f'>(G M<sub>L</sub> R/D³)(3cos²θ − 1)</span>, orthoradiale <span class='f'>−(3/2)(G M<sub>L</sub> R/D³) sin 2θ</span>. L'ordre de grandeur, G M<sub>L</sub>R/D³ ≈ 1,1·10<sup>−6</sup> m/s², vaut 10<sup>−7</sup> g.");
+q("La marée d'équilibre",
+  "Si l'océan avait le temps de s'équilibrer, sa surface serait une équipotentielle du champ « pesanteur + marée ». Le potentiel de marée vaut <span class='f'>−(G M<sub>L</sub> R²/2D³)(3cos²θ − 1)</span>, d'où une surélévation" +
+  "<span class='fbloc'>h(θ) = (M<sub>L</sub>/M<sub>T</sub>)(R/D)³ R (3cos²θ − 1)/2</span>" +
+  "soit une amplitude de 36 cm pour la Lune et 16 cm pour le Soleil. Les marées réelles diffèrent beaucoup: l'océan n'a pas le temps de suivre, les continents le cloisonnent, et les ondes de marée résonnent dans certains bassins. En baie du Mont-Saint-Michel, le marnage dépasse 14 m; en Méditerranée, il ne fait que quelques dizaines de centimètres.");
+q("Pourquoi le Soleil compte deux fois moins",
+  "Le champ de marée varie en M/D³. Pour le Soleil: M<sub>S</sub>/M<sub>L</sub> ≈ 2,7·10⁷ et D<sub>S</sub>/D<sub>L</sub> ≈ 390, d'où un rapport (2,7·10⁷)/(390)³ ≈ 0,46. L'attraction du Soleil sur la Terre est pourtant 180 fois plus forte que celle de la Lune: c'est sa <b>variation</b> sur la taille de la Terre qui compte.");
+q("La Lune s'éloigne",
+  "Le système Terre-Lune est isolé (en première approximation): son moment cinétique se conserve. Le couple exercé par le bourrelet en avance freine la rotation propre de la Terre et accélère la Lune sur son orbite: elle passe sur une orbite plus haute (pour une orbite circulaire, le moment cinétique croît comme √D). Les réflecteurs déposés par les missions Apollo permettent de mesurer la distance Terre-Lune au centimètre près par télémétrie laser: elle augmente de 3,8 cm par an.");
+q("Ce que montre la simulation",
+  "La vue est prise depuis le dessus du pôle Nord, dans le référentiel géocentrique: la Terre tourne en un jour sidéral, la Lune en 27,3 jours, la direction du Soleil en un an. La marée calculée est la marée d'équilibre dans le plan de l'équateur (sans déclinaison de la Lune, qui crée l'inégalité diurne). La déformation de l'océan est exagérée environ cent mille fois, et la Lune est dessinée beaucoup plus près qu'en réalité (60 rayons terrestres).");
+C.ajuster();
+C.demarrer(pas, dessiner);
+</script>
+<script src="mobile.js"></script>
+</body>
+</html>

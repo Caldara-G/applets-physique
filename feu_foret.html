@@ -1,0 +1,624 @@
+<!doctype html>
+<html lang="fr" data-domaine="complements">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Feu de forêt et percolation — MP* Malherbe</title>
+<link rel="stylesheet" href="complements.css">
+<link rel="stylesheet" href="domaines.css">
+<style>
+#hud { max-width: 52%; }
+#gl { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
+</style>
+</head>
+<body>
+<script src="complements.js"></script>
+<script src="visite.js"></script>
+<script>
+"use strict";
+/* Feu de forêt et percolation, sur un paysage en relief généré au hasard (bruit fractal, rivières tracées
+   selon la plus grande pente, lacs, villages reliés par des routes).
+   Modèle : automate cellulaire sur une grille N × N. Une cellule boisée porte un arbre avec la probabilité p (densité).
+   Un arbre en feu enflamme chacun de ses voisins avec une probabilité qui dépend du combustible, du vent et de la pente.
+   Mode « percolation pure » : 4 voisins, probabilité 1, ni vent ni pente : le feu traverse la forêt (au sens d'un
+   amas infini) si et seulement si p dépasse le seuil de percolation de sites du réseau carré, p_c ≈ 0,5927. */
+const C = Cadre("Feu de forêt et percolation", "Feu de forêt");
+const ctx = C.ctx, el = C.el, fr = C.fr;
+const N = 128, NN = N * N, TAILLE = 20, DX = TAILLE / N, HAUT = 2.6;
+const P = { p: 0.65, mode: "realiste", vent: 0.6, dirVent: 0, pente: true, outil: "allumer", cadence: 10, rayonEau: 4, graine: 1 };
+// types de sol
+const FORET = 0, PRAIRIE = 1, EAU = 2, ROCHE = 3, VILLAGE = 4, ROUTE = 5;
+// états
+const INTACT = 0, FEU = 1, BRULE = 2, COUPE = 3, MOUILLE = 4;
+let haut = new Float32Array(NN), type = new Uint8Array(NN), arbre = new Uint8Array(NN), maison = new Uint8Array(NN);
+let etat = new Uint8Array(NN), minut = new Uint8Array(NN), braise = new Float32Array(NN), alea = new Float32Array(NN);
+let nArbres = 0, nMaisons = 0;
+
+// ---------------------------------------------------------------- génération du paysage
+let graine = 1;
+const rnd = () => { graine = (graine * 16807) % 2147483647; return (graine - 1) / 2147483646; };
+function bruitTable(n) { const t = new Float32Array((n + 1) * (n + 1)); for (let k = 0; k < t.length; k++) t[k] = rnd(); return t; }
+function fbm(octaves, base) {
+  const out = new Float32Array(NN); let amp = 1, tot = 0;
+  for (let o = 0; o < octaves; o++) {
+    const n = base << o, tab = bruitTable(n);
+    for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+      const x = i / N * n, y = j / N * n, x0 = Math.floor(x), y0 = Math.floor(y), fx = x - x0, fy = y - y0;
+      const sx = fx * fx * (3 - 2 * fx), sy = fy * fy * (3 - 2 * fy), w = n + 1;
+      const a = tab[y0 * w + x0], b = tab[y0 * w + x0 + 1], c = tab[(y0 + 1) * w + x0], d = tab[(y0 + 1) * w + x0 + 1];
+      out[j * N + i] += amp * (a + (b - a) * sx + (c - a) * sy + (a - b - c + d) * sx * sy);
+    }
+    tot += amp; amp *= 0.5;
+  }
+  for (let k = 0; k < NN; k++) out[k] /= tot;
+  return out;
+}
+function generer() {
+  graine = (P.graine * 7919) % 2147483646 + 1;
+  const h = fbm(6, 3), veg = fbm(4, 4);
+  let mn = 1e9, mx = -1e9; for (let k = 0; k < NN; k++) { mn = Math.min(mn, h[k]); mx = Math.max(mx, h[k]); }
+  for (let k = 0; k < NN; k++) { const u = (h[k] - mn) / (mx - mn); haut[k] = Math.pow(u, 1.5); }
+  type.fill(FORET);
+  // rivières : depuis des sources en altitude, en suivant la plus grande pente (en creusant si besoin)
+  const nRiv = 4;
+  for (let r = 0; r < nRiv; r++) {
+    let k = -1, essai = 0;
+    while (essai++ < 500) { const c = Math.floor(rnd() * NN); if (haut[c] > 0.55) { k = c; break; } }
+    if (k < 0) continue;
+    let long = 0, prec = -1;
+    while (long++ < 400) {
+      const i = k % N, j = (k / N) | 0;
+      if (type[k] === EAU && long > 5) break;
+      type[k] = EAU;
+      if (long > 8) { for (const [di, dj] of long > 40 ? [[1, 0], [0, 1], [-1, 0], [0, -1]] : [[1, 0], [0, 1]]) { const ii = i + di, jj = j + dj; if (ii >= 0 && jj >= 0 && ii < N && jj < N && haut[jj * N + ii] < haut[k] + 0.06) type[jj * N + ii] = EAU; } }
+      if (i === 0 || j === 0 || i === N - 1 || j === N - 1) break;
+      let best = -1, hb = 1e9;
+      for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
+        if (!di && !dj) continue; const c = (j + dj) * N + i + di; if (c === prec) continue;
+        const hc = haut[c] + (di && dj ? 0.002 : 0);
+        if (hc < hb) { hb = hc; best = c; }
+      }
+      if (haut[best] > haut[k]) haut[best] = haut[k] - 0.002;   // on creuse le lit
+      prec = k; k = best;
+    }
+  }
+  // lacs dans les creux
+  for (let k = 0; k < NN; k++) if (haut[k] < 0.05) type[k] = EAU;
+  // les berges des rivières sont un peu abaissées
+  for (let k = 0; k < NN; k++) if (type[k] === EAU) haut[k] = Math.max(0, haut[k] - 0.008);
+  // végétation : prairies et rochers
+  for (let k = 0; k < NN; k++) {
+    if (type[k] === EAU) continue;
+    if (haut[k] > 0.78) type[k] = ROCHE;
+    else if (veg[k] > 0.6) type[k] = PRAIRIE;
+  }
+  // villages : sur des terrains plats et bas, près de l'eau
+  maison.fill(0);
+  const villages = [];
+  const pente = k => { const i = k % N, j = (k / N) | 0; if (i < 1 || j < 1 || i > N - 2 || j > N - 2) return 1; return Math.hypot(haut[k + 1] - haut[k - 1], haut[k + N] - haut[k - N]); };
+  for (let essai = 0; essai < 4000 && villages.length < 5; essai++) {
+    const c = Math.floor(rnd() * NN), i = c % N, j = (c / N) | 0;
+    if (i < 12 || j < 12 || i > N - 12 || j > N - 12 || type[c] === EAU || haut[c] > 0.45 || pente(c) > 0.02) continue;
+    if (villages.some(([a, b]) => Math.hypot(a - i, b - j) < 30)) continue;
+    let eauProche = false; for (let d = 0; d < 80 && !eauProche; d++) { const a = Math.floor(rnd() * 17) - 8, b = Math.floor(rnd() * 17) - 8; if (type[(j + b) * N + i + a] === EAU) eauProche = true; }
+    if (!eauProche && essai < 2500) continue;
+    villages.push([i, j]);
+  }
+  // champs autour des villages, puis maisons
+  for (const [vi, vj] of villages) {
+    for (let dj = -9; dj <= 9; dj++) for (let di = -9; di <= 9; di++) {
+      const c = (vj + dj) * N + vi + di, d = Math.hypot(di, dj);
+      if (type[c] === EAU || type[c] === ROCHE) continue;
+      if (d < 3.6) { type[c] = VILLAGE; }
+      else if (d < 7 + 2 * Math.sin(Math.atan2(dj, di) * 3)) type[c] = PRAIRIE;
+    }
+    for (let dj = -4; dj <= 4; dj++) for (let di = -4; di <= 4; di++) { const c = (vj + dj) * N + vi + di; if (type[c] === VILLAGE && rnd() < 0.55) maison[c] = 1; }
+  }
+  // routes entre villages voisins
+  for (let a = 0; a < villages.length; a++) {
+    const b = (a + 1) % villages.length; if (villages.length < 2) break;
+    let [x, y] = villages[a]; const [x1, y1] = villages[b];
+    let n = 0;
+    while ((x !== x1 || y !== y1) && n++ < 600) {
+      const c = y * N + x;
+      if (type[c] !== VILLAGE && type[c] !== EAU) { type[c] = ROUTE; }
+      if (Math.abs(x1 - x) > Math.abs(y1 - y) || (Math.abs(x1 - x) === Math.abs(y1 - y) && rnd() < 0.5)) x += Math.sign(x1 - x); else y += Math.sign(y1 - y);
+      if (rnd() < 0.25) { const dx = rnd() < 0.5 ? 1 : -1; const xx = Math.min(N - 2, Math.max(1, x + dx)); if (Math.abs(x1 - xx) <= Math.abs(x1 - x) + 1) x = xx; }
+    }
+  }
+  for (let k = 0; k < NN; k++) alea[k] = rnd();
+  planter();
+  construireGeometrie();
+}
+// arbres : densité p dans la forêt, quelques arbres isolés dans les prairies
+function planter() {
+  nArbres = 0; nMaisons = 0;
+  for (let k = 0; k < NN; k++) {
+    arbre[k] = 0;
+    if (type[k] === FORET) arbre[k] = alea[k] < P.p ? 1 : 0;
+    else if (type[k] === PRAIRIE) arbre[k] = alea[k] < 0.04 ? 1 : 0;
+    if (arbre[k]) nArbres++;
+    if (maison[k]) nMaisons++;
+  }
+  eteindre();
+}
+function eteindre() { etat.fill(INTACT); minut.fill(0); braise.fill(0); particules = []; tFeu = 0; departOuest = false; atteintEst = false; }
+
+// ---------------------------------------------------------------- propagation
+let tFeu = 0, departOuest = false, atteintEst = false;
+function combustible(k) {
+  if (etat[k] !== INTACT) return 0;
+  if (maison[k]) return 0.32;
+  if (arbre[k]) return type[k] === FORET ? 0.62 : 0.5;
+  if (type[k] === PRAIRIE) return P.mode === "pur" ? 0 : 0.16;
+  return 0;
+}
+function dureeFeu(k) { return maison[k] ? 30 : arbre[k] ? 6 + (alea[k] * 4 | 0) : 2; }
+function allumer(k) { if (combustible(k) > 0 || (P.mode === "pur" && arbre[k] && etat[k] === INTACT)) { etat[k] = FEU; minut[k] = dureeFeu(k); } }
+const V4 = [[1, 0], [-1, 0], [0, 1], [0, -1]], V8 = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
+function tic() {
+  const nouveaux = [];
+  const wx = Math.cos(P.dirVent * Math.PI / 180), wy = Math.sin(P.dirVent * Math.PI / 180);
+  for (let k = 0; k < NN; k++) {
+    if (etat[k] === MOUILLE) { if (minut[k] > 0) minut[k]--; else etat[k] = INTACT; continue; }
+    if (etat[k] !== FEU) { if (braise[k] > 0) braise[k] *= 0.985; continue; }
+    const i = k % N, j = (k / N) | 0;
+    if (P.mode === "pur") {
+      for (const [di, dj] of V4) {
+        const ii = i + di, jj = j + dj; if (ii < 0 || jj < 0 || ii >= N || jj >= N) continue;
+        const c = jj * N + ii; if (etat[c] === INTACT && arbre[c]) nouveaux.push(c);
+      }
+    } else {
+      for (const [di, dj] of V8) {
+        const ii = i + di, jj = j + dj; if (ii < 0 || jj < 0 || ii >= N || jj >= N) continue;
+        const c = jj * N + ii, f = combustible(c); if (f <= 0) continue;
+        const d = Math.hypot(di, dj);
+        // vent : favorise la propagation dans le sens du vent (y de la grille = profondeur)
+        const cosv = (di * wx + dj * wy) / d;
+        let pr = f * Math.exp(2.2 * P.vent * cosv - 0.9 * P.vent) / (d > 1 ? 1.5 : 1);
+        // pente : un feu monte plus vite qu'il ne descend
+        if (P.pente) pr *= Math.exp(Math.max(-1.5, Math.min(2.5, (haut[c] - haut[k]) * HAUT / DX * 1.6)));
+        if (rnd() < Math.min(0.97, pr * 0.55)) nouveaux.push(c);
+      }
+    }
+    if (--minut[k] <= 0) { etat[k] = BRULE; braise[k] = 1; }
+    if (i >= N - 2) atteintEst = true;
+  }
+  for (const c of nouveaux) if (etat[c] === INTACT) { etat[c] = FEU; minut[c] = P.mode === "pur" ? 2 : dureeFeu(c); }
+  tFeu++;
+}
+
+// ---------------------------------------------------------------- WebGL
+const glc = el("canvas", { id: "gl" }); C.zone.insertBefore(glc, C.canvas);
+const gl = glc.getContext("webgl", { antialias: true });
+gl.getExtension("OES_element_index_uint");
+function shader(vs, fs) {
+  const p = gl.createProgram();
+  for (const [t, s] of [[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]]) { const sh = gl.createShader(t); gl.shaderSource(sh, s); gl.compileShader(sh); if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) console.error(gl.getShaderInfoLog(sh)); gl.attachShader(p, sh); }
+  gl.linkProgram(p); if (!gl.getProgramParameter(p, gl.LINK_STATUS)) console.error(gl.getProgramInfoLog(p));
+  const u = {}, a = {};
+  const nu = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS); for (let k = 0; k < nu; k++) { const n = gl.getActiveUniform(p, k).name; u[n] = gl.getUniformLocation(p, n); }
+  const na = gl.getProgramParameter(p, gl.ACTIVE_ATTRIBUTES); for (let k = 0; k < na; k++) { const n = gl.getActiveAttrib(p, k).name; a[n] = gl.getAttribLocation(p, n); }
+  return { p, u, a };
+}
+const COMMUN = `precision highp float; uniform mat4 uMVP; uniform vec3 uOeil; uniform float uT; uniform sampler2D uCol; uniform sampler2D uEtat;
+  const vec3 CIEL = vec3(0.05, 0.04, 0.11); const vec3 SOLEIL = normalize(vec3(-0.5, 0.75, -0.35));
+  vec3 brume(vec3 c, vec3 p) { float d = length(p - uOeil); return mix(c, CIEL * 1.4, clamp((d - 14.0) / 28.0, 0.0, 0.75)); }`;
+const progSol = shader(COMMUN + `
+  attribute vec3 aPos; attribute vec3 aNor; attribute vec2 aUv; varying vec3 vPos; varying vec3 vNor; varying vec2 vUv;
+  void main() { vPos = aPos; vNor = aNor; vUv = aUv; gl_Position = uMVP * vec4(aPos, 1.0); }`,
+COMMUN + `
+  varying vec3 vPos; varying vec3 vNor; varying vec2 vUv;
+  float h(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+  void main() {
+    vec4 c = texture2D(uCol, vUv);
+    vec3 n = normalize(vNor);
+    float l = 0.35 + 0.75 * max(0.0, dot(n, SOLEIL));
+    vec3 col = c.rgb * l;
+    // eau : reflets
+    if (c.a > 0.45 && c.a < 0.55) { float s = sin(vPos.x * 7.0 + uT * 1.3) * sin(vPos.z * 6.0 - uT * 1.1); col = c.rgb * (0.85 + 0.15 * s) + vec3(0.25, 0.35, 0.45) * pow(max(0.0, s), 8.0); }
+    // feu et braises : émission
+    if (c.a > 0.6) { float fl = 0.75 + 0.25 * sin(uT * 13.0 + h(floor(vUv * 128.0)) * 30.0); col = c.rgb * (1.2 + 0.6 * fl); }
+    float grain = h(floor(vUv * 512.0)) * 0.08 - 0.04;
+    col += grain * c.rgb;
+    gl_FragColor = vec4(brume(col, vPos), 1.0);
+  }`);
+const progObj = shader(COMMUN + `
+  attribute vec3 aBase; attribute vec3 aLoc; attribute vec2 aUv; attribute vec3 aCoul; attribute float aGenre;
+  varying vec3 vCol; varying vec3 vPos;
+  void main() {
+    vec4 e = texture2D(uEtat, aUv);       // r : présence, g : état (×64), b : minuterie
+    float etat = floor(e.g * 255.0 / 50.0 + 0.5);
+    vec3 loc = aLoc; vec3 col = aCoul;
+    float pres = e.r;
+    if (aGenre < 0.5) {            // arbre
+      if (pres < 0.5) { gl_Position = vec4(0.0, 0.0, 2.0, 1.0); vCol = vec3(0.0); vPos = aBase; return; }
+      if (etat > 1.5) { loc.xz *= 0.45; loc.y *= 0.75; col = vec3(0.07, 0.055, 0.05); }
+      else if (etat > 0.5) { float f = 0.7 + 0.3 * sin(uT * 17.0 + aBase.x * 9.0); col = mix(vec3(1.0, 0.35, 0.05), vec3(1.0, 0.85, 0.3), f * clamp(loc.y, 0.0, 1.0)) * 1.4; }
+    } else {                        // maison
+      if (etat > 1.5 && etat < 2.5) { col = vec3(0.06, 0.05, 0.05); if (loc.y > 0.55) { gl_Position = vec4(0.0, 0.0, 2.0, 1.0); vCol = vec3(0.0); vPos = aBase; return; } }
+      else if (etat > 0.5 && etat < 1.5) { float f = 0.6 + 0.4 * sin(uT * 11.0 + aBase.z * 7.0); col = mix(col, vec3(1.0, 0.45, 0.08), 0.75) * (1.1 + 0.5 * f); }
+    }
+    vec3 p = aBase + loc;
+    float l = 0.55 + 0.45 * clamp(dot(normalize(vec3(loc.x, 0.6, loc.z) + 1e-4), SOLEIL), 0.0, 1.0);
+    vCol = (etat > 0.5 && etat < 1.5) ? col : col * l; vPos = p;
+    gl_Position = uMVP * vec4(p, 1.0);
+  }`,
+COMMUN + `varying vec3 vCol; varying vec3 vPos; void main() { gl_FragColor = vec4(brume(vCol, vPos), 1.0); }`);
+const progPart = shader(COMMUN + `
+  attribute vec3 aPos; attribute vec4 aCoul; attribute float aTaille; varying vec4 vCoul;
+  uniform float uEch;
+  void main() { vec4 q = uMVP * vec4(aPos, 1.0); gl_Position = q; gl_PointSize = aTaille * uEch / q.w; vCoul = aCoul; }`,
+COMMUN + `varying vec4 vCoul; void main() { vec2 d = gl_PointCoord - 0.5; float r = length(d); if (r > 0.5) discard; float a = (1.0 - 2.0 * r); gl_FragColor = vec4(vCoul.rgb, vCoul.a * a * a); }`);
+
+// textures (couleur du sol : filtrage linéaire ; état des objets : au plus proche)
+function texture(lin) {
+  const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, N, N, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, lin ? gl.LINEAR : gl.NEAREST);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, lin ? gl.LINEAR : gl.NEAREST);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  return t;
+}
+const texCol = texture(true), texEtat = texture(false);
+const bufCol = new Uint8Array(NN * 4), bufEtat = new Uint8Array(NN * 4);
+function couleurSol(k) {
+  const a = alea[k] * 0.12 - 0.06, e = etat[k];
+  if (e === FEU) return [255, 110 + 60 * alea[k], 20, 250];
+  if (e === BRULE) { const b = braise[k]; return [22 + 200 * b * b, 18 + 50 * b * b, 16, b > 0.25 ? 230 : 0]; }
+  if (e === COUPE) return [125, 92, 58, 0];
+  let c;
+  switch (type[k]) {
+    case FORET: c = [34, 70 + 30 * alea[k], 30]; break;
+    case PRAIRIE: c = haut[k] < 0.3 && alea[k] > 0.5 ? [150, 160, 70] : [95, 140, 55]; break;
+    case EAU: return [30, 95, 160, 128];
+    case ROCHE: c = [118 + 40 * alea[k], 108 + 30 * alea[k], 98 + 20 * alea[k]]; break;
+    case VILLAGE: c = [120, 125, 80]; break;
+    case ROUTE: c = [170, 155, 125]; break;
+  }
+  if (haut[k] > 0.7 && type[k] !== EAU) c = c.map((v, i) => v + (200 - v) * Math.min(1, (haut[k] - 0.7) * 3) * (i < 3 ? 0.6 : 0));
+  if (e === MOUILLE) c = [c[0] * 0.55, c[1] * 0.65, c[2] * 0.9 + 25];
+  return [c[0] * (1 + a), c[1] * (1 + a), c[2] * (1 + a), 0];
+}
+function majTextures() {
+  for (let k = 0; k < NN; k++) {
+    const c = couleurSol(k);
+    bufCol[4 * k] = c[0]; bufCol[4 * k + 1] = c[1]; bufCol[4 * k + 2] = c[2]; bufCol[4 * k + 3] = c[3];
+    bufEtat[4 * k] = (arbre[k] || maison[k]) ? 255 : 0; bufEtat[4 * k + 1] = etat[k] * 50; bufEtat[4 * k + 2] = minut[k];
+  }
+  gl.bindTexture(gl.TEXTURE_2D, texCol); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, N, N, gl.RGBA, gl.UNSIGNED_BYTE, bufCol);
+  gl.bindTexture(gl.TEXTURE_2D, texEtat); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, N, N, gl.RGBA, gl.UNSIGNED_BYTE, bufEtat);
+}
+// géométrie
+const X = i => (i / N - 0.5) * TAILLE, Z = j => (j / N - 0.5) * TAILLE;
+function hauteur(x, z) {   // interpolation bilinéaire (coordonnées monde)
+  const u = Math.max(0, Math.min(N - 1.001, (x / TAILLE + 0.5) * N - 0.5)), v = Math.max(0, Math.min(N - 1.001, (z / TAILLE + 0.5) * N - 0.5));
+  const i = u | 0, j = v | 0, fx = u - i, fy = v - j;
+  const a = haut[j * N + i], b = haut[j * N + i + 1], c = haut[(j + 1) * N + i], d = haut[(j + 1) * N + i + 1];
+  return HAUT * (a + (b - a) * fx + (c - a) * fy + (a - b - c + d) * fx * fy);
+}
+function hSol(k) { return HAUT * (type[k] === EAU ? haut[k] : haut[k]); }
+let gSol = null, gObj = null;
+function tampon(data) { const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW); return b; }
+function construireGeometrie() {
+  // sol : un sommet par centre de cellule
+  const M = N, pos = new Float32Array(M * M * 3), nor = new Float32Array(M * M * 3), uv = new Float32Array(M * M * 2);
+  for (let j = 0; j < M; j++) for (let i = 0; i < M; i++) {
+    const k = j * M + i, x = X(i + 0.5), z = Z(j + 0.5);
+    pos[3 * k] = x; pos[3 * k + 1] = hSol(k); pos[3 * k + 2] = z;
+    const hl = hSol(j * M + Math.max(0, i - 1)), hr = hSol(j * M + Math.min(M - 1, i + 1)), hd = hSol(Math.max(0, j - 1) * M + i), hu = hSol(Math.min(M - 1, j + 1) * M + i);
+    const nx = -(hr - hl) / (2 * DX), nz = -(hu - hd) / (2 * DX), n = Math.hypot(nx, 1, nz);
+    nor[3 * k] = nx / n; nor[3 * k + 1] = 1 / n; nor[3 * k + 2] = nz / n;
+    uv[2 * k] = (i + 0.5) / N; uv[2 * k + 1] = (j + 0.5) / N;
+  }
+  const ind = new Uint32Array((M - 1) * (M - 1) * 6); let q = 0;
+  for (let j = 0; j < M - 1; j++) for (let i = 0; i < M - 1; i++) { const a = j * M + i; ind[q++] = a; ind[q++] = a + M; ind[q++] = a + 1; ind[q++] = a + 1; ind[q++] = a + M; ind[q++] = a + M + 1; }
+  if (gSol) for (const b of gSol.b) gl.deleteBuffer(b);
+  const ib = gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, ind, gl.STATIC_DRAW);
+  gSol = { pos: tampon(pos), nor: tampon(nor), uv: tampon(uv), ib, n: ind.length }; gSol.b = [gSol.pos, gSol.nor, gSol.uv, ib];
+  // arbres (sapins à deux étages et feuillus) et maisons
+  const B = [], L = [], U = [], CO = [], G = [];
+  const tri = (base, a, b, c, uv, col, g) => { for (const v of [a, b, c]) { B.push(...base); L.push(...v); U.push(...uv); CO.push(...col); G.push(g); } };
+  const cone = (base, y0, y1, r, uv, col) => {
+    const n = 5;
+    for (let s = 0; s < n; s++) {
+      const a0 = s / n * 2 * Math.PI, a1 = (s + 1) / n * 2 * Math.PI;
+      tri(base, [r * Math.cos(a0), y0, r * Math.sin(a0)], [r * Math.cos(a1), y0, r * Math.sin(a1)], [0, y1, 0], uv, col, 0);
+    }
+  };
+  for (let k = 0; k < NN; k++) {
+    const i = k % N, j = (k / N) | 0, uv = [(i + 0.5) / N, (j + 0.5) / N];
+    if (type[k] === FORET || type[k] === PRAIRIE) {
+      const ox = (alea[(k * 7) % NN] - 0.5) * DX * 0.6, oz = (alea[(k * 13) % NN] - 0.5) * DX * 0.6;
+      const x = X(i + 0.5) + ox, z = Z(j + 0.5) + oz, base = [x, hauteur(x, z) - 0.01, z];
+      const t = 0.85 + 0.5 * alea[(k * 3) % NN], s = DX * 1.05;
+      const resineux = haut[k] > 0.35 || alea[(k * 5) % NN] < 0.35;
+      if (resineux) {
+        const col = [0.05 + 0.04 * alea[k], 0.22 + 0.1 * alea[(k * 11) % NN], 0.1];
+        cone(base, 0.05 * s * t, 1.1 * s * t, 0.42 * s, uv, col);
+        cone(base, 0.55 * s * t, 1.7 * s * t, 0.32 * s, uv, col.map(v => v * 1.15));
+      } else {
+        const col = [0.16 + 0.1 * alea[(k * 17) % NN], 0.36 + 0.12 * alea[(k * 19) % NN], 0.1];
+        cone(base, 0.25 * s * t, 0.9 * s * t, 0.5 * s, uv, col);
+        cone(base, 0.9 * s * t, 0.3 * s * t, 0.5 * s, uv, col.map(v => v * 0.85));
+      }
+    }
+    if (maison[k]) {
+      const x = X(i + 0.5), z = Z(j + 0.5), base = [x, hauteur(x, z) - 0.01, z];
+      const w = DX * 0.36, hh = DX * 0.45, toit = DX * 0.75, mur = [0.9, 0.85, 0.72], rouge = [0.75, 0.25, 0.16];
+      const rot = alea[k] < 0.5;
+      const P4 = (a, b, y) => rot ? [b, y, a] : [a, y, b];
+      const quad = (p0, p1, p2, p3, col) => { tri(base, p0, p1, p2, uv, col, 1); tri(base, p0, p2, p3, uv, col, 1); };
+      // murs
+      quad(P4(-w, -w * 0.7, 0), P4(w, -w * 0.7, 0), P4(w, -w * 0.7, hh), P4(-w, -w * 0.7, hh), mur);
+      quad(P4(-w, w * 0.7, 0), P4(w, w * 0.7, 0), P4(w, w * 0.7, hh), P4(-w, w * 0.7, hh), mur.map(v => v * 0.9));
+      quad(P4(-w, -w * 0.7, 0), P4(-w, w * 0.7, 0), P4(-w, w * 0.7, hh), P4(-w, -w * 0.7, hh), mur.map(v => v * 0.8));
+      quad(P4(w, -w * 0.7, 0), P4(w, w * 0.7, 0), P4(w, w * 0.7, hh), P4(w, -w * 0.7, hh), mur.map(v => v * 0.8));
+      // pignons et toit
+      tri(base, P4(-w, -w * 0.7, hh), P4(-w, w * 0.7, hh), P4(-w, 0, toit), uv, mur.map(v => v * 0.85), 1);
+      tri(base, P4(w, -w * 0.7, hh), P4(w, w * 0.7, hh), P4(w, 0, toit), uv, mur.map(v => v * 0.85), 1);
+      quad(P4(-w * 1.1, -w * 0.85, hh * 0.95), P4(w * 1.1, -w * 0.85, hh * 0.95), P4(w * 1.1, 0, toit), P4(-w * 1.1, 0, toit), rouge);
+      quad(P4(-w * 1.1, w * 0.85, hh * 0.95), P4(w * 1.1, w * 0.85, hh * 0.95), P4(w * 1.1, 0, toit), P4(-w * 1.1, 0, toit), rouge.map(v => v * 0.8));
+    }
+  }
+  if (gObj) for (const b of gObj.b) gl.deleteBuffer(b);
+  gObj = { base: tampon(new Float32Array(B)), loc: tampon(new Float32Array(L)), uv: tampon(new Float32Array(U)), col: tampon(new Float32Array(CO)), g: tampon(new Float32Array(G)), n: G.length };
+  gObj.b = [gObj.base, gObj.loc, gObj.uv, gObj.col, gObj.g];
+}
+const bufPart = gl.createBuffer();
+function attrib(prog, nom, buf, n, stride, off) {
+  const a = prog.a[nom]; if (a === undefined || a < 0) return;
+  gl.bindBuffer(gl.ARRAY_BUFFER, buf); gl.enableVertexAttribArray(a); gl.vertexAttribPointer(a, n, gl.FLOAT, false, stride || 0, off || 0);
+}
+// ---------------------------------------------------------------- caméra
+let yaw = 0.7, pitch = 0.62, dist = 24, cible = [0, 0.6, 0];
+const mat = {
+  persp(f, a, n, fa) { const t = 1 / Math.tan(f / 2); return [t / a, 0, 0, 0, 0, t, 0, 0, 0, 0, (fa + n) / (n - fa), -1, 0, 0, 2 * fa * n / (n - fa), 0]; },
+  regard(e, c, u) {
+    let z = [e[0] - c[0], e[1] - c[1], e[2] - c[2]]; const nz = Math.hypot(...z); z = z.map(v => v / nz);
+    let x = [u[1] * z[2] - u[2] * z[1], u[2] * z[0] - u[0] * z[2], u[0] * z[1] - u[1] * z[0]]; const nx = Math.hypot(...x); x = x.map(v => v / nx);
+    const y = [z[1] * x[2] - z[2] * x[1], z[2] * x[0] - z[0] * x[2], z[0] * x[1] - z[1] * x[0]];
+    return [x[0], y[0], z[0], 0, x[1], y[1], z[1], 0, x[2], y[2], z[2], 0, -(x[0] * e[0] + x[1] * e[1] + x[2] * e[2]), -(y[0] * e[0] + y[1] * e[1] + y[2] * e[2]), -(z[0] * e[0] + z[1] * e[1] + z[2] * e[2]), 1];
+  },
+  mul(a, b) { const r = new Array(16).fill(0); for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) for (let k = 0; k < 4; k++) r[j * 4 + i] += a[k * 4 + i] * b[j * 4 + k]; return r; },
+};
+function oeil() { return [cible[0] + dist * Math.cos(pitch) * Math.sin(yaw), cible[1] + dist * Math.sin(pitch), cible[2] + dist * Math.cos(pitch) * Math.cos(yaw)]; }
+function mvp() { return mat.mul(mat.persp(0.75, glc.width / glc.height, 0.3, 120), mat.regard(oeil(), cible, [0, 1, 0])); }
+// rayon de la souris -> cellule du terrain
+function cellule(Xs, Ys) {
+  const e = oeil(), f = [cible[0] - e[0], cible[1] - e[1], cible[2] - e[2]], nf = Math.hypot(...f), fw = f.map(v => v / nf);
+  let r = [fw[2], 0, -fw[0]]; const nr = Math.hypot(...r); r = r.map(v => -v / nr);
+  const u = [r[1] * fw[2] - r[2] * fw[1], r[2] * fw[0] - r[0] * fw[2], r[0] * fw[1] - r[1] * fw[0]];
+  const t = Math.tan(0.75 / 2), a = C.W / C.H;
+  const sx = (Xs / C.W * 2 - 1) * t * a, sy = (1 - Ys / C.H * 2) * t;
+  let d = [fw[0] + sx * r[0] + sy * u[0], fw[1] + sx * r[1] + sy * u[1], fw[2] + sx * r[2] + sy * u[2]]; const nd = Math.hypot(...d); d = d.map(v => v / nd);
+  for (let s = 0; s < 80; s += 0.03) {
+    const p = [e[0] + d[0] * s, e[1] + d[1] * s, e[2] + d[2] * s];
+    if (Math.abs(p[0]) < TAILLE / 2 && Math.abs(p[2]) < TAILLE / 2 && p[1] <= hauteur(p[0], p[2])) {
+      const i = Math.floor((p[0] / TAILLE + 0.5) * N), j = Math.floor((p[2] / TAILLE + 0.5) * N);
+      return [Math.max(0, Math.min(N - 1, i)), Math.max(0, Math.min(N - 1, j))];
+    }
+  }
+  return null;
+}
+// ---------------------------------------------------------------- particules : flammes et fumée
+let particules = [];
+function majParticules(dt) {
+  const wx = Math.cos(P.dirVent * Math.PI / 180) * P.vent, wz = Math.sin(P.dirVent * Math.PI / 180) * P.vent;
+  let nFeu = 0;
+  for (let k = 0; k < NN; k++) if (etat[k] === FEU) {
+    nFeu++;
+    if (Math.random() < 0.55) {
+      const i = k % N, j = (k / N) | 0, x = X(i + Math.random()), z = Z(j + Math.random()), y = hauteur(x, z) + (arbre[k] ? DX * 0.8 : 0.05);
+      particules.push({ x, y, z, vx: wx * 0.3, vy: 0.9 + Math.random() * 0.6, vz: wz * 0.3, v: 0, d: 0.35 + Math.random() * 0.3, f: true, s: maison[k] ? 1.6 : 1 });
+      if (Math.random() < 0.35) particules.push({ x, y: y + 0.2, z, vx: wx * 0.8, vy: 0.5 + Math.random() * 0.3, vz: wz * 0.8, v: 0, d: 4 + Math.random() * 3, f: false, s: 1 });
+    }
+  }
+  if (particules.length > 9000) particules.splice(0, particules.length - 9000);
+  for (const p of particules) {
+    p.v += dt; p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt;
+    if (!p.f) { p.vx += (wx * 1.2 - p.vx) * dt * 0.5; p.vz += (wz * 1.2 - p.vz) * dt * 0.5; }
+  }
+  particules = particules.filter(p => p.v < p.d);
+  return nFeu;
+}
+function dessinerParticules(M) {
+  if (!particules.length) return;
+  const n = particules.length, data = new Float32Array(n * 8);
+  // fumée d'abord (mélange normal), flammes ensuite (additif)
+  particules.sort((a, b) => (a.f === b.f ? 0 : a.f ? 1 : -1));
+  let nf = 0;
+  particules.forEach((p, k) => {
+    const u = p.v / p.d, o = k * 8;
+    data[o] = p.x; data[o + 1] = p.y; data[o + 2] = p.z;
+    if (p.f) { data[o + 3] = 1; data[o + 4] = 0.75 - 0.5 * u; data[o + 5] = 0.15 * (1 - u); data[o + 6] = 0.85 * (1 - u); data[o + 7] = (0.32 + 0.25 * (1 - u)) * p.s; nf++; }
+    else { const g = 0.18 + 0.15 * u; data[o + 3] = g; data[o + 4] = g; data[o + 5] = g * 1.05; data[o + 6] = 0.32 * Math.sin(Math.PI * Math.min(1, u * 1.3)); data[o + 7] = 0.5 + 2.2 * u; }
+  });
+  gl.useProgram(progPart.p);
+  gl.uniformMatrix4fv(progPart.u.uMVP, false, M); gl.uniform1f(progPart.u.uEch, glc.height * 1.3);
+  gl.bindBuffer(gl.ARRAY_BUFFER, bufPart); gl.bufferData(gl.ARRAY_BUFFER, data, gl.DYNAMIC_DRAW);
+  const st = 32;
+  gl.enableVertexAttribArray(progPart.a.aPos); gl.vertexAttribPointer(progPart.a.aPos, 3, gl.FLOAT, false, st, 0);
+  gl.enableVertexAttribArray(progPart.a.aCoul); gl.vertexAttribPointer(progPart.a.aCoul, 4, gl.FLOAT, false, st, 12);
+  gl.enableVertexAttribArray(progPart.a.aTaille); gl.vertexAttribPointer(progPart.a.aTaille, 1, gl.FLOAT, false, st, 28);
+  gl.enable(gl.BLEND); gl.depthMask(false);
+  gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.drawArrays(gl.POINTS, 0, n - nf);
+  gl.blendFunc(gl.SRC_ALPHA, gl.ONE); gl.drawArrays(gl.POINTS, n - nf, nf);
+  gl.depthMask(true); gl.disable(gl.BLEND);
+  for (const nom of ["aPos", "aCoul", "aTaille"]) gl.disableVertexAttribArray(progPart.a[nom]);
+}
+// ---------------------------------------------------------------- dessin
+let tGl = 0, hudC = 0, nFeuCourant = 0;
+C.surRedim(() => { glc.width = Math.round(C.W * Math.min(1.5, C.dpr)); glc.height = Math.round(C.H * Math.min(1.5, C.dpr)); });
+function dessiner(dt) {
+  tGl += dt;
+  nFeuCourant = majParticules(C.lecture ? dt : 0);
+  majTextures();
+  gl.viewport(0, 0, glc.width, glc.height);
+  gl.clearColor(0.05, 0.04, 0.11, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+  gl.enable(gl.DEPTH_TEST);
+  const M = mvp(), e = oeil();
+  for (const pr of [progSol, progObj]) {
+    gl.useProgram(pr.p);
+    gl.uniformMatrix4fv(pr.u.uMVP, false, M); gl.uniform3f(pr.u.uOeil, ...e); gl.uniform1f(pr.u.uT, tGl);
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, texCol); gl.uniform1i(pr.u.uCol, 0);
+    gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, texEtat); gl.uniform1i(pr.u.uEtat, 1);
+    if (pr === progSol) {
+      attrib(pr, "aPos", gSol.pos, 3); attrib(pr, "aNor", gSol.nor, 3); attrib(pr, "aUv", gSol.uv, 2);
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gSol.ib); gl.drawElements(gl.TRIANGLES, gSol.n, gl.UNSIGNED_INT, 0);
+      for (const nom of ["aPos", "aNor", "aUv"]) gl.disableVertexAttribArray(pr.a[nom]);
+    } else {
+      attrib(pr, "aBase", gObj.base, 3); attrib(pr, "aLoc", gObj.loc, 3); attrib(pr, "aUv", gObj.uv, 2); attrib(pr, "aCoul", gObj.col, 3); attrib(pr, "aGenre", gObj.g, 1);
+      gl.drawArrays(gl.TRIANGLES, 0, gObj.n);
+      for (const nom of ["aBase", "aLoc", "aUv", "aCoul", "aGenre"]) gl.disableVertexAttribArray(pr.a[nom]);
+    }
+  }
+  dessinerParticules(M);
+  // calque 2D : rose des vents, pinceau
+  ctx.clearRect(0, 0, C.W, C.H);
+  dessinerBoussole();
+  if (survol && (P.outil === "coupe" || P.outil === "eau")) {
+    const c = cellule(...survol);
+    if (c) { ctx.strokeStyle = P.outil === "eau" ? "rgba(0,200,255,0.8)" : "rgba(255,200,120,0.8)"; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(survol[0], survol[1], P.outil === "eau" ? 18 : 7, 0, 6.2832); ctx.stroke(); }
+  }
+  if (hudC++ % 8 === 0) majHud();
+}
+function dessinerBoussole() {
+  const cx = C.W - 70, cy = 74, r = 44;
+  ctx.fillStyle = "rgba(5,3,14,0.7)"; ctx.beginPath(); ctx.arc(cx, cy, r + 10, 0, 6.2832); ctx.fill();
+  ctx.strokeStyle = "rgba(255,255,255,0.3)"; ctx.beginPath(); ctx.arc(cx, cy, r, 0, 6.2832); ctx.stroke();
+  // direction du vent projetée à l'écran (vue de dessus : on tient compte de l'angle de la caméra)
+  const a = P.dirVent * Math.PI / 180, wx = Math.cos(a), wz = Math.sin(a);
+  const ang = Math.atan2(wz, wx) - yaw + Math.PI / 2;
+  const ex = Math.cos(ang), ey = Math.sin(ang), L = r * (0.35 + 0.6 * Math.min(1, P.vent / 1.5));
+  ctx.strokeStyle = "#00f0ff"; ctx.fillStyle = "#00f0ff"; ctx.lineWidth = 3; ctx.shadowColor = "#00f0ff"; ctx.shadowBlur = 8;
+  if (P.vent < 0.02) { ctx.globalAlpha = 0; }
+  ctx.beginPath(); ctx.moveTo(cx - ex * L, cy - ey * L); ctx.lineTo(cx + ex * L, cy + ey * L); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(cx + ex * (L + 6), cy + ey * (L + 6)); ctx.lineTo(cx + ex * (L - 8) - ey * 7, cy + ey * (L - 8) + ex * 7); ctx.lineTo(cx + ex * (L - 8) + ey * 7, cy + ey * (L - 8) - ex * 7); ctx.fill();
+  ctx.globalAlpha = 1; ctx.shadowBlur = 0; ctx.fillStyle = "#fff"; ctx.font = "600 12px system-ui"; ctx.textAlign = "center";
+  ctx.fillText(P.vent > 0.02 ? "vent" : "pas de vent", cx, cy + r + 24);
+}
+function majHud() {
+  let br = 0, feu = 0, mb = 0, intacts = 0;
+  for (let k = 0; k < NN; k++) {
+    if (arbre[k]) { if (etat[k] === BRULE) br++; else if (etat[k] === FEU) feu++; else intacts++; }
+    if (maison[k] && etat[k] === BRULE) mb++;
+  }
+  const etatF = feu > 0 || nFeuCourant > 0 ? "<span style='color:#ff6a00'>le feu progresse</span>" : br > 0 ? "le feu est éteint" : "aucun feu: cliquer sur la forêt pour l'allumer";
+  C.hud.innerHTML = `<span class="grand">${etatF}</span><br>densité de la forêt p = <span class="v">${fr(P.p, 2)}</span> · ${P.mode === "pur" ? "percolation pure (seuil p<sub>c</sub> ≈ 0,593)" : "feu réaliste (vent, pente, prairies)"}<br>` +
+    `arbres brûlés: <span class="v">${fr(100 * br / Math.max(1, nArbres), 1)}</span> % · en feu: <span class="v">${feu}</span> · maisons détruites: <span class="v">${mb}</span> sur ${nMaisons}` +
+    (departOuest ? `<br>feu allumé sur la lisière ouest: ${atteintEst ? "<span style='color:#ff3860'>il a traversé jusqu'à l'est!</span>" : "il n'a pas (encore) atteint le bord est"}` : "");
+}
+// ---------------------------------------------------------------- temps
+let acc = 0;
+function pas(dt) {
+  V.avancer(dt);
+  acc += dt * P.cadence;
+  let n = 0;
+  while (acc >= 1 && n++ < 6) { tic(); acc -= 1; }
+}
+// ---------------------------------------------------------------- souris
+let survol = null, glisse = null;
+function appliquerOutil(i, j) {
+  if (P.outil === "allumer") { for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) { const ii = i + di, jj = j + dj; if (ii >= 0 && jj >= 0 && ii < N && jj < N) allumer(jj * N + ii); } }
+  else if (P.outil === "coupe") {
+    for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
+      const ii = i + di, jj = j + dj; if (ii < 0 || jj < 0 || ii >= N || jj >= N) continue;
+      const c = jj * N + ii; if (type[c] === EAU || maison[c]) continue;
+      if (etat[c] !== FEU) { if (arbre[c]) nArbres--; arbre[c] = 0; etat[c] = COUPE; }
+    }
+  } else if (P.outil === "eau") {
+    const R = P.rayonEau;
+    for (let dj = -R; dj <= R; dj++) for (let di = -R; di <= R; di++) {
+      const ii = i + di, jj = j + dj; if (ii < 0 || jj < 0 || ii >= N || jj >= N || di * di + dj * dj > R * R) continue;
+      const c = jj * N + ii; if (etat[c] === BRULE || type[c] === EAU) continue;
+      etat[c] = MOUILLE; minut[c] = 150;
+    }
+  }
+}
+C.pointeur({
+  bas: (x, y, e) => {
+    survol = [x, y];
+    if (P.outil === "vue" || e.button === 2 || e.shiftKey) { glisse = { x, y, yaw, pitch }; return; }
+    const c = cellule(x, y); if (c) appliquerOutil(...c);
+  },
+  glisse: (x, y) => {
+    survol = [x, y];
+    if (glisse) { yaw = glisse.yaw - (x - glisse.x) * 0.006; pitch = Math.max(0.12, Math.min(1.45, glisse.pitch + (y - glisse.y) * 0.005)); return; }
+    if (P.outil === "coupe" || P.outil === "eau") { const c = cellule(x, y); if (c) appliquerOutil(...c); }
+  },
+  survol: (x, y) => { survol = [x, y]; },
+  haut: () => { glisse = null; },
+  molette: d => { dist = Math.max(7, Math.min(45, dist * Math.exp(d * 0.001))); },
+});
+C.canvas.addEventListener("contextmenu", e => e.preventDefault());
+C.canvas.addEventListener("pointerleave", () => { survol = null; });
+function allumerOuest() { eteindre(); departOuest = true; for (let j = 0; j < N; j++) { const k = j * N; if (arbre[k]) { etat[k] = FEU; minut[k] = P.mode === "pur" ? 2 : dureeFeu(k); } } }
+function allumerHasard() { for (let e = 0; e < 1000; e++) { const k = Math.floor(Math.random() * NN); if (arbre[k] && type[k] === FORET && etat[k] === INTACT) { const i = k % N, j = (k / N) | 0; P.outil = "allumer"; appliquerOutil(i, j); return; } } }
+
+// ---------------------------------------------------------------- panneau
+C.note(C.pan, "Un feu se propage d'arbre en arbre. S'il y a assez d'arbres, il traverse toute la forêt; sinon il s'éteint tout seul: c'est un phénomène de seuil, la percolation. Cliquer sur la forêt pour allumer un feu; glisser avec le bouton droit (ou Maj) pour tourner la vue, molette pour zoomer.").style.fontStyle = "normal";
+const ETAPES = [
+  { t: "Le paysage", p: 0.65, mode: "realiste", vent: 0, d: 8, a: u => { if (u === 0) eteindre(); },
+    x: "Un paysage généré au hasard: collines boisées, rivières qui descendent les vallées, lacs, villages reliés par des routes, entourés de champs. La forêt est faite de cellules; chacune porte un arbre avec la probabilité <b>p</b>, la <b>densité</b> de la forêt." },
+  { t: "Forêt clairsemée: le feu s'éteint", p: 0.45, mode: "pur", vent: 0, d: 12, a: u => { if (u === 0) allumerOuest(); },
+    x: "Modèle le plus simple: un arbre en feu enflamme ses quatre voisins, s'ils existent, puis s'éteint. On allume toute la lisière ouest. Avec p = 0,45, chaque arbre en feu ne trouve en moyenne pas assez de voisins: le feu <b>s'éteint</b> après avoir brûlé quelques bosquets isolés." },
+  { t: "Forêt dense: le feu traverse", p: 0.7, mode: "pur", vent: 0, d: 14, a: u => { if (u === 0) allumerOuest(); },
+    x: "Avec p = 0,7, les arbres forment un réseau connecté d'un bout à l'autre de la forêt: le feu la <b>traverse</b> entièrement, en ne laissant derrière lui que des îlots épargnés. Entre les deux, il y a un seuil très net: <b>p<sub>c</sub> ≈ 0,593</b>, le seuil de percolation." },
+  { t: "Au voisinage du seuil", p: 0.6, mode: "pur", vent: 0, d: 16, a: u => { if (u === 0) allumerOuest(); },
+    x: "Tout près du seuil, le feu progresse de façon tortueuse, en suivant les chemins d'arbres connectés: le front est <b>fractal</b>, la propagation est très lente et la moindre clairière l'arrête. Le seuil ne dépend que de la géométrie du réseau, pas des détails du feu: c'est une propriété <b>universelle</b>, comme une transition de phase." },
+  { t: "Le vent", p: 0.65, mode: "realiste", vent: 1.2, dir: 0, d: 14, a: u => { if (u === 0) { eteindre(); allumerHasard(); } },
+    x: "Feu plus réaliste: un arbre en feu peut enflammer ses huit voisins, plus ou moins facilement, et les prairies brûlent aussi. Le <b>vent</b> pousse les flammes et les braises: le feu galope dans le sens du vent et forme une langue allongée. Contre le vent, il progresse à peine." },
+  { t: "La pente", p: 0.65, mode: "realiste", vent: 0, d: 14, a: u => { if (u === 0) { eteindre(); allumerHasard(); } },
+    x: "Un feu <b>monte</b> les pentes beaucoup plus vite qu'il ne les descend: les flammes, penchées vers le haut de la pente, préchauffent la végétation au-dessus d'elles. Les rivières et les routes font obstacle." },
+  { t: "Protéger les villages", p: 0.7, mode: "realiste", vent: 0.8, d: 12,
+    x: "À vous: choisissez l'outil « Tracer un pare-feu » pour couper une bande d'arbres devant le feu, ou « Larguer de l'eau » pour mouiller la végétation, comme un bombardier d'eau. Une bande coupée assez large isole le village: elle fait passer la forêt sous le seuil de percolation." },
+];
+function appliquer(e) {
+  if (e.p !== undefined) { cP.fixer(e.p); planter(); }
+  if (e.mode) rMode.fixer(e.mode);
+  if (e.vent !== undefined) cV.fixer(e.vent);
+  if (e.dir !== undefined) cD.fixer(e.dir);
+  C.lecture = true; C.majLecture();
+}
+const V = Visite(C, ETAPES, appliquer);
+V.bouton();
+const s0 = C.section("Outil de la souris");
+C.radios(s0, [["allumer", "Allumer un feu"], ["coupe", "Tracer un pare-feu (couper les arbres)"], ["eau", "Larguer de l'eau"], ["vue", "Tourner la vue"]], P, "outil");
+C.curseur(s0, "Rayon du largage d'eau", P, "rayonEau", 2, 10, 1, v => v + " cellules");
+const s1 = C.section("Paysage");
+const cP = C.curseur(s1, "Densité de la forêt p", P, "p", 0.3, 1, 0.01, v => fr(v, 2), planter);
+const b1 = C.boutons(s1);
+C.bouton(b1, "Nouveau paysage", () => { P.graine = 1 + Math.floor(Math.random() * 1e6); generer(); });
+C.bouton(b1, "Replanter (mêmes lieux)", planter);
+const s2 = C.section("Feu");
+const rMode = C.radios(s2, [["realiste", "Feu réaliste (8 voisins, vent, pente, prairies)"], ["pur", "Percolation pure (4 voisins, probabilité 1)"]], P, "mode");
+const cV = C.curseur(s2, "Force du vent", P, "vent", 0, 1.5, 0.05, v => v < 0.02 ? "nulle" : fr(v, 2));
+const cD = C.curseur(s2, "Direction du vent", P, "dirVent", 0, 359, 1, v => v + "°");
+C.caseC(s2, "Effet de la pente", P, "pente");
+C.curseur(s2, "Cadence du feu", P, "cadence", 2, 30, 1, v => v + " étapes/s");
+const b2 = C.boutons(s2);
+C.bouton(b2, "Allumer au hasard", allumerHasard);
+C.bouton(b2, "Allumer la lisière ouest", allumerOuest);
+C.bouton(b2, "Tout éteindre", eteindre);
+C.temps(() => planter(), { vitesse: false });
+const q = Comprendre(C);
+q("La percolation",
+  "On place des arbres au hasard sur une grille carrée: chaque case est occupée avec la probabilité p. Deux arbres voisins (par un côté) sont reliés. La question: existe-t-il un chemin d'arbres d'un bord à l'autre? Pour une grande grille, la réponse passe brutalement de « presque jamais » à « presque sûrement » quand p franchit le <b>seuil de percolation</b>:" +
+  "<span class='fbloc'>p<sub>c</sub> ≈ 0,592 746 (réseau carré, sites, 4 voisins)</span>" +
+  "Au-dessus du seuil, un amas infini apparaît, qui occupe une fraction finie de la forêt. Au seuil, cet amas est <b>fractal</b> (dimension 91/48 ≈ 1,9).");
+q("Une transition de phase",
+  "La percolation se comporte comme une transition de phase (liquide-gaz, aimantation): un paramètre de contrôle (p), un seuil, un paramètre d'ordre (la probabilité qu'un arbre appartienne à l'amas infini) qui devient non nul au-delà du seuil, des lois de puissance au voisinage du seuil avec des exposants universels (indépendants des détails du réseau). " +
+  "On la retrouve dans l'écoulement d'un fluide dans une roche poreuse (le percolateur à café!), la conduction d'un mélange de grains isolants et conducteurs, la propagation des épidémies (le seuil d'immunité collective) ou la tenue d'un réseau électrique.");
+q("Le modèle de feu",
+  "Le modèle « réaliste » reste très simplifié: un arbre en feu brûle quelques étapes et enflamme chacun de ses huit voisins avec une probabilité qui dépend du combustible (arbre, prairie, maison), multipliée par un facteur e<sup>k cos φ</sup> (vent, φ: angle entre le vent et la direction de propagation) et un facteur qui croît avec la pente montante. " +
+  "Les modèles des pompiers (comme celui de Rothermel) relient la vitesse du front au vent, à la pente, à l'humidité et à la nature de la végétation; une pente de 30° peut doubler ou tripler la vitesse du feu.");
+q("Pourquoi les pare-feux fonctionnent",
+  "Un pare-feu est une bande où l'on a retiré le combustible: localement, la densité tombe à zéro, bien en dessous du seuil. Le feu ne peut la franchir que par des sauts (braises emportées par le vent), d'où l'importance de sa largeur. Débroussailler autour des habitations (50 m, obligation légale dans les zones exposées) applique la même idée.");
+P.graine = 3; generer();
+C.ajuster();
+C.demarrer(pas, dessiner);
+</script>
+<script src="mobile.js"></script>
+</body>
+</html>

@@ -1,0 +1,455 @@
+<!doctype html>
+<html lang="fr" data-domaine="complements">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>L'Univers en expansion — MP* Malherbe</title>
+<link rel="stylesheet" href="complements.css">
+<link rel="stylesheet" href="domaines.css">
+<style>
+#hud { max-width: 55%; }
+</style>
+</head>
+<body>
+<script src="complements.js"></script>
+<script src="visite.js"></script>
+<script>
+"use strict";
+/* L'Univers en expansion. Modèle cosmologique de Friedmann-Lemaître (ΛCDM) :
+     H(a) = H₀ √(Ω_r a⁻⁴ + Ω_m a⁻³ + Ω_k a⁻² + Ω_Λ),  Ω_k = 1 − Ω_r − Ω_m − Ω_Λ,
+     ä/a = −(H₀²/2)(2Ω_r a⁻⁴ + Ω_m a⁻³) + H₀² Ω_Λ,
+   avec H₀ = 67,7 km/s/Mpc, Ω_m = 0,31, Ω_Λ = 0,69, Ω_r = 9·10⁻⁵ (Planck 2018).
+   Une distance entre galaxies (éloignées) varie comme a(t) ; la longueur d'onde d'un photon aussi : 1 + z = a(réception)/a(émission) ;
+   la température du rayonnement fossile varie comme 1/a : T = 2,725 K × (1 + z). */
+const C = Cadre("L'Univers en expansion", "Univers en expansion");
+const ctx = C.ctx, el = C.el, fr = C.fr;
+const H0 = 0.06923;      // 67,7 km/s/Mpc en Ga⁻¹
+const KMSMPC = 67.7 / H0;
+const P = { vue: "hubble", om: 0.31, ol: 0.69, ref: 0, fixe: true, z: 2, tPasse: 0, vit: 1 };
+const OR = 9.1e-5;
+
+// ---------------------------------------------------------------- cosmologie de référence (table t(a))
+const LA = [], LT = [];
+(function () {
+  const E = a => Math.sqrt(OR / a ** 4 + 0.31 / a ** 3 + (1 - OR - 0.31 - 0.69) / a ** 2 + 0.69);
+  let t = 0, la0 = Math.log(1e-9);
+  const n = 6000, la1 = Math.log(12);
+  for (let k = 0; k <= n; k++) {
+    const la = la0 + (la1 - la0) * k / n, a = Math.exp(la);
+    if (k) { const am = Math.exp(la - (la1 - la0) / n / 2); t += (la1 - la0) / n / (H0 * E(am)); }
+    else t = a * a / (2 * H0 * Math.sqrt(OR));
+    LA.push(la); LT.push(t);
+  }
+})();
+function tDeA(a) { const la = Math.log(a); let k = Math.max(0, Math.min(LA.length - 2, Math.floor((la - LA[0]) / (LA[1] - LA[0])))); const f = (la - LA[k]) / (LA[k + 1] - LA[k]); return LT[k] + f * (LT[k + 1] - LT[k]); }
+function aDeT(t) { let lo = 0, hi = LT.length - 1; if (t <= LT[0]) return Math.exp(LA[0]); while (hi - lo > 1) { const m = (lo + hi) >> 1; if (LT[m] < t) lo = m; else hi = m; } const f = (t - LT[lo]) / (LT[hi] - LT[lo]); return Math.exp(LA[lo] + f * (LA[hi] - LA[lo])); }
+const T0 = tDeA(1);   // âge de l'Univers ≈ 13,8 Ga
+function Ha(a) { return H0 * Math.sqrt(OR / a ** 4 + 0.31 / a ** 3 + 0.69); }
+
+// ---------------------------------------------------------------- galaxies (lutins dessinés une fois)
+const LUTINS = [];
+(function () {
+  const pal = [["#ff2bd6", "#ffd0f5"], ["#00f0ff", "#d0ffff"], ["#ffe600", "#fff6c0"], ["#8a5cff", "#e0d0ff"], ["#ff6a00", "#ffe0c0"], ["#39ff14", "#d8ffd0"]];
+  for (let k = 0; k < 18; k++) {
+    const c = document.createElement("canvas"), s = 64; c.width = c.height = s;
+    const g = c.getContext("2d"), [col, coeur] = pal[k % pal.length];
+    g.translate(s / 2, s / 2); g.globalCompositeOperation = "lighter";
+    const spirale = k % 3 !== 2, incl = 0.35 + 0.65 * ((k * 0.618) % 1), rot = k * 1.3;
+    g.rotate(rot); g.scale(1, incl);
+    if (spirale) {
+      for (let b = 0; b < 2; b++) for (let i = 0; i < 260; i++) {
+        const u = i / 260, ang = b * Math.PI + u * 3.6, r = 3 + u * 26;
+        const x = r * Math.cos(ang) + (Math.random() - 0.5) * 4, y = r * Math.sin(ang) + (Math.random() - 0.5) * 4;
+        g.fillStyle = col; g.globalAlpha = 0.25 * (1 - u * 0.7); g.fillRect(x, y, 1.6, 1.6);
+      }
+    }
+    const gr = g.createRadialGradient(0, 0, 0, 0, 0, spirale ? 12 : 22);
+    gr.addColorStop(0, coeur); gr.addColorStop(0.4, col); gr.addColorStop(1, "rgba(0,0,0,0)");
+    g.globalAlpha = spirale ? 0.9 : 0.75; g.fillStyle = gr; g.beginPath(); g.arc(0, 0, spirale ? 12 : 22, 0, 6.2832); g.fill();
+    LUTINS.push(c);
+  }
+})();
+// galaxies en coordonnées comobiles (Mpc d'aujourd'hui), réparties dans une boîte périodique
+const BOITE = 600, NG = 420;
+const GAL = Array.from({ length: NG }, (_, k) => ({ x: (Math.random() - 0.5) * BOITE, y: (Math.random() - 0.5) * BOITE, s: k % LUTINS.length, t: 0.6 + Math.random() * 0.8 }));
+GAL[0].x = 0; GAL[0].y = 0; GAL[0].t = 1.3;
+const ETOILES = Array.from({ length: 500 }, () => [Math.random(), Math.random(), Math.random()]);
+
+// ---------------------------------------------------------------- état du temps
+let tH = 6;          // âge (Ga) dans la vue « loi de Hubble »
+let tPh = 0;         // avancement du photon (0..1)
+let tRet = 0;        // avancement du retour vers le passé (0..1)
+function fond() {
+  ctx.fillStyle = "#020108"; ctx.fillRect(0, 0, C.W, C.H);
+  for (const [x, y, b] of ETOILES) { ctx.fillStyle = `rgba(255,255,255,${0.15 + 0.4 * b * b})`; ctx.fillRect(x * C.W, y * C.H, 1.2, 1.2); }
+}
+// ---------------------------------------------------------------- vue 1 : loi de Hubble
+function vueHubble(dt) {
+  fond();
+  const a = aDeT(tH), H = Ha(a);
+  const ref = GAL[P.ref], ech = P.fixe ? C.H / 520 : C.H / 520 / a;
+  const cx = C.W * 0.42, cy = C.H / 2;
+  // grille comobile qui s'étire
+  ctx.strokeStyle = "rgba(138,92,255,0.22)"; ctx.lineWidth = 1;
+  const pasG = 50;
+  for (let g = -BOITE; g <= BOITE; g += pasG) {
+    const X = cx + a * (g - ref.x) * ech, Y = cy - a * (g - ref.y) * ech;
+    if (X > -10 && X < C.W + 10) { ctx.beginPath(); ctx.moveTo(X, 0); ctx.lineTo(X, C.H); ctx.stroke(); }
+    if (Y > -10 && Y < C.H + 10) { ctx.beginPath(); ctx.moveTo(0, Y); ctx.lineTo(C.W, Y); ctx.stroke(); }
+  }
+  const pts = [];
+  ctx.globalCompositeOperation = "lighter";
+  for (let k = 0; k < NG; k++) {
+    const g = GAL[k];
+    let dx = g.x - ref.x, dy = g.y - ref.y;
+    dx -= BOITE * Math.round(dx / BOITE); dy -= BOITE * Math.round(dy / BOITE);
+    const X = cx + a * dx * ech, Y = cy - a * dy * ech;
+    if (X < -40 || X > C.W + 40 || Y < -40 || Y > C.H + 40) continue;
+    const d = a * Math.hypot(dx, dy);                    // distance propre (Mpc)
+    const taille = 22 * g.t * (P.fixe ? Math.min(1.4, 0.6 + 0.6 * a) : 1);
+    ctx.drawImage(LUTINS[g.s], X - taille / 2, Y - taille / 2, taille, taille);
+    pts.push([d, H * d * KMSMPC / 1, k === P.ref]);
+    // vecteur vitesse de récession v = H d
+    if (P.fleches && k !== P.ref && d > 5) {
+      const vx = H * a * dx, vy = H * a * dy, L = 0.9 * ech * 4;
+      ctx.strokeStyle = "rgba(255,230,0,0.6)"; ctx.lineWidth = 1.4;
+      ctx.beginPath(); ctx.moveTo(X, Y); ctx.lineTo(X + vx * L, Y - vy * L); ctx.stroke();
+    }
+  }
+  ctx.globalCompositeOperation = "source-over";
+  // galaxie de référence
+  C.halo(cx, cy, 30, "rgba(255,255,255,0.6)", 1);
+  ctx.strokeStyle = "#fff"; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(cx, cy, 22, 0, 6.2832); ctx.stroke();
+  ctx.fillStyle = "#fff"; ctx.font = "600 13px system-ui"; ctx.textAlign = "center"; ctx.fillText(P.ref === 0 ? "nous" : "galaxie choisie", cx, cy + 38);
+  // diagramme de Hubble
+  const w = 300, h = 230, x0 = C.W - w - 16, y0 = C.H - h - 16;
+  ctx.fillStyle = "rgba(5,3,14,0.85)"; ctx.strokeStyle = "rgba(255,43,214,0.55)"; ctx.beginPath(); ctx.roundRect(x0, y0, w, h, 8); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = "#ff8cf0"; ctx.font = "600 12.5px system-ui"; ctx.textAlign = "left"; ctx.fillText("Diagramme de Hubble (vu de la galaxie choisie)", x0 + 10, y0 + 18);
+  const dmax = 400, vmax = 400 * Ha(aDeT(T0 + 4)) * KMSMPC * 1.5;
+  const gx = x0 + 40, gy = y0 + h - 30, gw = w - 56, gh = h - 62;
+  ctx.strokeStyle = "rgba(255,255,255,0.3)"; ctx.beginPath(); ctx.moveTo(gx, gy - gh); ctx.lineTo(gx, gy); ctx.lineTo(gx + gw, gy); ctx.stroke();
+  ctx.fillStyle = "#b9b0d8"; ctx.font = "11px system-ui"; ctx.textAlign = "center"; ctx.fillText("distance (Mpc)", gx + gw / 2, gy + 24);
+  for (let d = 0; d <= dmax; d += 100) ctx.fillText(d, gx + d / dmax * gw, gy + 12);
+  ctx.save(); ctx.translate(gx - 28, gy - gh / 2); ctx.rotate(-Math.PI / 2); ctx.fillText("vitesse (km/s)", 0, 0); ctx.restore();
+  ctx.textAlign = "right"; for (let v = 0; v <= vmax; v += 10000) ctx.fillText(v / 1000 + " 000", gx - 3, gy - v / vmax * gh + 4);
+  ctx.strokeStyle = "#ffe600"; ctx.setLineDash([4, 4]); ctx.beginPath(); ctx.moveTo(gx, gy); ctx.lineTo(gx + gw, gy - H * dmax * KMSMPC / vmax * gh); ctx.stroke(); ctx.setLineDash([]);
+  for (const [d, v] of pts) if (d < dmax && v < vmax) { ctx.fillStyle = "#00f0ff"; ctx.fillRect(gx + d / dmax * gw - 1.5, gy - v / vmax * gh - 1.5, 3, 3); }
+  ctx.fillStyle = "#ffe600"; ctx.textAlign = "left"; ctx.fillText("pente: H = " + fr(H * KMSMPC, 1) + " km/s/Mpc", gx + 8, gy - gh + 4);
+  C.hud.innerHTML = `<span class="grand">Loi de Hubble: v = H d</span><br>âge de l'Univers: <span class="v">${fr(tH, 2)}</span> milliards d'années · facteur d'échelle a = <span class="v">${fr(a, 3)}</span> (1 aujourd'hui)<br>` +
+    `constante de Hubble H = <span class="v">${fr(H * KMSMPC, 1)}</span> km/s/Mpc · ${P.fixe ? "échelle fixe: on voit l'espace s'étirer" : "échelle qui suit l'expansion: la carte ne change pas"}`;
+  if (C.lecture) { tH += dt * 0.9 * P.vit; if (tH > 26) tH = 3; }
+}
+// ---------------------------------------------------------------- vue 2 : décalage vers le rouge
+const RAIES = [[393.4, "K"], [396.8, "H"], [434, "Hγ"], [486.1, "Hβ"], [500.7, "[O III]"], [656.3, "Hα"]];
+function couleurLambda(l) {
+  let r = 0, g = 0, b = 0;
+  if (l < 380) { r = 0.5; b = 1; } else if (l < 440) { r = (440 - l) / 60; b = 1; } else if (l < 490) { g = (l - 440) / 50; b = 1; } else if (l < 510) { g = 1; b = (510 - l) / 20; }
+  else if (l < 580) { r = (l - 510) / 70; g = 1; } else if (l < 645) { r = 1; g = (645 - l) / 65; } else if (l < 780) r = 1; else { r = 0.45; }
+  const f = l < 380 ? 0.35 : l < 420 ? 0.3 + 0.7 * (l - 380) / 40 : l > 780 ? 0.3 : l > 700 ? 0.3 + 0.7 * (780 - l) / 80 : 1;
+  return `rgb(${255 * r * f | 0},${255 * g * f | 0},${255 * b * f | 0})`;
+}
+function vueRouge(dt) {
+  fond();
+  const ae = 1 / (1 + P.z), te = tDeA(ae);
+  // distance comobile parcourue par la lumière : χ = ∫ c dt / a (en Ga·c)
+  let chi = 0; const n = 400; for (let k = 0; k < n; k++) { const t = te + (T0 - te) * (k + 0.5) / n; chi += (T0 - te) / n / aDeT(t); }
+  const t = te + (T0 - te) * tPh, a = aDeT(t);
+  let chiPh = 0; for (let k = 0; k < 200; k++) { const tt = te + (t - te) * (k + 0.5) / 200; chiPh += (t - te) / 200 / aDeT(tt); }
+  const zc = a / ae - 1;            // décalage déjà subi par le photon
+  // échelle : à la fin, la distance propre χ (a = 1) occupe 80 % de la largeur
+  const ech = C.W * 0.78 / chi, yc = C.H * 0.36;
+  const xNous = C.W * 0.89, xSrc = xNous - a * chi * ech, xPh = xSrc + a * chiPh * ech;
+  // grille qui s'étire
+  ctx.strokeStyle = "rgba(138,92,255,0.25)";
+  for (let g = 0; g <= 20; g++) { const X = xNous - a * chi * ech * g / 20; ctx.beginPath(); ctx.moveTo(X, yc - 90); ctx.lineTo(X, yc + 90); ctx.stroke(); }
+  // onde lumineuse entre la source et le photon
+  const l0 = 18;   // longueur d'onde affichée à l'émission (px)
+  ctx.lineWidth = 2.5; ctx.shadowBlur = 10;
+  const pas = 2;
+  for (let X = xSrc; X < xPh; X += pas) {
+    // la portion émise à l'instant t' a été étirée de a(t)/a(t')
+    const u = (X - xSrc) / Math.max(1, xPh - xSrc);
+    const fac = a / (ae + (a - ae) * (1 - u)), lam = 486 * fac;
+    const col = couleurLambda(lam); ctx.strokeStyle = col; ctx.shadowColor = col;
+    const ph = X => 2 * Math.PI * (X - xSrc) / (l0 * a / ae);
+    ctx.beginPath(); ctx.moveTo(X, yc - 20 * Math.sin(ph(X))); ctx.lineTo(X + pas, yc - 20 * Math.sin(ph(X + pas))); ctx.stroke();
+  }
+  ctx.shadowBlur = 0;
+  // galaxies
+  ctx.globalCompositeOperation = "lighter";
+  ctx.drawImage(LUTINS[1], xSrc - 40, yc - 40, 80, 80);
+  ctx.drawImage(LUTINS[3], xNous - 45, yc - 45, 90, 90);
+  ctx.globalCompositeOperation = "source-over";
+  ctx.fillStyle = "#fff"; ctx.font = "600 13px system-ui"; ctx.textAlign = "center";
+  ctx.fillText("galaxie lointaine", xSrc, yc + 62); ctx.fillText("la Voie lactée", xNous, yc + 62);
+  C.halo(xPh, yc, 14, "rgba(255,255,255,0.9)", 1);
+  ctx.fillStyle = "#cfc8e8"; ctx.font = "12px system-ui";
+  ctx.fillText("distance: " + fr(a * chi, 1) + " milliards d'années-lumière", (xSrc + xNous) / 2, yc - 100);
+  // spectres
+  const sx = 60, sw = C.W - 120, sh = 46, L0 = Math.log(300), L1 = Math.log(8000);
+  const XL = l => sx + (Math.log(l) - L0) / (L1 - L0) * sw;
+  const spectre = (y, z, titre) => {
+    ctx.fillStyle = "#cfc8e8"; ctx.font = "600 13px system-ui"; ctx.textAlign = "left"; ctx.fillText(titre, sx, y - 8);
+    for (let i = 0; i < sw; i++) { const l = Math.exp(L0 + i / sw * (L1 - L0)); ctx.fillStyle = couleurLambda(l); ctx.fillRect(sx + i, y, 1.2, sh); }
+    for (const [l, nom] of RAIES) {
+      const lo = l * (1 + z), X = XL(lo);
+      if (X < sx || X > sx + sw) continue;
+      ctx.fillStyle = "#000"; ctx.fillRect(X - 1.5, y, 3, sh);
+      ctx.fillStyle = "#fff"; ctx.font = "11px system-ui"; ctx.textAlign = "center"; ctx.fillText(nom, X, y + sh + 12 + (nom === "H" ? 11 : 0));
+    }
+  };
+  spectre(C.H * 0.62, 0, "Spectre au moment de l'émission (comme au laboratoire)");
+  spectre(C.H * 0.62 + 96, zc, "Spectre de la lumière en ce moment: z = " + fr(zc, 2));
+  ctx.fillStyle = "#b9b0d8"; ctx.font = "11px system-ui"; ctx.textAlign = "center";
+  for (const l of [300, 500, 1000, 2000, 5000]) ctx.fillText(l + " nm", XL(l), C.H * 0.62 + 96 + sh + 30);
+  ctx.fillText("← ultraviolet · visible · infrarouge →  (échelle logarithmique)", XL(1200), C.H * 0.62 + 96 + sh + 46);
+  C.hud.innerHTML = `<span class="grand">Décalage vers le rouge: 1 + z = a(réception) / a(émission)</span><br>lumière émise il y a <span class="v">${fr(T0 - te, 2)}</span> milliards d'années (âge de l'Univers: ${fr(te, 2)} Ga), quand a = <span class="v">${fr(ae, 3)}</span><br>` +
+    `l'espace s'est déjà étiré d'un facteur <span class="v">${fr(a / ae, 2)}</span>: les longueurs d'onde aussi`;
+  if (C.lecture) { tPh += dt / 12 * P.vit; if (tPh > 1.15) tPh = 0; tPh = Math.min(tPh, 1.15); }
+}
+// ---------------------------------------------------------------- vue 3 : remonter le temps
+let carteCMB = null;
+function fabriquerCMB() {
+  const w = 360, h = 180, c = document.createElement("canvas"); c.width = w; c.height = h;
+  const g = c.getContext("2d"), im = g.createImageData(w, h), v = new Float32Array(w * h);
+  // champ gaussien : somme d'ondes aléatoires sur la sphère, spectre piqué vers 1°
+  const ondes = [];
+  for (let k = 0; k < 520; k++) {
+    const u = Math.random() * 2 - 1, ph = Math.random() * 6.2832, s = Math.sqrt(1 - u * u);
+    const l = k < 40 ? 3 + Math.random() * 10 : 15 + Math.random() * 90, amp = k < 40 ? 0.7 : Math.exp(-(((l - 55) / 35) ** 2)) + 0.3;
+    ondes.push([s * Math.cos(ph) * l, s * Math.sin(ph) * l, u * l, Math.random() * 6.2832, amp]);
+  }
+  let mx = 0;
+  for (let j = 0; j < h; j++) {
+    const lat = (0.5 - (j + 0.5) / h) * Math.PI;
+    for (let i = 0; i < w; i++) {
+      const lon = ((i + 0.5) / w - 0.5) * 2 * Math.PI, x = Math.cos(lat) * Math.cos(lon), y = Math.cos(lat) * Math.sin(lon), z = Math.sin(lat);
+      let s = 0; for (const [kx, ky, kz, p, a] of ondes) s += a * Math.cos(kx * x + ky * y + kz * z + p);
+      v[j * w + i] = s; mx = Math.max(mx, Math.abs(s));
+    }
+  }
+  for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
+    // projection de Mollweide (approchée par une ellipse)
+    const X = (i + 0.5) / w * 2 - 1, Y = (j + 0.5) / h * 2 - 1, p = (j * w + i) * 4;
+    if (X * X + Y * Y > 1) { im.data[p + 3] = 0; continue; }
+    const lat = Math.asin(Y), lon = X / Math.max(0.02, Math.sqrt(1 - Y * Y)) * Math.PI;
+    const ii = Math.min(w - 1, Math.floor((lon / (2 * Math.PI) + 0.5) * w)), jj = Math.min(h - 1, Math.floor((0.5 + lat / Math.PI) * h));
+    const t = v[jj * w + ii] / mx * 1.6;
+    const r = t > 0 ? 1 : 1 + t * 0.9, gg = 1 - Math.abs(t) * 0.75, b = t < 0 ? 1 : 1 - t * 0.9;
+    const k = 0.25 + 0.75 * Math.min(1, Math.abs(t) * 1.3 + 0.3);
+    im.data[p] = 255 * Math.max(0, r) * k + (t > 0 ? 40 * t : 0); im.data[p + 1] = 255 * Math.max(0, gg) * k * (t > 0 ? 0.85 : 1); im.data[p + 2] = 255 * Math.max(0, b) * k; im.data[p + 3] = 255;
+  }
+  g.putImageData(im, 0, 0); carteCMB = c;
+}
+const JALONS = [[13.8, "aujourd'hui"], [9.2, "naissance du Soleil"], [5, "les galaxies se forment encore activement"], [0.5, "premières galaxies"], [0.1, "premières étoiles"], [0.00038, "l'Univers devient transparent: émission du fond diffus"], [6e-15, "nucléosynthèse: formation des premiers noyaux (3 minutes)"]];
+function vueRetour(dt) {
+  // u : 0 aujourd'hui → 1 âge de 380 000 ans, en échelle logarithmique du temps
+  const u = tRet, lt = Math.log10(T0) + (Math.log10(0.00037) - Math.log10(T0)) * Math.min(1, u), t = 10 ** lt, a = aDeT(t), z = 1 / a - 1, T = 2.725 / a;
+  ctx.fillStyle = "#020108"; ctx.fillRect(0, 0, C.W, C.H);
+  const cx = C.W * 0.4, cy = C.H / 2;
+  // brouillard du plasma chaud (corps noir) quand T > 600 K
+  let opac = 0;
+  if (T > 600) {
+    const Tc = Math.min(T, 6000), [r, g, b] = cn(Tc);
+    opac = Math.min(1, ((T - 600) / 2400) ** 1.6);
+    ctx.fillStyle = `rgba(${r},${g},${b},${opac * 0.95})`; ctx.fillRect(0, 0, C.W, C.H);
+  }
+  // galaxies qui se rapprochent, deviennent plus jeunes et plus bleues, puis disparaissent (avant les premières étoiles)
+  const visG = t > 0.4 ? 1 : t > 0.1 ? (t - 0.1) / 0.3 : 0;
+  if (visG > 0) {
+    ctx.globalCompositeOperation = "lighter"; ctx.globalAlpha = visG * (1 - opac);
+    const ech = C.H / 520;
+    for (const g of GAL) {
+      let dx = g.x, dy = g.y; const X = cx + a * dx * ech, Y = cy - a * dy * ech;
+      if (X < -30 || X > C.W + 30 || Y < -30 || Y > C.H + 30) continue;
+      const s = 22 * g.t * Math.max(0.35, Math.min(1, a * 1.5));
+      ctx.drawImage(LUTINS[g.s], X - s / 2, Y - s / 2, s, s);
+    }
+    ctx.globalAlpha = 1; ctx.globalCompositeOperation = "source-over";
+  }
+  if (t < 0.4 && t > 0.0004 && opac < 0.5) { ctx.fillStyle = "rgba(255,255,255,0.35)"; ctx.font = "italic 16px system-ui"; ctx.textAlign = "center"; ctx.fillText(t < 0.1 ? "les « âges sombres »: pas encore d'étoiles" : "les premières étoiles s'allument", cx, cy); }
+  // frise
+  const fx0 = 40, fw = C.W * 0.62, fy = C.H - 46;
+  ctx.strokeStyle = "rgba(255,255,255,0.4)"; ctx.beginPath(); ctx.moveTo(fx0, fy); ctx.lineTo(fx0 + fw, fy); ctx.stroke();
+  const Xt = tt => fx0 + fw * (Math.log10(T0) - Math.log10(tt)) / (Math.log10(T0) - Math.log10(0.00037));
+  ctx.font = "11px system-ui"; ctx.textAlign = "center";
+  for (const [tt, nom] of JALONS) { if (tt < 0.00037) continue; const X = Xt(tt); ctx.fillStyle = "#ffe600"; ctx.fillRect(X - 1, fy - 6, 2, 12); ctx.fillStyle = "#cfc8e8"; ctx.save(); ctx.translate(X, fy - 10); ctx.rotate(-0.5); ctx.textAlign = "left"; ctx.fillText(nom, 0, 0); ctx.restore(); }
+  C.halo(Xt(t), fy, 12, "rgba(255,43,214,1)", 1);
+  ctx.fillStyle = "#b9b0d8"; ctx.textAlign = "left"; ctx.fillText("âge de l'Univers (échelle logarithmique) →  passé", fx0, fy + 20);
+  // carte du fond diffus
+  if (u >= 1) {
+    if (!carteCMB) fabriquerCMB();
+    const w = Math.min(C.W * 0.5, 620), h = w / 2, x0 = C.W - w - 30, y0 = 90;
+    ctx.fillStyle = "rgba(5,3,14,0.85)"; ctx.fillRect(x0 - 14, y0 - 36, w + 28, h + 80);
+    ctx.fillStyle = "#ff8cf0"; ctx.font = "600 14px system-ui"; ctx.textAlign = "left"; ctx.fillText("Ce que nous en voyons aujourd'hui: le fond diffus cosmologique (simulé)", x0, y0 - 14);
+    ctx.drawImage(carteCMB, x0, y0, w, h);
+    ctx.fillStyle = "#cfc8e8"; ctx.font = "12px system-ui";
+    ctx.fillText("rayonnement de corps noir à 2,725 K, uniforme à 10⁻⁵ près: rouge = un peu plus chaud, bleu = un peu plus froid", x0, y0 + h + 22);
+    ctx.fillText("ces infimes fluctuations de densité sont les germes des galaxies", x0, y0 + h + 38);
+  }
+  const jal = JALONS.reduce((m, j) => t <= j[0] * 1.3 ? j : m, JALONS[0]);
+  C.hud.innerHTML = `<span class="grand">Remonter le temps</span><br>âge de l'Univers: <span class="v">${t > 1 ? fr(t, 2) + " milliards d'années" : t > 0.001 ? fr(t * 1000, 0) + " millions d'années" : fr(t * 1e9, -0) + " ans"}</span> · z = <span class="v">${z < 100 ? fr(z, 2) : fr(z, 0)}</span><br>` +
+    `facteur d'échelle a = <span class="v">${a > 0.01 ? fr(a, 3) : fr(a * 1e4, 2) + "·10⁻⁴"}</span> · température du rayonnement: <span class="v">${fr(T, T < 100 ? 1 : 0)}</span> K` + (T > 2900 ? "<br><span style='color:#ffe600'>gaz ionisé à 3 000 K: les photons ne peuvent pas le traverser, l'Univers est opaque</span>" : "");
+  if (C.lecture) { tRet += dt / 22 * P.vit; if (tRet > 1.35) tRet = 0; tRet = Math.min(1.35, tRet); }
+  void jal;
+}
+function cn(T) {   // couleur d'un corps noir (approximation)
+  const t = T / 100; let r, g, b;
+  if (t <= 66) { r = 255; g = 99.47 * Math.log(t) - 161.12; b = t <= 19 ? 0 : 138.52 * Math.log(t - 10) - 305.04; }
+  else { r = 329.7 * Math.pow(t - 60, -0.1332); g = 288.12 * Math.pow(t - 60, -0.0755); b = 255; }
+  const k = Math.min(1, (T - 500) / 2500);
+  return [r, g, b].map(v => Math.max(0, Math.min(255, v * k)) | 0);
+}
+// ---------------------------------------------------------------- vue 4 : a(t) et énergie noire
+function courbe(om, ol, or) {
+  // intégration de ä = a H0² (−(Ωm a⁻³ + 2 Ωr a⁻⁴)/2 + ΩΛ) depuis aujourd'hui, vers le passé et vers le futur
+  const ok = 1 - om - ol - or;
+  const E1 = om + ol + or + ok;   // = 1 : ȧ(0) = H0
+  const res = [];
+  for (const sens of [-1, 1]) {
+    let a = 1, v = H0 * Math.sqrt(E1), t = 0;
+    const h = 0.01 * sens;
+    for (let k = 0; k < 6000; k++) {
+      const acc = a => a * H0 * H0 * (-(om / a ** 3 + 2 * or / a ** 4) / 2 + ol);
+      // Runge-Kutta 2
+      const a1 = a + 0.5 * h * v, v1 = v + 0.5 * h * acc(a);
+      a += h * v1; v += h * acc(a1); t += h;
+      if (a <= 0.004) { res.push([t, 0, sens]); break; }
+      res.push([t, a, sens]);
+      if (t > 40 || t < -16) break;
+    }
+  }
+  return res;
+}
+function vueFriedmann() {
+  fond();
+  const x0 = 80, y0 = 100, w = C.W * 0.62 - 80, h = C.H - 180;
+  const X = t => x0 + (t + 16) / 56 * w, Y = a => y0 + h - a / 4 * h;
+  ctx.fillStyle = "rgba(5,3,14,0.8)"; ctx.fillRect(x0, y0, w, h);
+  ctx.strokeStyle = "rgba(255,255,255,0.12)"; ctx.lineWidth = 1;
+  for (let t = -15; t <= 40; t += 5) { ctx.beginPath(); ctx.moveTo(X(t), y0); ctx.lineTo(X(t), y0 + h); ctx.stroke(); }
+  for (let a = 0; a <= 4; a += 0.5) { ctx.beginPath(); ctx.moveTo(x0, Y(a)); ctx.lineTo(x0 + w, Y(a)); ctx.stroke(); }
+  ctx.fillStyle = "#b9b0d8"; ctx.font = "12px system-ui"; ctx.textAlign = "center";
+  for (let t = -15; t <= 40; t += 5) ctx.fillText((t > 0 ? "+" : "") + t, X(t), y0 + h + 16);
+  ctx.fillText("temps à partir d'aujourd'hui (milliards d'années)", x0 + w / 2, y0 + h + 34);
+  ctx.textAlign = "right"; for (let a = 0; a <= 4; a += 1) ctx.fillText(a, x0 - 6, Y(a) + 4);
+  ctx.save(); ctx.translate(x0 - 36, y0 + h / 2); ctx.rotate(-Math.PI / 2); ctx.textAlign = "center"; ctx.fillText("facteur d'échelle a (taille relative)", 0, 0); ctx.restore();
+  ctx.strokeStyle = "#fff"; ctx.setLineDash([3, 4]); ctx.beginPath(); ctx.moveTo(X(0), y0); ctx.lineTo(X(0), y0 + h); ctx.stroke(); ctx.setLineDash([]);
+  ctx.fillStyle = "#fff"; ctx.textAlign = "left"; ctx.fillText("aujourd'hui", X(0) + 5, y0 + 14);
+  const modeles = [[1, 0, "matière seule (Einstein-de Sitter)", "#39ff14"], [0, 0, "Univers vide", "#8a5cff"], [3, 0, "très dense: il se recontracte", "#ff6a00"], [0.31, 0.69, "notre Univers (Planck)", "#00f0ff"], [P.om, P.ol, "modèle réglé", "#ff2bd6"]];
+  let leg = 0;
+  for (const [om, ol, nom, col] of modeles) {
+    const pts = courbe(om, ol, OR);
+    ctx.strokeStyle = col; ctx.lineWidth = col === "#ff2bd6" ? 3.5 : 2; ctx.shadowColor = col; ctx.shadowBlur = 8;
+    for (const s of [-1, 1]) {
+      ctx.beginPath(); let prem = true;
+      ctx.moveTo(X(0), Y(1));
+      for (const [t, a, ss] of pts) { if (ss !== s) continue; if (a > 4.4) break; ctx.lineTo(X(t), Y(a)); prem = false; }
+      ctx.stroke(); void prem;
+    }
+    ctx.shadowBlur = 0;
+    // âge et Big Bang
+    const bb = pts.filter(p => p[2] === -1).pop();
+    if (bb && bb[1] < 0.02) { ctx.fillStyle = col; ctx.beginPath(); ctx.arc(X(bb[0]), Y(0), 4, 0, 6.2832); ctx.fill(); }
+    ctx.fillStyle = col; ctx.font = "13px system-ui"; ctx.textAlign = "left";
+    ctx.fillText("— " + nom + (bb && bb[1] < 0.02 ? ": âge " + fr(-bb[0], 1) + " Ga" : ""), x0 + 12, y0 + 22 + 18 * leg++);
+  }
+  // panneau de droite : le contenu de l'Univers
+  const px = C.W * 0.65, pw = C.W - px - 20;
+  ctx.fillStyle = "#ff8cf0"; ctx.font = "600 14px system-ui"; ctx.textAlign = "left"; ctx.fillText("Le modèle réglé", px, 70);
+  const barre = (y, nom, v, col) => { ctx.fillStyle = "#cfc8e8"; ctx.font = "12.5px system-ui"; ctx.fillText(nom + ": " + fr(v, 2), px, y); ctx.fillStyle = col; ctx.fillRect(px, y + 6, Math.max(0, Math.min(1.5, v)) / 1.5 * pw, 10); };
+  barre(100, "matière Ω_m (ordinaire + noire)", P.om, "#39ff14");
+  barre(140, "énergie noire Ω_Λ", P.ol, "#00f0ff");
+  const ok = 1 - P.om - P.ol;
+  barre(180, "courbure Ω_k = 1 − Ω_m − Ω_Λ", Math.abs(ok), ok > 0.01 ? "#8a5cff" : ok < -0.01 ? "#ff6a00" : "#888");
+  const q0 = P.om / 2 - P.ol;
+  ctx.fillStyle = q0 < 0 ? "#00f0ff" : "#39ff14"; ctx.font = "600 13px system-ui";
+  ctx.fillText(q0 < 0 ? "aujourd'hui, l'expansion accélère" : "aujourd'hui, l'expansion ralentit", px, 230);
+  ctx.fillStyle = "#cfc8e8"; ctx.font = "12.5px system-ui";
+  ctx.fillText("paramètre de décélération q₀ = Ω_m/2 − Ω_Λ = " + fr(q0, 2), px, 250);
+  ctx.fillText(ok > 0.01 ? "géométrie ouverte (courbure négative)" : ok < -0.01 ? "géométrie fermée (courbure positive)" : "géométrie plate", px, 270);
+  C.hud.innerHTML = `<span class="grand">L'histoire de l'expansion: a(t)</span><br>pente de la courbe aujourd'hui: H₀ (la même pour tous les modèles)`;
+}
+// ---------------------------------------------------------------- boucle
+function dessiner(dt) {
+  if (P.vue === "hubble") vueHubble(dt); else if (P.vue === "rouge") vueRouge(dt); else if (P.vue === "retour") vueRetour(dt); else vueFriedmann();
+}
+function pas(dt) { V.avancer(dt); }
+C.pointeur({
+  bas: (X, Y) => {
+    if (P.vue !== "hubble") return;
+    const a = aDeT(tH), ech = P.fixe ? C.H / 520 : C.H / 520 / a, ref = GAL[P.ref], cx = C.W * 0.42, cy = C.H / 2;
+    let best = -1, bd = 30;
+    GAL.forEach((g, k) => {
+      let dx = g.x - ref.x, dy = g.y - ref.y; dx -= BOITE * Math.round(dx / BOITE); dy -= BOITE * Math.round(dy / BOITE);
+      const d = Math.hypot(cx + a * dx * ech - X, cy - a * dy * ech - Y); if (d < bd) { bd = d; best = k; }
+    });
+    if (best >= 0) P.ref = best;
+  },
+});
+// ---------------------------------------------------------------- panneau
+C.note(C.pan, "L'Univers grandit: les distances entre galaxies augmentent avec le temps. Dans la vue « loi de Hubble », cliquer sur une galaxie pour se placer sur elle.").style.fontStyle = "normal";
+const ETAPES = [
+  { t: "Des galaxies qui s'éloignent", vue: "hubble", tH: 5, ref: 0, fixe: true, d: 12,
+    x: "Chaque tache colorée est une galaxie. Les galaxies ne se déplacent pas dans l'espace: c'est <b>l'espace lui-même qui s'étire</b>, comme la grille. Toutes les distances sont multipliées par le même facteur a(t), le <b>facteur d'échelle</b>." },
+  { t: "La loi de Hubble", vue: "hubble", fleches: true, d: 12,
+    x: "Si toutes les distances sont multipliées par a(t), une galaxie deux fois plus lointaine s'éloigne deux fois plus vite: <b>v = H d</b>. C'est la loi découverte par Lemaître (1927) et Hubble (1929) en mesurant la vitesse et la distance des galaxies (diagramme en bas à droite). Aujourd'hui, H₀ ≈ 68 km/s par mégaparsec (3,26 millions d'années-lumière)." },
+  { t: "Pas de centre", vue: "hubble", ref: 37, d: 12,
+    x: "Plaçons-nous sur une autre galaxie: elle aussi voit toutes les autres s'éloigner selon la même loi. L'expansion n'a <b>pas de centre</b>: chaque observateur se croit au centre. Le Big Bang n'est pas une explosion en un point, mais un état très dense de tout l'espace. Cliquez sur une galaxie pour essayer." },
+  { t: "La lumière s'étire", vue: "rouge", z: 2, d: 14, a: u => { if (u === 0) tPh = 0; },
+    x: "Une galaxie lointaine émet de la lumière bleue. Pendant le voyage, l'espace s'étire, et la longueur d'onde avec lui: la lumière arrive rougie. C'est le <b>décalage vers le rouge</b>: 1 + z = a(réception)/a(émission). Les raies du spectre (en bas) se déplacent toutes du même facteur: on mesure ainsi z." },
+  { t: "Très loin: l'infrarouge", vue: "rouge", z: 8, d: 14, a: u => { if (u === 0) tPh = 0; },
+    x: "Pour z = 8, la lumière a été émise 650 millions d'années après le Big Bang; ses longueurs d'onde ont été multipliées par 9: la lumière visible et ultraviolette des premières galaxies arrive dans l'<b>infrarouge</b>. C'est pour les voir que le télescope James Webb observe dans l'infrarouge." },
+  { t: "Remonter le temps", vue: "retour", d: 24, a: u => { if (u === 0) tRet = 0; },
+    x: "Remontons le temps: l'Univers rétrécit, se densifie et se réchauffe, car la température du rayonnement varie comme 1/a. Avant les galaxies, avant les étoiles, il y a 13,8 milliards d'années, tout l'Univers était un gaz chaud et ionisé, opaque comme l'intérieur d'une étoile." },
+  { t: "Le fond diffus cosmologique", vue: "retour", d: 12, a: u => { if (u === 0) tRet = 1; },
+    x: "380 000 ans après le Big Bang, à 3 000 K, les électrons se lient aux noyaux: l'Univers devient transparent et cette lumière s'échappe. Étirée d'un facteur 1100, elle nous parvient aujourd'hui dans le domaine des micro-ondes, à 2,7 K: c'est le <b>fond diffus cosmologique</b>, découvert par hasard en 1965 par Penzias et Wilson, et cartographié par le satellite Planck." },
+  { t: "Une expansion qui accélère", vue: "friedmann", om: 0.31, ol: 0.69, d: 14,
+    x: "L'évolution de a(t) dépend du contenu de l'Univers. La matière freine l'expansion (courbe verte); un Univers très dense finirait par se recontracter (orange). Mais en 1998, l'étude de supernovae lointaines a montré que l'expansion <b>accélère</b> depuis environ 6 milliards d'années: il faut ajouter une <b>énergie noire</b> (Ω_Λ ≈ 0,69), de nature inconnue. Réglez Ω_m et Ω_Λ pour voir les différents destins possibles." },
+];
+function appliquer(e) {
+  if (e.vue) rVue.fixer(e.vue);
+  if (e.tH) tH = e.tH;
+  if (e.ref !== undefined) P.ref = e.ref;
+  if (e.fixe !== undefined) { P.fixe = e.fixe; cFixe.checked = e.fixe; }
+  P.fleches = !!e.fleches || (e.vue === undefined && P.fleches); cFl.checked = P.fleches;
+  if (e.z) cZ.fixer(e.z);
+  if (e.om !== undefined) { cOm.fixer(e.om); cOl.fixer(e.ol); }
+  C.lecture = true; C.majLecture();
+}
+const V = Visite(C, ETAPES, appliquer);
+V.bouton();
+const s1 = C.section("Vue");
+const rVue = C.radios(s1, [["hubble", "Loi de Hubble"], ["rouge", "Décalage vers le rouge"], ["retour", "Remonter le temps"], ["friedmann", "Le facteur d'échelle a(t) et l'énergie noire"]], P, "vue");
+const s2 = C.section("Loi de Hubble");
+const cFixe = C.caseC(s2, "Échelle fixe (sinon, la carte suit l'expansion)", P, "fixe");
+P.fleches = false; const cFl = C.caseC(s2, "Flèches des vitesses de récession", P, "fleches");
+C.bouton(C.boutons(s2), "Revenir sur notre galaxie", () => { P.ref = 0; });
+const s3 = C.section("Décalage vers le rouge");
+const cZ = C.curseur(s3, "Décalage z de la galaxie observée", P, "z", 0.1, 10, 0.1, v => fr(v, 1), () => { tPh = 0; });
+const s4 = C.section("Contenu de l'Univers");
+const cOm = C.curseur(s4, "Densité de matière Ω_m", P, "om", 0, 3, 0.01, v => fr(v, 2));
+const cOl = C.curseur(s4, "Densité d'énergie noire Ω_Λ", P, "ol", -0.5, 2, 0.01, v => fr(v, 2));
+C.curseur(C.section("Animation"), "Vitesse", P, "vit", 0.2, 3, 0.1, v => "×" + fr(v, 1));
+C.temps(() => { tH = 3; tPh = 0; tRet = 0; }, { vitesse: false });
+const q = Comprendre(C);
+q("Le facteur d'échelle",
+  "Dans un Univers homogène et isotrope, la distance propre entre deux galaxies éloignées s'écrit <span class='f'>d(t) = a(t) χ</span>, où χ (distance comobile) est constante et a(t) est le facteur d'échelle, commun à tout l'Univers (a = 1 aujourd'hui). En dérivant:" +
+  "<span class='fbloc'>v = ḋ = (ȧ/a) d = H(t) d</span>" +
+  "C'est la loi de Hubble-Lemaître. H₀ ≈ 68 km/s/Mpc donne un temps caractéristique 1/H₀ ≈ 14 milliards d'années, de l'ordre de l'âge de l'Univers. Les galaxies proches, liées par la gravitation (comme Andromède et la Voie lactée), ne s'éloignent pas: l'expansion n'agit qu'à grande échelle.");
+q("Le décalage vers le rouge",
+  "Deux crêtes successives d'une onde, émises à δt d'intervalle, parcourent la même distance comobile: <span class='f'>c δt<sub>e</sub>/a<sub>e</sub> = c δt<sub>r</sub>/a<sub>r</sub></span>. Les périodes, donc les longueurs d'onde, sont dans le rapport des facteurs d'échelle:" +
+  "<span class='fbloc'>1 + z = λ<sub>reçue</sub>/λ<sub>émise</sub> = a(réception)/a(émission)</span>" +
+  "Pour les galaxies proches, z ≈ v/c (effet Doppler); pour les lointaines, z mesure directement de combien l'Univers a grandi depuis l'émission.");
+q("Les équations de Friedmann",
+  "La relativité générale, appliquée à un Univers homogène, donne l'évolution de a(t) en fonction de son contenu:" +
+  "<span class='fbloc'>(ȧ/a)² = H₀² (Ω_r a⁻⁴ + Ω_m a⁻³ + Ω_k a⁻² + Ω_Λ)</span>" +
+  "La densité de matière diminue comme a⁻³ (volume), celle du rayonnement comme a⁻⁴ (volume et étirement des longueurs d'onde), celle de l'énergie noire reste constante: elle finit par dominer et l'expansion accélère (ä > 0). Une analogie newtonienne utile: une sphère de galaxies en expansion se comporte comme un projectile lancé vers le haut, qui retombe ou s'échappe selon son énergie.");
+q("Le fond diffus cosmologique",
+  "Le rayonnement d'un corps noir étiré par l'expansion reste un rayonnement de corps noir, de température <span class='f'>T ∝ 1/a</span>. Émis à 3 000 K quand z ≈ 1100, il est observé aujourd'hui à 2,725 K, avec un maximum vers 1 mm (loi de Wien). Ses minuscules variations de température (10⁻⁵) reflètent les fluctuations de densité de l'Univers primordial, qui ont grandi par gravitation pour former les galaxies. Leur analyse statistique a permis de mesurer Ω_m, Ω_Λ et H₀. La carte affichée ici est une simulation qui en reproduit l'aspect.");
+C.ajuster();
+C.demarrer(pas, dessiner);
+</script>
+<script src="mobile.js"></script>
+</body>
+</html>
