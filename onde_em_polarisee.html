@@ -955,7 +955,7 @@ function dessiner3D(o) {
 function dessinerPlan(o) {
   const ctx = o.ctx;
   fondCosmos(o);
-  const c = Math.max(60, Math.min(o.w - 104, o.h - 128)), L = 1.25;
+  const c = Math.max(60, Math.min(o.w - 104, o.h - 168)), L = 1.25;
   const cad = { x: (o.w - c) / 2 + 24, y: 62, w: c, h: c };
   const X = (u) => cad.x + (u + L) / (2 * L) * c, Y = (v) => cad.y + c - (v + L) / (2 * L) * c;
   const nH = nomAxe(geo.e1), nV = nomAxe(geo.f);
@@ -1018,8 +1018,35 @@ function dessinerPlan(o) {
     pointNeon(ctx, X(e[0]), Y(e[1]), 14, RGB_E, 0.9);
   }
   ctx.restore();
-  legendeSombre(ctx, cad.x + c - 6, cad.y + 6,
-    [["E", RGB_E], ["c B", RGB_B], ["trajectoire de E", RGB_E, [5, 4]]], { droite: true });
+  legendeLigne(ctx, o.w / 2, cad.y + c + 64,
+    [["E", RGB_E], ["c B", RGB_B], ["trajectoire de E", RGB_E, [5, 4]]]);
+}
+
+/** Légende sur une seule ligne, centrée en x, sous le graphe (pour ne pas masquer les courbes). */
+function legendeLigne(ctx, xc, y, items) {
+  ctx.save();
+  ctx.font = "12px system-ui, sans-serif";
+  const largs = items.map((it) => ctx.measureText(it[0]).width + 40);
+  const larg = largs.reduce((a, b) => a + b, 0) + 8, h = 26;
+  if (larg > ctx.canvas.clientWidth - 8) {          // panneau trop étroit: légende en colonne, toujours sous le graphe
+    ctx.restore();
+    legendeSombre(ctx, xc - (Math.max(...largs) + 0) / 2, y, items);
+    return;
+  }
+  let x = xc - larg / 2;
+  ctx.fillStyle = NEON_SOMBRE ? "rgba(6,10,30,0.72)" : "rgba(255,255,255,0.9)";
+  ctx.strokeStyle = NEON_SOMBRE ? "rgba(140,170,240,0.35)" : "#ccc";
+  ctx.beginPath(); ctx.roundRect(x, y, larg, h, 6); ctx.fill(); ctx.stroke();
+  x += 4;
+  const yy = y + h / 2;
+  items.forEach((it, i) => {
+    const p = new Path2D(); p.moveTo(x + 8, yy); p.lineTo(x + 30, yy);
+    ctx.save(); if (it[2]) ctx.setLineDash(it[2]); traitNeon(ctx, p, it[1], NEON_SOMBRE ? 1.8 : 2, 0.9); ctx.restore();
+    ctx.fillStyle = TEXTE_CLAIR; ctx.textBaseline = "middle"; ctx.textAlign = "left";
+    ctx.fillText(it[0], x + 36, yy);
+    x += largs[i];
+  });
+  ctx.restore();
 }
 
 // ------------------------------------------------------------- interface
