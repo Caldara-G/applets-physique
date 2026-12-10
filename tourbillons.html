@@ -17,7 +17,7 @@
    Scénarios : obstacle dans un courant (allée de Von Kármán), couche de cisaillement (Kelvin-Helmholtz). */
 const C = Cadre("Tourbillons: Von Kármán et Kelvin-Helmholtz", "Tourbillons");
 const ctx = C.ctx;
-const P = { scen: "karman", Re: 160, obstacle: "cylindre", aff: "colorant", u0: 0.12, dessin: false, nKH: 3 };
+const P = { scen: "karman", Re: 160, obstacle: "cylindre", aff: "colorant", u0: 0.12, dessin: false, nKH: 3, mesure: true };
 const EX = [0, 1, 0, -1, 0, 1, -1, -1, 1], EY = [0, 0, 1, 0, -1, 1, 1, -1, -1];
 const WQ = [4 / 9, 1 / 9, 1 / 9, 1 / 9, 1 / 9, 1 / 36, 1 / 36, 1 / 36, 1 / 36], OPP = [0, 3, 4, 1, 2, 7, 8, 5, 6];
 let NX, NY, f, f2, rho, ux, uy, solide, R, G, B, R2, G2, B2, img, cvImg, tau, t = 0, D;
@@ -113,6 +113,37 @@ function recommencer() {
     equilibre(0, 1, u, v, f, i);
   }
   t = 0;
+  initSonde();
+}
+// ---------------------------------------------------------------- mesure de la fréquence d'émission (nombre de Strouhal)
+// sonde dans le sillage, sur l'axe, à 3 D derrière l'obstacle : la vitesse transversale y oscille à la fréquence d'émission f
+let sondeI = 0, sondeX = 0, sondeY = 0, serie = [], passages = [], uPrec = 0, ampl = 0, stMesure = null, stStable = false;
+const pointsSt = [];          // mesures (Re, St) gardées d'une simulation à l'autre (cylindre seulement)
+function initSonde() {
+  sondeX = Math.min(NX - 3, Math.round(NX * 0.18 + 3 * D)); sondeY = Math.round(NY / 2) + 1;
+  sondeI = sondeY * NX + sondeX;
+  serie = []; passages = []; uPrec = 0; ampl = 0; stMesure = null; stStable = false;
+}
+function sonder() {
+  const u = uy[sondeI];
+  serie.push(u); if (serie.length > 3000) serie.shift();
+  ampl = Math.max(ampl * 0.9995, Math.abs(u));
+  if (uPrec < 0 && u >= 0 && ampl > 0.03 * P.u0) {
+    passages.push(t - 1 + uPrec / (uPrec - u));    // passage par zéro en montant, interpolé
+    if (passages.length > 8) passages.shift();
+    if (passages.length >= 4) {
+      const per = [];
+      for (let k = passages.length - 3; k < passages.length; k++) per.push(passages[k] - passages[k - 1]);
+      const T = (per[0] + per[1] + per[2]) / 3;
+      stMesure = D / (T * P.u0);
+      stStable = Math.max(...per) - Math.min(...per) < 0.03 * T && t > 4000;
+      if (stStable && P.obstacle === "cylindre") {
+        const k = pointsSt.findIndex(q => q[0] === P.Re);
+        if (k >= 0) pointsSt[k][1] = stMesure; else pointsSt.push([P.Re, stMesure]);
+      }
+    }
+  }
+  uPrec = u;
 }
 function etapeLBM() {
   const omega = 1 / tau, n = NX * NY, kar = P.scen === "karman";
@@ -202,6 +233,7 @@ function pas(dt) {
   const debut = performance.now();
   for (let k = 0; k < n; k++) {
     etapeLBM(); t++;
+    if (P.scen === "karman") sonder();
     if (t % 3 === 0) advecterColorant(3);
     if (performance.now() - debut > 30) break;
   }
@@ -244,7 +276,62 @@ function dessiner() {
   ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = "high";
   // l'axe y du réseau est vers le haut : on retourne l'image
   ctx.save(); ctx.translate(0, C.H); ctx.scale(C.W / NX, -C.H / NY); ctx.drawImage(cvImg, 0, 0); ctx.restore();
+  if (P.scen === "karman" && P.mesure) dessinerMesures();
   majHud();
+}
+function panneau(x, y, w, h, titre) {
+  ctx.fillStyle = "rgba(8,6,20,0.78)"; ctx.strokeStyle = "rgba(255,43,214,0.5)"; ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.roundRect(x - 10, y - 24, w + 20, h + 46, 7); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = "#e8e0ff"; ctx.font = "12px system-ui, sans-serif"; ctx.textAlign = "left"; ctx.textBaseline = "alphabetic";
+  ctx.fillText(titre, x - 2, y - 9);
+}
+function dessinerMesures() {
+  ctx.save();
+  // la sonde
+  const X = (sondeX + 0.5) / NX * C.W, Y = (1 - (sondeY + 0.5) / NY) * C.H;
+  ctx.strokeStyle = "#ffe600"; ctx.lineWidth = 2; ctx.shadowColor = "#ffe600"; ctx.shadowBlur = 8;
+  ctx.beginPath(); ctx.arc(X, Y, 6, 0, 2 * Math.PI); ctx.moveTo(X - 11, Y); ctx.lineTo(X - 3, Y); ctx.moveTo(X + 3, Y); ctx.lineTo(X + 11, Y);
+  ctx.moveTo(X, Y - 11); ctx.lineTo(X, Y - 3); ctx.moveTo(X, Y + 3); ctx.lineTo(X, Y + 11); ctx.stroke();
+  ctx.shadowBlur = 0; ctx.fillStyle = "#ffe600"; ctx.font = "12px system-ui, sans-serif"; ctx.textAlign = "left"; ctx.textBaseline = "bottom";
+  ctx.fillText("sonde", X + 9, Y - 7);
+  // signal de la sonde
+  const w = 230, h = 70, x0 = 24, y0 = C.H - h - 74;
+  panneau(x0, y0, w, h, "Vitesse transversale à la sonde");
+  ctx.strokeStyle = "rgba(255,255,255,0.18)"; ctx.beginPath(); ctx.moveTo(x0, y0 + h / 2); ctx.lineTo(x0 + w, y0 + h / 2); ctx.stroke();
+  let m = 0.05 * P.u0; for (const u of serie) m = Math.max(m, Math.abs(u));
+  ctx.strokeStyle = "#00f0ff"; ctx.lineWidth = 1.8; ctx.shadowColor = "#00f0ff"; ctx.shadowBlur = 6; ctx.beginPath();
+  serie.forEach((u, k) => { const px = x0 + w * k / 2999, py = y0 + h / 2 - u / m * h * 0.46; if (k) ctx.lineTo(px, py); else ctx.moveTo(px, py); });
+  ctx.stroke(); ctx.shadowBlur = 0;
+  ctx.font = "11.5px system-ui, sans-serif"; ctx.textBaseline = "alphabetic";
+  if (stMesure != null) {
+    ctx.fillStyle = stStable ? "#ffe600" : "rgba(255,230,0,0.6)";
+    ctx.fillText(`St = fD/U = ${C.fr(stMesure, 3)}` + (stStable ? "" : "  (mesure en cours…)"), x0, y0 + h + 15);
+  } else {
+    ctx.fillStyle = "rgba(255,255,255,0.6)";
+    ctx.fillText(P.Re < 47 ? "pas d'oscillation: sillage stationnaire" : "en attente d'oscillations régulières…", x0, y0 + h + 15);
+  }
+  // St(Re) : mesures et loi empirique de Roshko pour le cylindre
+  const W2 = 230, H2 = 110, x1 = C.W - W2 - 24, y1 = C.H - H2 - 84;
+  panneau(x1, y1, W2, H2, "Nombre de Strouhal St en fonction de Re");
+  const RX = r => x1 + r / 400 * W2, RY = st => y1 + H2 - st / 0.3 * H2;
+  ctx.strokeStyle = "rgba(255,255,255,0.13)"; ctx.fillStyle = "rgba(255,255,255,0.45)"; ctx.font = "9.5px system-ui, sans-serif";
+  ctx.beginPath();
+  for (const st of [0.1, 0.2, 0.3]) { ctx.moveTo(x1, RY(st)); ctx.lineTo(x1 + W2, RY(st)); }
+  for (const r of [100, 200, 300, 400]) { ctx.moveTo(RX(r), y1); ctx.lineTo(RX(r), y1 + H2); }
+  ctx.stroke();
+  ctx.textAlign = "right"; ctx.textBaseline = "middle";
+  for (const st of [0.1, 0.2, 0.3]) ctx.fillText(C.fr(st, 1), x1 - 2, RY(st));
+  ctx.textAlign = "center"; ctx.textBaseline = "top";
+  for (const r of [0, 100, 200, 300, 400]) ctx.fillText(r, RX(r), y1 + H2 + 2);
+  ctx.setLineDash([5, 4]); ctx.strokeStyle = "#00f0ff"; ctx.lineWidth = 1.6; ctx.beginPath();
+  for (let r = 50; r <= 400; r += 5) { const st = 0.212 * (1 - 21.2 / r); if (r > 50) ctx.lineTo(RX(r), RY(st)); else ctx.moveTo(RX(r), RY(st)); }
+  ctx.stroke(); ctx.setLineDash([]);
+  ctx.fillStyle = "#ff2bd6"; ctx.shadowColor = "#ff2bd6"; ctx.shadowBlur = 8;
+  for (const [r, st] of pointsSt) { ctx.beginPath(); ctx.arc(RX(r), RY(st), 3.6, 0, 2 * Math.PI); ctx.fill(); }
+  ctx.shadowBlur = 0; ctx.textAlign = "left"; ctx.textBaseline = "alphabetic"; ctx.font = "10.5px system-ui, sans-serif";
+  ctx.fillStyle = "#00f0ff"; ctx.fillText("- - loi de Roshko", x1, y1 + H2 + 26);
+  ctx.fillStyle = "#ff2bd6"; ctx.fillText("● vos mesures (cylindre)", x1 + 100, y1 + H2 + 26);
+  ctx.restore();
 }
 const STOPS = [[0, 0, 4], [87, 16, 110], [188, 55, 84], [249, 142, 9], [252, 255, 164]];
 function inferno(v) {
@@ -280,12 +367,17 @@ const bK = C.el("div", {}, s1);
 C.curseur(bK, "Nombre de Reynolds Re", P, "Re", 20, 400, 5, v => Math.round(v), recommencer);
 C.select(bK, [["cylindre", "Cylindre"], ["carre", "Section carrée"], ["plaque", "Plaque perpendiculaire"], ["aile", "Aile inclinée (décrochage)"]], P, "obstacle", recommencer);
 C.caseC(bK, "Dessiner des obstacles à la souris", P, "dessin");
+C.caseC(bK, "Mesurer la fréquence d'émission (sonde, nombre de Strouhal)", P, "mesure");
+C.note(bK, "Changez Re (cylindre) et attendez que la mesure se stabilise: chaque mesure s'ajoute au graphique St(Re).");
+const bEff = C.boutons(bK);
+C.bouton(bEff, "Effacer les mesures de St", () => { pointsSt.length = 0; });
 const bH = C.el("div", {}, s1);
 C.curseur(bH, "Nombre de longueurs d'onde de la perturbation", P, "nKH", 1, 8, 1, v => v, recommencer);
 const s2 = C.section("Affichage");
 C.radios(s2, [["colorant", "Colorant (filets colorés)"], ["vorticite", "Vorticité (rotation locale)"], ["vitesse", "Norme de la vitesse"]], P, "aff");
 const s3 = C.section("Ce qu'on observe");
 const tK = C.texte(s3, "Derrière un obstacle, le fluide décolle et forme des tourbillons. Pour Re &lt; 47, ils restent accrochés à l'obstacle; au-delà, ils se détachent alternativement d'un côté puis de l'autre: c'est l'<b>allée de Von Kármán</b>. La fréquence d'émission f vérifie St = fD/U ≈ 0,2 (nombre de Strouhal).");
+const tK3 = C.note(s3, "La sonde (en jaune) enregistre la vitesse transversale dans le sillage: elle oscille à la fréquence f d'émission des tourbillons. Pour un cylindre, St croît avec Re puis se stabilise vers 0,2 (loi empirique de Roshko: St ≈ 0,212 (1 − 21,2/Re), pour Re entre 50 et 200 environ, prolongée ici en pointillés). Ici, le cylindre occupe une part notable de la largeur du canal: ce confinement accélère l'écoulement autour de lui et augmente St d'environ 25 %.");
 const tK2 = C.note(s3, "On la voit derrière les îles dans les nuages, elle fait chanter les câbles dans le vent et a contribué à la ruine du pont de Tacoma.");
 const tH = C.texte(s3, "Deux couches de fluide glissent l'une sur l'autre. La moindre ondulation de l'interface est amplifiée (la pression est plus faible sur les crêtes, où le fluide accélère): l'interface s'enroule en volutes. C'est l'<b>instabilité de Kelvin-Helmholtz</b>.");
 const tH2 = C.note(s3, "On l'observe dans certains nuages en forme de vagues, dans l'atmosphère de Jupiter et à la surface de la mer sous le vent.");
@@ -293,7 +385,7 @@ C.note(s3, "Méthode de Boltzmann sur réseau: le fluide est représenté par de
 C.temps(recommencer, { vmin: 0.25, vmax: 3 });
 function majPanneau() {
   const k = P.scen === "karman";
-  bK.style.display = tK.style.display = tK2.style.display = k ? "" : "none";
+  bK.style.display = tK.style.display = tK2.style.display = tK3.style.display = k ? "" : "none";
   bH.style.display = tH.style.display = tH2.style.display = k ? "none" : "";
 }
 majPanneau();
