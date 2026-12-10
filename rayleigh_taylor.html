@@ -1,0 +1,273 @@
+<!doctype html>
+<html lang="fr" data-domaine="complements">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Instabilité de Rayleigh-Taylor — MP* Malherbe</title>
+<link rel="stylesheet" href="complements.css">
+<link rel="stylesheet" href="domaines.css">
+</head>
+<body>
+<script src="complements.js"></script>
+<script src="visite.js"></script>
+<script src="fluide2d.js"></script>
+<script>
+"use strict";
+/* Instabilité de Rayleigh-Taylor : fluide lourd posé sur un fluide léger, dans un récipient d'épaisseur H.
+   Approximation de Boussinesq ; θ = 1 pour le fluide léger, 0 pour le lourd ; parois isolantes (θ ne les traverse pas).
+   Unités : longueur H, temps √(H/(A g)) où A = (ρ_lourd − ρ_léger)/(ρ_lourd + ρ_léger) (nombre d'Atwood).
+   Taux de croissance linéaire d'un mode de nombre d'onde k : σ = √(A g k + ν²k⁴) − ν k². */
+const C = Cadre("Instabilité de Rayleigh-Taylor", "Rayleigh-Taylor");
+const ctx = C.ctx;
+const P = { scen: "mode", m: 3, lnu: -3.3, aff: "fluides", souris: "remuer" };
+const NY = 129, NX = 256;
+let F, L = 2.5, img, cvImg, rect = [0, 0, 1, 1], hist = [], tHist = 0, a0 = 0.004, retourne = false;
+const nu = () => Math.pow(10, P.lnu);
+function majParametres() { if (!F) return; F.nu = nu(); F.kappa = nu() / 2 + 1e-4; }   // κ minimal : interface résolue sur quelques mailles
+function recommencer() {
+  L = Math.max(1.4, Math.min(3.2, C.W / C.H));
+  F = Fluide2D({ NX, NY, L, bc: "neumann" });
+  F.bfeccOmega = true; F.cfl = 1.2; F.dtmax = 0.03;
+  majParametres();
+  retourne = false; F.b = 2;   // écart de flottabilité g(ρ₁ − ρ₂)/ρ₀ = 2Ag
+  const h = F.h, delta = 1.6 * h;
+  // modes aléatoires pour le cas désordonné
+  const modes = [];
+  if (P.scen === "multi") for (let k = 6; k <= 48; k++) modes.push([k, Math.random() * 2 * Math.PI, (Math.random() - 0.5) * 2]);
+  for (let j = 0; j < NY; j++) for (let i = 0; i < NX; i++) {
+    const q = j * NX + i, x = i * F.dx, y = j * h;
+    let th;
+    if (P.scen === "mode" || P.scen === "multi") {
+      let y0 = 0.5;
+      if (P.scen === "mode") y0 += a0 * Math.cos(2 * Math.PI * P.m * x / L);
+      else for (const [k, ph, a] of modes) y0 += 0.0016 * a * Math.cos(2 * Math.PI * k * x / L + ph);
+      th = 0.5 * (1 - Math.tanh((y - y0) / delta));
+    } else if (P.scen === "goutte") {
+      const r = Math.hypot(x - L / 2, y - 0.78);
+      th = 0.5 * (1 + Math.tanh((r - 0.09) / delta));
+    } else {
+      const r = Math.hypot(x - L / 2, y - 0.22);
+      th = 0.5 * (1 - Math.tanh((r - 0.09) / delta));
+    }
+    F.th[q] = th;
+  }
+  cvImg = document.createElement("canvas"); cvImg.width = NX; cvImg.height = NY;
+  img = cvImg.getContext("2d").createImageData(NX, NY);
+  hist = []; tHist = 0;
+}
+function retourner() { retourne = !retourne; F.b = retourne ? -2 : 2; }
+// amplitude de la perturbation : demi-écart entre les points extrêmes de l'interface θ = 1/2
+function amplitude() {
+  let mn = 2, mx = -1;
+  for (let i = 0; i < NX; i += 2) {
+    for (let j = 1; j < NY; j++) {
+      const a = F.th[(j - 1) * NX + i] - 0.5, b = F.th[j * NX + i] - 0.5;
+      if (a * b <= 0 && a !== b) { const y = (j - 1 + a / (a - b)) * F.h; if (y < mn) mn = y; if (y > mx) mx = y; }
+    }
+  }
+  return mx < 0 ? 0 : (mx - mn) / 2;
+}
+function sigmaTheo() {
+  const k = 2 * Math.PI * P.m / L, v = nu();
+  return Math.sqrt(k + v * v * k ** 4) - v * k * k;
+}
+// ---------------------------------------------------------------- évolution
+let V;
+function pas(dt) {
+  if (V) V.avancer(dt);
+  if (!F) return;
+  if (sourisActive) actionSouris();
+  let reste = dt * 0.8, nb = 0;
+  const debut = performance.now();
+  while (reste > 1e-6 && nb < 30) {
+    const h = Math.min(F.pasMax(), reste);
+    F.pas(h); reste -= h; nb++;
+    if (performance.now() - debut > 26) break;
+  }
+  if (!isFinite(F.th[(NY >> 1) * NX])) recommencer();
+  tHist += dt;
+  if (tHist > 0.05 && (P.scen === "mode" || P.scen === "multi")) {
+    tHist = 0; hist.push([F.t, amplitude()]); if (hist.length > 400) hist.shift();
+  }
+}
+// ---------------------------------------------------------------- couleurs
+function lut(stops) {
+  const t = new Uint8Array(256 * 3);
+  for (let i = 0; i < 256; i++) {
+    const x = i / 255;
+    let k = 0; while (k < stops.length - 2 && x > stops[k + 1][0]) k++;
+    const a = stops[k], b = stops[k + 1], f = (x - a[0]) / (b[0] - a[0]);
+    for (let c = 0; c < 3; c++) t[3 * i + c] = Math.round(a[c + 1] + (b[c + 1] - a[c + 1]) * f);
+  }
+  return t;
+}
+// lourd (θ = 0) magenta, léger (θ = 1) cyan, mélange lumineux
+const LUT_F = lut([[0, 70, 0, 60], [0.22, 235, 30, 200], [0.42, 255, 150, 235], [0.5, 255, 250, 210], [0.58, 150, 250, 255], [0.78, 0, 200, 255], [1, 0, 34, 80]]);
+const LUT_W = lut([[0, 0, 240, 255], [0.3, 0, 60, 120], [0.5, 4, 4, 14], [0.7, 130, 10, 100], [1, 255, 43, 214]]);
+// ---------------------------------------------------------------- dessin
+function dessiner() {
+  if (!F) return;
+  const d = img.data, n = NX * NY;
+  if (P.aff === "fluides") {
+    for (let j = 0; j < NY; j++) for (let i = 0; i < NX; i++) {
+      const q = j * NX + i, k = 4 * ((NY - 1 - j) * NX + i);
+      let c = Math.round(F.th[q] * 255); c = c < 0 ? 0 : c > 255 ? 255 : c;
+      d[k] = LUT_F[3 * c]; d[k + 1] = LUT_F[3 * c + 1]; d[k + 2] = LUT_F[3 * c + 2]; d[k + 3] = 255;
+    }
+  } else {
+    let m = 1e-12; for (let q = 0; q < n; q++) m += F.om[q] * F.om[q];
+    m = 3 * Math.sqrt(m / n);
+    for (let j = 0; j < NY; j++) for (let i = 0; i < NX; i++) {
+      const q = j * NX + i, k = 4 * ((NY - 1 - j) * NX + i);
+      let c = Math.round((0.5 + 0.5 * F.om[q] / m) * 255); c = c < 0 ? 0 : c > 255 ? 255 : c;
+      d[k] = LUT_W[3 * c]; d[k + 1] = LUT_W[3 * c + 1]; d[k + 2] = LUT_W[3 * c + 2]; d[k + 3] = 255;
+    }
+  }
+  cvImg.getContext("2d").putImageData(img, 0, 0);
+  C.effacer();
+  const marge = 22, hDisp = C.H - 2 * marge, wDisp = C.W - 70;
+  let rw = wDisp, rh = rw / L; if (rh > hDisp) { rh = hDisp; rw = rh * L; }
+  rect = [(C.W - rw) / 2 - 20, (C.H - rh) / 2, rw, rh];
+  ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = "high";
+  ctx.drawImage(cvImg, rect[0], rect[1], rw, rh);
+  ctx.strokeStyle = "rgba(200,190,255,0.35)"; ctx.lineWidth = 1.5; ctx.strokeRect(rect[0], rect[1], rw, rh);
+  dessinerG();
+  if (hist.length > 2) dessinerCourbe();
+  majHud();
+}
+function dessinerG() {   // flèche de la pesanteur à droite du récipient
+  const x = rect[0] + rect[2] + 30, yc = rect[1] + rect[3] / 2, l = 34, s = retourne ? -1 : 1;
+  ctx.save();
+  ctx.strokeStyle = ctx.fillStyle = "#ffe600"; ctx.lineWidth = 3; ctx.shadowColor = "#ffe600"; ctx.shadowBlur = 10;
+  ctx.beginPath(); ctx.moveTo(x, yc - s * l); ctx.lineTo(x, yc + s * (l - 10)); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(x, yc + s * l); ctx.lineTo(x - 7, yc + s * (l - 12)); ctx.lineTo(x + 7, yc + s * (l - 12)); ctx.closePath(); ctx.fill();
+  ctx.shadowBlur = 0; ctx.font = "italic bold 16px Georgia, serif"; ctx.textAlign = "left"; ctx.textBaseline = "middle";
+  ctx.fillText("g", x + 10, yc - s * 14);
+  ctx.restore();
+}
+function dessinerCourbe() {
+  const w = 200, h = 92, x = rect[0] + rect[2] - w - 16, y = rect[1] + 34;
+  const t0 = hist[0][0], tmax = Math.max(1.5, hist[hist.length - 1][0] - t0), amin = 1e-3, amax = 1;
+  const X = t => x + (t - t0) / tmax * w, Y = a => y + h - (Math.log10(Math.max(a, amin)) - Math.log10(amin)) / (Math.log10(amax) - Math.log10(amin)) * h;
+  ctx.save();
+  ctx.fillStyle = "rgba(8,6,20,0.75)"; ctx.strokeStyle = "rgba(255,43,214,0.5)"; ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.roundRect(x - 10, y - 24, w + 20, h + 40, 7); ctx.fill(); ctx.stroke();
+  ctx.strokeStyle = "rgba(255,255,255,0.13)"; ctx.beginPath();
+  for (const a of [0.001, 0.01, 0.1, 1]) { ctx.moveTo(x, Y(a)); ctx.lineTo(x + w, Y(a)); }
+  ctx.stroke();
+  ctx.fillStyle = "rgba(255,255,255,0.45)"; ctx.font = "9.5px system-ui, sans-serif"; ctx.textAlign = "right"; ctx.textBaseline = "middle";
+  for (const [a, s] of [[0.001, "10⁻³"], [0.01, "10⁻²"], [0.1, "10⁻¹"], [1, "1"]]) ctx.fillText(s, x - 2, Y(a));
+  if (P.scen === "mode" && !retourne) {     // théorie linéaire, départ au repos : a = a₀ ch(σt)
+    const sg = sigmaTheo();
+    ctx.setLineDash([5, 4]); ctx.strokeStyle = "#00f0ff"; ctx.lineWidth = 1.6; ctx.beginPath();
+    for (let k = 0; k <= 60; k++) { const t = t0 + tmax * k / 60, a = a0 * Math.cosh(sg * t); if (a > amax) break; if (k) ctx.lineTo(X(t), Y(a)); else ctx.moveTo(X(t), Y(a)); }
+    ctx.stroke(); ctx.setLineDash([]);
+  }
+  ctx.strokeStyle = "#ffe600"; ctx.lineWidth = 2; ctx.shadowColor = "#ffe600"; ctx.shadowBlur = 8; ctx.beginPath();
+  hist.forEach(([t, a], i) => { if (i) ctx.lineTo(X(t), Y(a)); else ctx.moveTo(X(t), Y(a)); });
+  ctx.stroke(); ctx.shadowBlur = 0;
+  ctx.fillStyle = "#e8e0ff"; ctx.font = "12px system-ui, sans-serif"; ctx.textAlign = "left"; ctx.textBaseline = "alphabetic";
+  ctx.fillText("Amplitude a(t), échelle logarithmique", x - 2, y - 9);
+  if (P.scen === "mode" && !retourne) {
+    ctx.font = "10.5px system-ui, sans-serif"; ctx.fillStyle = "#00f0ff"; ctx.fillText("- - théorie linéaire", x + 2, y + h + 12);
+    ctx.fillStyle = "#ffe600"; ctx.fillText("— simulation", x + 120, y + h + 12);
+  }
+  ctx.restore();
+}
+let ch = 0;
+function majHud() {
+  if (ch++ % 8) return;
+  const tps = `t = <span class="v">${C.fr(F.t, 2)}</span> √(H/Ag)`;
+  let s = "";
+  if (P.scen === "mode") {
+    const lam = L / P.m, sg = sigmaTheo();
+    s = `<span class="grand">λ = <span class="v">${C.fr(lam, 2)}</span> H</span><br>σ<sub>théo</sub> = <span class="v">${C.fr(sg, 2)}</span> √(Ag/H) &nbsp; ${tps}`;
+  } else if (P.scen === "multi") s = `<span class="grand">Perturbation désordonnée</span><br>demi-épaisseur du mélange h = <span class="v">${C.fr(amplitude(), 3)}</span> H &nbsp; ${tps}`;
+  else s = `<span class="grand">${P.scen === "goutte" ? "Une goutte lourde tombe" : "Une bulle légère monte"}</span><br>${tps}`;
+  C.hud.innerHTML = s + `<br>ν = <span class="v">${C.fr(nu() * 1e3, 2)}×10⁻³</span> √(AgH³)` + (retourne ? "<br><span style='color:#ffe600'>récipient retourné</span>" : "");
+}
+function majLegende() {
+  C.legende.innerHTML = P.aff === "vorticite" ? `<span>sens horaire<span class="degrade" style="background:linear-gradient(90deg,#00f0ff,#003c78,#04040e,#820a64,#ff2bd6)"></span>sens trigonométrique</span>`
+    : `<span><i style="background:#eb1ec8"></i>fluide lourd &nbsp; <i style="background:#00c8ff"></i>fluide léger &nbsp; <i style="background:#fffad2"></i>mélange</span>`;
+}
+// ---------------------------------------------------------------- souris
+let sourisActive = false, sx = 0, sy = 0, sxp = 0, syp = 0;
+function versDomaine(xp, yp) { return [(xp - rect[0]) / rect[2] * L, 1 - (yp - rect[1]) / rect[3]]; }
+function actionSouris() {
+  const [X, Y] = versDomaine(sx, sy);
+  if (Y < 0 || Y > 1 || X < 0 || X > L) return;
+  if (P.souris === "lourd") F.tache(X, Y, 0.04, 0, 0.5);
+  else if (P.souris === "leger") F.tache(X, Y, 0.04, 1, 0.5);
+  else {
+    const [X0, Y0] = versDomaine(sxp, syp);
+    const fx = X - X0, fy = Y - Y0;
+    if (fx * fx + fy * fy > 1e-8) F.remuer(X, Y, fx * 3, fy * 3, 0.06);
+  }
+  sxp = sx; syp = sy;
+}
+C.pointeur({
+  bas: (x, y) => { sourisActive = true; sx = sxp = x; sy = syp = y; },
+  glisse: (x, y) => { sx = x; sy = y; },
+  haut: () => { sourisActive = false; }
+});
+// ---------------------------------------------------------------- panneau
+const s1 = C.section("Situation de départ");
+const rScen = C.radios(s1, [["mode", "Interface ondulée (une seule longueur d'onde)"], ["multi", "Interface perturbée au hasard"], ["goutte", "Une goutte lourde dans le fluide léger"], ["bulle", "Une bulle légère dans le fluide lourd"]], P, "scen", () => { majPanneau(); recommencer(); });
+const bM = C.el("div", {}, s1);
+const cM = C.curseur(bM, "Nombre de longueurs d'onde dans le récipient", P, "m", 1, 10, 1, v => v, recommencer);
+const s2 = C.section("Fluides");
+const cNu = C.curseur(s2, "Viscosité ν", P, "lnu", -4, -2.2, 0.05, v => C.fr(Math.pow(10, v) * 1e3, 2) + "×10⁻³", majParametres);
+C.note(s2, "En unités de √(AgH³): ν = 10⁻³ correspond à peu près à de l'eau salée sous de l'eau douce dans une cuve de quelques centimètres.");
+const bR = C.boutons(s2);
+C.bouton(bR, "⇅ Retourner le récipient", retourner);
+C.bouton(bR, "↻ Recommencer", recommencer);
+const s3 = C.section("Affichage et souris");
+const rAff = C.radios(s3, [["fluides", "Les deux fluides"], ["vorticite", "Vorticité (rotation locale)"]], P, "aff", majLegende);
+const sSouris = C.select(s3, [["remuer", "La souris remue le fluide (glisser)"], ["lourd", "La souris verse du fluide lourd"], ["leger", "La souris verse du fluide léger"]], P, "souris");
+function majPanneau() { bM.style.display = P.scen === "mode" ? "" : "none"; }
+majPanneau(); majLegende();
+// ---------------------------------------------------------------- visite guidée
+function regler(o) {
+  if (o.scen) { rScen.fixer(o.scen); majPanneau(); }
+  if (o.m) cM.fixer(o.m);
+  if (o.lnu != null) cNu.fixer(o.lnu);
+  if (o.aff) { rAff.fixer(o.aff); majLegende(); }
+  majParametres();
+}
+const ETAPES = [
+  { t: "Du lourd sur du léger", d: 10, r: { scen: "mode", m: 3, lnu: -3.3, aff: "fluides" }, init: true,
+    x: "Un fluide lourd (magenta) repose sur un fluide plus léger (cyan). Si l'interface est parfaitement plane, c'est un <b>équilibre</b>: la pression équilibre le poids. Mais cet équilibre est <b>instable</b>, comme un crayon posé sur sa pointe: on a légèrement ondulé l'interface, et l'ondulation grandit." },
+  { t: "Une croissance exponentielle", d: 8, r: {},
+    x: "Là où l'interface descend, le fluide lourd pèse davantage sur ce qui est dessous; là où elle monte, le fluide léger pousse vers le haut: l'écart s'amplifie. Dans le graphique (échelle logarithmique), l'amplitude suit d'abord la théorie linéaire <span class='f'>a ∝ ch(σt)</span> avec <span class='f'>σ = √(A g k)</span>, où <span class='f'>A = (ρ<sub>1</sub> − ρ<sub>2</sub>)/(ρ<sub>1</sub> + ρ<sub>2</sub>)</span> est le nombre d'Atwood et k = 2π/λ. La simulation croît un peu moins vite que la théorie: son interface a une petite épaisseur, alors que le calcul la suppose infiniment mince." },
+  { t: "Bulles et doigts en champignons", d: 14, r: {},
+    x: "Le régime linéaire ne dure pas: des <b>bulles</b> de fluide léger montent et des <b>doigts</b> de fluide lourd descendent. Sur leurs flancs, les deux fluides glissent l'un contre l'autre: l'instabilité de <b>Kelvin-Helmholtz</b> enroule l'interface et donne aux doigts leur forme de champignon." },
+  { t: "Les petites longueurs d'onde", d: 10, r: { scen: "mode", m: 9, lnu: -3.6 }, init: true,
+    x: "Avec une longueur d'onde plus courte, la croissance est plus rapide: <span class='f'>σ = √(Agk)</span> augmente avec k. Sans viscosité ni tension superficielle, les plus petites ondulations seraient les plus instables." },
+  { t: "La viscosité freine les petites échelles", d: 12, r: { scen: "mode", m: 9, lnu: -2.3 }, init: true,
+    x: "Avec un fluide visqueux, le taux de croissance devient <span class='f'>σ = √(Agk + ν²k⁴) − νk²</span>: les petites longueurs d'onde sont freinées. Les doigts sont plus lents, plus lisses, et ne s'enroulent plus." },
+  { t: "Un mélange désordonné", d: 16, r: { scen: "multi", lnu: -3.7 }, init: true,
+    x: "Une interface perturbée au hasard: les petites bulles naissent les premières, puis les plus grosses, plus rapides, avalent leurs voisines. La zone de mélange s'épaissit comme <span class='f'>h ≈ α A g t²</span> avec α ≈ 0,05: c'est une <b>turbulence</b> entretenue par la pesanteur." },
+  { t: "Une goutte lourde", d: 12, r: { scen: "goutte", lnu: -3.5 }, init: true,
+    x: "Une goutte de fluide lourd tombe dans le fluide léger. Ses bords sont freinés et s'enroulent: elle se transforme en une paire de tourbillons (la coupe d'un <b>anneau tourbillonnaire</b>), comme une goutte d'encre qui tombe dans un verre d'eau." },
+  { t: "Dans la nature", d: 12, r: { scen: "multi", lnu: -3.7 }, init: true,
+    x: "Champignon d'une explosion ou d'une éruption, eau salée sur eau douce, nuages en mamelles (mammatus), filaments de la nébuleuse du Crabe (le gaz d'une supernova accéléré contre le gaz environnant), et microbilles de combustible de la fusion par confinement inertiel, que cette instabilité déforme lors de l'implosion." }
+];
+V = Visite(C, ETAPES, e => { regler(e.r); if (e.init) recommencer(); });
+V.bouton();
+const q = Comprendre(C);
+q("Pourquoi l'équilibre est-il instable?",
+  "Ondulons l'interface d'une amplitude a. Dans une colonne où le fluide lourd s'enfonce de a, la pression sous l'interface est augmentée d'environ <span class='f'>(ρ<sub>1</sub> − ρ<sub>2</sub>) g a</span> par rapport à la colonne voisine: cette surpression chasse le fluide latéralement et accentue l'enfoncement. Le phénomène s'auto-entretient: croissance exponentielle.");
+q("Le taux de croissance",
+  "Pour deux fluides parfaits et des ondulations petites devant les dimensions du récipient, <span class='f'>σ = √(A g k)</span>. La viscosité donne <span class='f'>σ ≈ √(Agk + ν²k⁴) − νk²</span>; la tension superficielle γ stabilise les longueurs d'onde plus courtes que <span class='f'>2π √(γ/((ρ<sub>1</sub> − ρ<sub>2</sub>) g))</span>, de l'ordre du centimètre pour l'eau et l'air: c'est pourquoi l'eau reste dans un verre retourné… à condition qu'il soit bouché par une feuille!");
+q("Et si le fluide léger est au-dessus?",
+  "Le même calcul donne alors <span class='f'>σ² = −A g k &lt; 0</span>: σ est imaginaire, l'ondulation oscille au lieu de croître. Ce sont les <b>ondes de gravité</b> à l'interface, comme la houle à la surface de la mer (A = 1 pour l'eau sous l'air).");
+q("Ce que calcule la simulation",
+  "Équations de Navier-Stokes dans l'approximation de Boussinesq (faible écart de masse volumique), écrites en vorticité et fonction de courant: advection semi-lagrangienne corrigée (BFECC), diffusion implicite, équation de Poisson par transformée de Fourier. Parois haute et basse glissantes et imperméables, domaine périodique horizontalement. Unités: hauteur H du récipient et temps <span class='f'>√(H/(Ag))</span>.");
+C.temps(recommencer, { vmin: 0.25, vmax: 3 });
+C.surRedim(() => { if (!F || Math.abs(Math.max(1.4, Math.min(3.2, C.W / C.H)) - L) > 0.25) recommencer(); });
+C.ajuster();
+C.demarrer(pas, dessiner);
+</script>
+<script src="mobile.js"></script>
+</body>
+</html>

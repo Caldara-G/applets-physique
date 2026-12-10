@@ -1,0 +1,277 @@
+<!doctype html>
+<html lang="fr" data-domaine="complements">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Convection de Rayleigh-Bénard — MP* Malherbe</title>
+<link rel="stylesheet" href="complements.css">
+<link rel="stylesheet" href="domaines.css">
+</head>
+<body>
+<script src="complements.js"></script>
+<script src="visite.js"></script>
+<script src="fluide2d.js"></script>
+<script>
+"use strict";
+/* Convection de Rayleigh-Bénard : couche de fluide d'épaisseur H chauffée par le bas (écart ΔT).
+   Unités : longueur H, vitesse de chute libre U = √(gβΔT H), température réduite θ = (T − T_haut)/ΔT.
+   Alors ν = √(Pr/Ra) et κ = 1/√(Ra·Pr), avec Ra = gβΔT H³/(νκ) et Pr = ν/κ.
+   Parois haute et basse glissantes à température imposée, domaine périodique en x. */
+const C = Cadre("Convection de Rayleigh-Bénard", "Convection");
+const ctx = C.ctx;
+const P = { lRa: 3.3, Pr: "7", aff: "temperature", particules: false, souris: "chauffer" };
+const RAC = 27 * Math.PI ** 4 / 4;           // seuil pour deux parois glissantes : 657,5
+const NY = 97, NX = 256;
+let F, L = 2.8, img, cvImg, rect = [0, 0, 1, 1], histNu = [], tHist = 0, nuL = 1;
+const Ra = () => Math.pow(10, P.lRa), Pr = () => parseFloat(P.Pr);
+function majParametres() { if (!F) return; F.nu = Math.sqrt(Pr() / Ra()); F.kappa = 1 / Math.sqrt(Ra() * Pr()); }
+function recommencer(bruit) {
+  L = Math.max(1.6, Math.min(4, C.W / C.H));
+  F = Fluide2D({ NX, NY, L, bc: "dirichlet", thetaBas: 1, thetaHaut: 0 });
+  majParametres();
+  const a = bruit == null ? 2e-3 : bruit;
+  for (let j = 0; j < NY; j++) for (let i = 0; i < NX; i++) {
+    const q = j * NX + i;
+    F.th[q] = 1 - j / (NY - 1) + (j > 0 && j < NY - 1 ? a * (Math.random() - 0.5) : 0);
+  }
+  cvImg = document.createElement("canvas"); cvImg.width = NX; cvImg.height = NY;
+  img = cvImg.getContext("2d").createImageData(NX, NY);
+  histNu = []; tHist = 0; nuL = 1;
+  semerParticules();
+}
+function secouer() {    // perturbation aléatoire de la température
+  for (let j = 1; j < NY - 1; j++) for (let i = 0; i < NX; i++) F.th[j * NX + i] += 0.02 * (Math.random() - 0.5);
+}
+// ---------------------------------------------------------------- particules traceuses
+const NP = 1600, px = new Float32Array(NP), py = new Float32Array(NP), ox = new Float32Array(NP), oy = new Float32Array(NP), age = new Float32Array(NP);
+function semerParticules() {
+  for (let k = 0; k < NP; k++) { px[k] = ox[k] = Math.random() * L; py[k] = oy[k] = 0.03 + 0.94 * Math.random(); age[k] = Math.random() * 20; }
+}
+function bougerParticules(dt) {
+  for (let k = 0; k < NP; k++) {
+    ox[k] = px[k]; oy[k] = py[k];
+    const [u1, v1] = F.vitesse(px[k], py[k]);
+    const [u2, v2] = F.vitesse(px[k] + 0.5 * dt * u1, py[k] + 0.5 * dt * v1);
+    px[k] += dt * u2; py[k] += dt * v2;
+    if (px[k] < 0) { px[k] += L; ox[k] = px[k]; } else if (px[k] >= L) { px[k] -= L; ox[k] = px[k]; }
+    py[k] = Math.max(0.005, Math.min(0.995, py[k]));
+    age[k] += dt;
+    if (age[k] > 25 && Math.random() < 0.01) { px[k] = ox[k] = Math.random() * L; py[k] = oy[k] = 0.03 + 0.94 * Math.random(); age[k] = 0; }
+  }
+}
+// ---------------------------------------------------------------- évolution
+let V;
+function pas(dt) {
+  if (V) V.avancer(dt);
+  if (!F) return;
+  if (sourisActive) actionSouris();
+  // durée simulée par seconde réelle : ~3 temps de chute libre
+  let reste = dt * 3, nb = 0;
+  const debut = performance.now();
+  while (reste > 1e-6 && nb < 40) {
+    const h = Math.min(F.pasMax(), reste);
+    F.pas(h); reste -= h; nb++;
+    if (P.particules) bougerParticules(h);
+    if (performance.now() - debut > 26) break;
+  }
+  if (!isFinite(F.th[(NY >> 1) * NX])) { recommencer(); }
+  nuL += (F.nusselt() - nuL) * Math.min(1, dt * 3);
+  tHist += dt;
+  if (tHist > 0.1) { tHist = 0; histNu.push(nuL); if (histNu.length > 300) histNu.shift(); }
+}
+// ---------------------------------------------------------------- couleurs
+function lut(stops) {
+  const t = new Uint8Array(256 * 3);
+  for (let i = 0; i < 256; i++) {
+    const x = i / 255;
+    let k = 0; while (k < stops.length - 2 && x > stops[k + 1][0]) k++;
+    const a = stops[k], b = stops[k + 1], f = (x - a[0]) / (b[0] - a[0]);
+    for (let c = 0; c < 3; c++) t[3 * i + c] = Math.round(a[c + 1] + (b[c + 1] - a[c + 1]) * f);
+  }
+  return t;
+}
+const LUT_T = lut([[0, 215, 255, 255], [0.1, 0, 225, 255], [0.28, 0, 80, 210], [0.5, 34, 8, 64], [0.72, 230, 20, 130], [0.9, 255, 130, 0], [1, 255, 250, 190]]);
+const LUT_W = lut([[0, 0, 240, 255], [0.3, 0, 60, 120], [0.5, 4, 4, 14], [0.7, 130, 10, 100], [1, 255, 43, 214]]);
+// ---------------------------------------------------------------- dessin
+function dessiner() {
+  if (!F) return;
+  const d = img.data, n = NX * NY;
+  if (P.aff === "temperature") {
+    for (let j = 0; j < NY; j++) for (let i = 0; i < NX; i++) {
+      const q = j * NX + i, k = 4 * ((NY - 1 - j) * NX + i);
+      let c = Math.round(F.th[q] * 255); c = c < 0 ? 0 : c > 255 ? 255 : c;
+      d[k] = LUT_T[3 * c]; d[k + 1] = LUT_T[3 * c + 1]; d[k + 2] = LUT_T[3 * c + 2]; d[k + 3] = 255;
+    }
+  } else if (P.aff === "ecart") {
+    for (let j = 0; j < NY; j++) for (let i = 0; i < NX; i++) {
+      const q = j * NX + i, k = 4 * ((NY - 1 - j) * NX + i);
+      let c = Math.round((0.5 + 1.6 * (F.th[q] - (1 - j / (NY - 1)))) * 255); c = c < 0 ? 0 : c > 255 ? 255 : c;
+      d[k] = LUT_T[3 * c]; d[k + 1] = LUT_T[3 * c + 1]; d[k + 2] = LUT_T[3 * c + 2]; d[k + 3] = 255;
+    }
+  } else {
+    let m = 1e-12; for (let q = 0; q < n; q++) m += F.om[q] * F.om[q];
+    m = 2.5 * Math.sqrt(m / n);
+    for (let j = 0; j < NY; j++) for (let i = 0; i < NX; i++) {
+      const q = j * NX + i, k = 4 * ((NY - 1 - j) * NX + i);
+      let c = Math.round((0.5 + 0.5 * F.om[q] / m) * 255); c = c < 0 ? 0 : c > 255 ? 255 : c;
+      d[k] = LUT_W[3 * c]; d[k + 1] = LUT_W[3 * c + 1]; d[k + 2] = LUT_W[3 * c + 2]; d[k + 3] = 255;
+    }
+  }
+  cvImg.getContext("2d").putImageData(img, 0, 0);
+  C.effacer();
+  // le domaine (L × 1) occupe la zone en gardant ses proportions
+  const marge = 26, wDisp = C.W, hDisp = C.H - 2 * marge;
+  let rw = wDisp, rh = rw / L; if (rh > hDisp) { rh = hDisp; rw = rh * L; }
+  rect = [(C.W - rw) / 2, (C.H - rh) / 2, rw, rh];
+  ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = "high";
+  ctx.drawImage(cvImg, rect[0], rect[1], rw, rh);
+  // plaques chaude et froide
+  const gB = ctx.createLinearGradient(0, rect[1] + rh, 0, rect[1] + rh + 14);
+  gB.addColorStop(0, "rgba(255,160,40,0.95)"); gB.addColorStop(1, "rgba(255,60,0,0)");
+  ctx.fillStyle = gB; ctx.fillRect(rect[0], rect[1] + rh, rw, 14);
+  const gH = ctx.createLinearGradient(0, rect[1], 0, rect[1] - 14);
+  gH.addColorStop(0, "rgba(120,240,255,0.95)"); gH.addColorStop(1, "rgba(0,120,255,0)");
+  ctx.fillStyle = gH; ctx.fillRect(rect[0], rect[1] - 14, rw, 14);
+  if (P.particules) dessinerParticules();
+  dessinerNu();
+  majHud();
+}
+function dessinerParticules() {
+  ctx.save(); ctx.globalCompositeOperation = "lighter";
+  ctx.strokeStyle = "rgba(255,255,255,0.55)"; ctx.lineWidth = 1.6; ctx.lineCap = "round";
+  ctx.beginPath();
+  const sx = rect[2] / L, sy = rect[3];
+  for (let k = 0; k < NP; k++) {
+    const x1 = rect[0] + px[k] * sx, y1 = rect[1] + (1 - py[k]) * sy;
+    let x0 = rect[0] + ox[k] * sx, y0 = rect[1] + (1 - oy[k]) * sy;
+    if (Math.abs(x1 - x0) > 40) x0 = x1;
+    // petite traînée dans le sens du mouvement (au moins un point visible)
+    const dxp = x1 - x0, dyp = y1 - y0, l = Math.hypot(dxp, dyp), e = l < 1.5 ? 1.5 / (l || 1) : 1;
+    ctx.moveTo(x1 - dxp * 4 * e, y1 - dyp * 4 * e); ctx.lineTo(x1, y1);
+  }
+  ctx.stroke(); ctx.restore();
+}
+function dessinerNu() {
+  if (histNu.length < 2) return;
+  const w = 190, h = 70, x = C.W - w - 14, y = C.H - h - 40;
+  ctx.save();
+  ctx.fillStyle = "rgba(8,6,20,0.72)"; ctx.strokeStyle = "rgba(255,43,214,0.5)"; ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.roundRect(x - 8, y - 22, w + 16, h + 34, 7); ctx.fill(); ctx.stroke();
+  let m = 1.2; for (const v of histNu) m = Math.max(m, v * 1.1);
+  ctx.strokeStyle = "rgba(255,255,255,0.18)"; ctx.beginPath();
+  const Y1 = y + h - (1 / m) * h; ctx.moveTo(x, Y1); ctx.lineTo(x + w, Y1); ctx.stroke();
+  ctx.strokeStyle = "#ffe600"; ctx.lineWidth = 2; ctx.shadowColor = "#ffe600"; ctx.shadowBlur = 8;
+  ctx.beginPath();
+  histNu.forEach((v, i) => { const X = x + w * i / 299, Y = y + h - Math.max(0, v) / m * h; if (i) ctx.lineTo(X, Y); else ctx.moveTo(X, Y); });
+  ctx.stroke(); ctx.shadowBlur = 0;
+  ctx.fillStyle = "#e8e0ff"; ctx.font = "12px system-ui, sans-serif"; ctx.textBaseline = "alphabetic";
+  ctx.fillText("Nombre de Nusselt Nu(t)", x, y - 8);
+  ctx.fillStyle = "rgba(255,255,255,0.5)"; ctx.font = "10.5px system-ui, sans-serif";
+  ctx.fillText("Nu = 1 (conduction)", x + 2, Y1 - 3);
+  ctx.fillText("max " + C.fr(m, 1), x + w - 48, y + 10);
+  ctx.restore();
+}
+function fmtRa(r) {
+  const e = Math.floor(Math.log10(r)), m = r / 10 ** e;
+  const sup = String(e).split("").map(c => "⁰¹²³⁴⁵⁶⁷⁸⁹"[+c]).join("");
+  return (m < 1.05 ? "" : C.fr(m, 1) + "×") + "10" + sup;
+}
+let ch = 0;
+function majHud() {
+  if (ch++ % 8) return;
+  const r = Ra(), x = r / RAC, nu = histNu.length ? histNu[histNu.length - 1] : 1;
+  const reg = x < 1 ? "conduction: le fluide reste immobile" : r < 2e4 ? "rouleaux de convection stationnaires" : r < 2e6 ? "rouleaux instationnaires, panaches thermiques" : "convection turbulente";
+  C.hud.innerHTML = `<span class="grand">Ra = <span class="v">${fmtRa(r)}</span></span> &nbsp; Ra/Ra<sub>c</sub> = <span class="v">${x < 10 ? C.fr(x, 2) : Math.round(x)}</span><br>`
+    + `Pr = <span class="v">${C.fr(Pr(), Pr() < 1 ? 1 : 0)}</span> &nbsp; Nu = <span class="v">${C.fr(nu, 2)}</span><br>${reg}`;
+}
+C.legende.innerHTML = P.aff === "vorticite" ? "" : `<span>froid<span class="degrade" style="background:linear-gradient(90deg,#d7ffff,#00e1ff,#0050d2,#220840,#e61482,#ff8200,#fffabe)"></span>chaud</span>`;
+// ---------------------------------------------------------------- souris
+let sourisActive = false, sx = 0, sy = 0, sxp = 0, syp = 0;
+function versDomaine(xp, yp) { return [(xp - rect[0]) / rect[2] * L, 1 - (yp - rect[1]) / rect[3]]; }
+function actionSouris() {
+  const [X, Y] = versDomaine(sx, sy);
+  if (Y < 0 || Y > 1) return;
+  if (P.souris === "chauffer") F.tache(X, Y, 0.06, 1, 0.35);
+  else if (P.souris === "refroidir") F.tache(X, Y, 0.06, 0, 0.35);
+  else {
+    const [X0, Y0] = versDomaine(sxp, syp);
+    let fx = X - X0, fy = Y - Y0;
+    if (fx * fx + fy * fy > 1e-8) F.remuer(X, Y, fx * 4, fy * 4, 0.08);
+  }
+  sxp = sx; syp = sy;
+}
+C.pointeur({
+  bas: (x, y) => { sourisActive = true; sx = sxp = x; sy = syp = y; },
+  glisse: (x, y) => { sx = x; sy = y; },
+  haut: () => { sourisActive = false; }
+});
+// ---------------------------------------------------------------- panneau
+const s1 = C.section("Paramètres");
+const cRa = C.curseur(s1, "Nombre de Rayleigh Ra", P, "lRa", 2.5, 7.5, 0.05, v => fmtRa(Math.pow(10, v)), majParametres);
+const sPr = C.select(s1, [["0.7", "Pr = 0,7 (air)"], ["7", "Pr = 7 (eau)"], ["100", "Pr = 100 (huile silicone)"]], P, "Pr", majParametres);
+C.note(s1, "Le seuil de convection est Ra<sub>c</sub> ≈ 658 ici. Les paramètres changent sans interrompre l'écoulement.");
+const bS = C.boutons(s1);
+C.bouton(bS, "Fluide au repos", () => recommencer());
+C.bouton(bS, "Perturber", secouer);
+const s2 = C.section("Affichage");
+const rAff = C.radios(s2, [["temperature", "Température"], ["ecart", "Écart au profil de conduction"], ["vorticite", "Vorticité (rotation locale)"]], P, "aff", majLegende);
+const cPart = C.caseC(s2, "Particules traceuses (trajectoires du fluide)", P, "particules", () => semerParticules());
+const s3 = C.section("La souris");
+const sSouris = C.select(s3, [["chauffer", "chauffe localement (clic maintenu)"], ["refroidir", "refroidit localement"], ["remuer", "remue le fluide (glisser)"]], P, "souris");
+function majLegende() {
+  C.legende.innerHTML = P.aff === "vorticite" ? `<span>sens horaire<span class="degrade" style="background:linear-gradient(90deg,#00f0ff,#003c78,#04040e,#820a64,#ff2bd6)"></span>sens trigonométrique</span>`
+    : `<span>froid<span class="degrade" style="background:linear-gradient(90deg,#d7ffff,#00e1ff,#0050d2,#220840,#e61482,#ff8200,#fffabe)"></span>chaud</span>`;
+}
+majLegende();
+// ---------------------------------------------------------------- visite guidée
+function regler(o) {
+  if (o.lRa != null) cRa.fixer(o.lRa);
+  if (o.Pr) { P.Pr = o.Pr; sPr.value = o.Pr; }
+  if (o.aff) { rAff.fixer(o.aff); majLegende(); }
+  if (o.particules != null) { cPart.checked = P.particules = o.particules; if (o.particules) semerParticules(); }
+  if (o.souris) { P.souris = o.souris; sSouris.value = o.souris; }
+  majParametres();
+}
+const ETAPES = [
+  { t: "Un fluide chauffé par le dessous", d: 14, r: { lRa: Math.log10(400), Pr: "7", aff: "temperature", particules: false }, init: () => { recommencer(); secouer(); },
+    x: "Une couche de fluide est posée sur une plaque chaude (en bas) sous une plaque froide (en haut). Le fluide chaud du bas est <b>plus léger</b>: c'est une situation potentiellement instable. Pourtant, ici, rien ne bouge: la chaleur traverse la couche par <b>conduction</b> seule, avec un profil de température linéaire. La petite perturbation qu'on vient d'introduire s'efface." },
+  { t: "Le nombre de Rayleigh", d: 12, r: { lRa: Math.log10(400) },
+    x: "Une bulle chaude tend à monter (poussée d'Archimède), mais la viscosité la freine et la diffusion thermique lui fait perdre son excès de température. Le rapport de ces effets est le <b>nombre de Rayleigh</b> <span class='f'>Ra = gβΔT H³/(νκ)</span>. Tant que Ra reste sous une valeur critique Ra<sub>c</sub>, le fluide reste au repos." },
+  { t: "Au-delà du seuil: les rouleaux", d: 28, r: { lRa: Math.log10(2500), particules: true }, init: () => { recommencer(); },
+    x: "On passe à Ra ≈ 2500, au-dessus du seuil (Ra<sub>c</sub> ≈ 658 pour des parois glissantes, 1708 pour des parois rigides). Une perturbation infime grandit exponentiellement et s'organise en <b>rouleaux de convection</b>: le fluide chaud monte, se refroidit en haut et redescend. Deux rouleaux voisins tournent en sens contraires." },
+  { t: "Le nombre de Nusselt", d: 14, r: { lRa: Math.log10(2500), particules: true },
+    x: "La courbe en bas à droite montre le <b>nombre de Nusselt</b> Nu: le flux thermique qui traverse la couche, rapporté au flux de conduction seule. Nu = 1 au repos; dès que les rouleaux tournent, Nu dépasse 1: la convection transporte la chaleur bien plus efficacement que la conduction." },
+  { t: "Plus fort: les panaches", d: 18, r: { lRa: 6, particules: false, aff: "temperature" },
+    x: "À Ra = 10⁶, les rouleaux deviennent instationnaires. La température se concentre dans deux fines <b>couches limites</b> près des plaques, qui se détachent en <b>panaches</b> chauds (montants) et froids (descendants) en forme de champignons. Le cœur de la couche est presque à température uniforme." },
+  { t: "La convection turbulente", d: 18, r: { lRa: 7.4 },
+    x: "À Ra ≈ 2,5×10⁷, l'écoulement est turbulent: les panaches naissent partout, se heurtent et sont balayés par un « vent » à grande échelle. Le nombre de Nusselt croît à peu près comme Ra<sup>1/3</sup>: c'est le régime de l'atmosphère, des océans ou du manteau terrestre." },
+  { t: "Le rôle du nombre de Prandtl", d: 16, r: { lRa: 6, Pr: "100" },
+    x: "Le <b>nombre de Prandtl</b> <span class='f'>Pr = ν/κ</span> compare la diffusion de la quantité de mouvement à celle de la chaleur. Avec une huile très visqueuse (Pr = 100), les panaches sont fins et l'écoulement est lent et régulier; dans l'air (Pr = 0,7), la vitesse diffuse aussi vite que la chaleur." },
+  { t: "La vorticité", d: 12, r: { lRa: 6, Pr: "7", aff: "vorticite" },
+    x: "La <b>vorticité</b> mesure la rotation locale du fluide: cyan dans le sens horaire, magenta dans le sens trigonométrique. Elle est créée là où la température varie horizontalement, sur les flancs des panaches: c'est la poussée d'Archimède qui fait tourner le fluide." },
+  { t: "À vous: chauffer avec la souris", d: 14, r: { lRa: Math.log10(1500), aff: "temperature", particules: true, souris: "chauffer" }, init: () => { recommencer(); },
+    x: "Maintenez le clic dans le fluide pour le chauffer localement: une bulle chaude monte et met le fluide en mouvement. Choisissez « refroidit » ou « remue » dans le menu de la souris pour d'autres expériences." },
+  { t: "La convection dans la nature", d: 14, r: { lRa: 7, particules: false, aff: "temperature" },
+    x: "Casserole d'eau sur le feu, cumulus et « rues de nuages », circulation de l'océan, <b>granulation</b> de la surface du Soleil (chaque granule est le sommet d'une cellule de convection grande comme la France), mouvement des plaques tectoniques entraînées par la convection du manteau (Ra ~ 10⁷ à 10⁸)." }
+];
+V = Visite(C, ETAPES, e => { if (e.init) e.init(); regler(e.r); });
+V.bouton();
+const q = Comprendre(C);
+q("Pourquoi un seuil?",
+  "Une bulle de fluide de taille H et d'excès de température δT monte à une vitesse limitée par la viscosité, <span class='f'>v ~ gβδT H²/ν</span>. Elle traverse la couche en <span class='f'>H/v</span>, mais perd son excès de température par diffusion en <span class='f'>H²/κ</span>. Elle ne monte que si elle arrive avant d'avoir refroidi: <span class='f'>H/v &lt; H²/κ</span>, soit <span class='f'>gβΔT H³/(νκ) = Ra</span> assez grand.");
+q("Le seuil Ra<sub>c</sub>",
+  "L'étude de stabilité linéaire (Rayleigh, 1916) montre qu'un mode de nombre d'onde k grandit si Ra dépasse <span class='f'>(k²H² + π²)³/(k²H²)</span> pour deux parois glissantes. Le minimum est <span class='f'>Ra<sub>c</sub> = 27π⁴/4 ≈ 657,5</span>, atteint pour une longueur d'onde 2√2 H: chaque rouleau a une largeur voisine de l'épaisseur de la couche. Avec deux parois rigides, plus réalistes, <b>Ra<sub>c</sub> ≈ 1708</b>.");
+q("Le nombre de Nusselt",
+  "<span class='f'>Nu = flux thermique total / flux de conduction seule = 1 + ⟨v θ⟩/(κΔT/H)</span>. Il vaut 1 sans mouvement, quelques unités pour des rouleaux, des dizaines en convection turbulente (Nu ∝ Ra<sup>1/3</sup> environ). C'est lui qui fixe la puissance thermique transportée.");
+q("Les cellules de Bénard",
+  "En 1900, Henri Bénard observe des cellules hexagonales très régulières dans une fine couche de blanc de baleine chauffée par le dessous et à surface libre. On sait aujourd'hui que, dans ses couches très minces, la variation de la <b>tension superficielle</b> avec la température (effet Marangoni) jouait un rôle plus important que la poussée d'Archimède.");
+q("Ce que calcule la simulation",
+  "Équations de Navier-Stokes dans l'approximation de Boussinesq (la masse volumique ne varie que dans la poussée d'Archimède), écrites en vorticité et fonction de courant, résolues en deux dimensions: advection semi-lagrangienne, diffusion implicite, équation de Poisson par transformée de Fourier. Parois haute et basse glissantes, domaine périodique horizontalement. Unités: épaisseur H et vitesse <span class='f'>√(gβΔT H)</span>, d'où <span class='f'>ν = √(Pr/Ra)</span> et <span class='f'>κ = 1/√(Ra·Pr)</span>.");
+C.temps(() => recommencer(), { vmin: 0.25, vmax: 4 });
+C.surRedim(() => { if (!F || Math.abs(Math.max(1.6, Math.min(4, C.W / C.H)) - L) > 0.25) recommencer(); });
+C.ajuster();
+C.demarrer(pas, dessiner);
+</script>
+<script src="mobile.js"></script>
+</body>
+</html>
