@@ -1,0 +1,458 @@
+<!doctype html>
+<html lang="fr" data-domaine="complements">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Les orbitales de l'atome d'hydrogène — MP* Malherbe</title>
+<link rel="stylesheet" href="complements.css">
+<link rel="stylesheet" href="domaines.css">
+<style>
+#hud { max-width: 46%; }
+#gl { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
+.zone canvas#ecran { background: transparent; }
+.rangee { display: flex; gap: 6px; align-items: center; margin: 4px 0; }
+.rangee label { min-width: 18px; }
+.rangee select { width: auto; flex: 1; }
+</style>
+</head>
+<body>
+<script src="complements.js"></script>
+<script src="visite.js"></script>
+<script>
+"use strict";
+/* Orbitales de l'atome d'hydrogène : ψ_nlm(r, θ, φ) = R_nl(r) Y_lm(θ, φ), en unités du rayon de Bohr a₀.
+     R_nl(r) = N_nl ρ^l e^(−ρ/2) L_(n−l−1)^(2l+1)(ρ),  ρ = 2r/n  (polynômes de Laguerre généralisés)
+     Y_lm = K_lm P_l^|m|(cos θ) e^(imφ)  (ou combinaisons réelles en cos mφ, sin mφ : orbitales de la chimie)
+   Rendu volumique par lancer de rayons dans un fragment shader (WebGL) : chaque pixel accumule la densité |ψ|²
+   le long du rayon (émission et absorption), la couleur codant le signe (orbitales réelles) ou la phase (états |n,l,m⟩).
+   Superposition de deux états d'énergies E₁ et E₂ : la densité oscille à la fréquence (E₂ − E₁)/h. */
+const C = Cadre("Les orbitales de l'atome d'hydrogène", "Orbitales");
+const ctx = C.ctx, el = C.el, fr = C.fr;
+const P = { n: 3, l: 2, m: 0, reel: true, mode: "nuage", coupe: false, iso: 0.18, gain: 1, rot: true,
+  sup: false, n2: 2, l2: 1, m2: 0, alpha: 0.5, vit: 1, nuage: false };
+
+// ---------------------------------------------------------------- fonctions d'onde (côté JavaScript)
+const fact = n => { let f = 1; for (let k = 2; k <= n; k++) f *= k; return f; };
+function normes(n, l, m) {
+  const am = Math.abs(m);
+  return [Math.sqrt((2 / n) ** 3 * fact(n - l - 1) / (2 * n * fact(n + l))), Math.sqrt((2 * l + 1) / (4 * Math.PI) * fact(l - am) / fact(l + am))];
+}
+function laguerre(k, a, x) { if (k === 0) return 1; let L0 = 1, L1 = 1 + a - x; for (let j = 1; j < k; j++) { const L2 = ((2 * j + 1 + a - x) * L1 - (j + a) * L0) / (j + 1); L0 = L1; L1 = L2; } return L1; }
+function legendre(l, m, x) {
+  let pmm = 1; const s = Math.sqrt(Math.max(0, 1 - x * x));
+  for (let i = 1; i <= m; i++) pmm *= -(2 * i - 1) * s;
+  if (l === m) return pmm;
+  let pm1 = x * (2 * m + 1) * pmm; if (l === m + 1) return pm1;
+  let pl = 0; for (let ll = m + 2; ll <= l; ll++) { pl = ((2 * ll - 1) * x * pm1 - (ll + m - 1) * pmm) / (ll - m); pmm = pm1; pm1 = pl; }
+  return pl;
+}
+function radiale(n, l, r) { const N = normes(n, l, 0)[0], rho = 2 * r / n; return N * Math.pow(rho, l) * Math.exp(-rho / 2) * laguerre(n - l - 1, 2 * l + 1, rho); }
+function psi(n, l, m, reel, x, y, z) {   // [Re, Im]
+  const r = Math.hypot(x, y, z) + 1e-12, [N, K] = normes(n, l, m), am = Math.abs(m);
+  const rho = 2 * r / n, R = N * Math.pow(rho, l) * Math.exp(-rho / 2) * laguerre(n - l - 1, 2 * l + 1, rho);
+  const A = R * K * legendre(l, am, z / r), ph = Math.atan2(y, x);
+  if (reel) { if (m === 0) return [A, 0]; return [Math.SQRT2 * A * (m > 0 ? Math.cos(am * ph) : Math.sin(am * ph)), 0]; }
+  return [A * Math.cos(m * ph), A * Math.sin(m * ph)];
+}
+const rayonBoite = n => 2 * n * n + 4 * n + 2;
+
+// noms des orbitales
+const LETTRES = "spdfgh";
+function nomOrb(n, l, m, reel) {
+  if (!reel) return `${n}${LETTRES[l]}, m = ${m}`;
+  const nm = {
+    1: { 1: "x", "-1": "y", 0: "z" },
+    2: { 0: "z²", 1: "xz", "-1": "yz", 2: "x²−y²", "-2": "xy" },
+    3: { 0: "z³", 1: "xz²", "-1": "yz²", 2: "z(x²−y²)", "-2": "xyz", 3: "x(x²−3y²)", "-3": "y(3x²−y²)" },
+  };
+  if (l === 0) return n + "s";
+  const s = (nm[l] || {})[m];
+  return n + LETTRES[l] + (s ? "<sub>" + s + "</sub>" : " (m = " + m + ")");
+}
+
+// ---------------------------------------------------------------- WebGL
+const glc = el("canvas", { id: "gl" }); C.zone.insertBefore(glc, C.canvas);
+const gl = glc.getContext("webgl", { antialias: false, premultipliedAlpha: false });
+const VS = "attribute vec2 p; void main(){ gl_Position = vec4(p, 0.0, 1.0); }";
+const FS = `
+precision highp float;
+uniform vec2 uRes; uniform mat3 uRot; uniform float uDist, uRb, uGain, uMode, uPhase, uCoupe, uIso, uC1, uC2, uWt;
+uniform vec4 uS1; uniform vec2 uN1; uniform vec4 uS2; uniform vec2 uN2;
+const float PI = 3.14159265;
+float lag(float k, float a, float x) {
+  if (k < 0.5) return 1.0;
+  float L0 = 1.0, L1 = 1.0 + a - x;
+  for (int j = 1; j < 8; j++) { if (float(j) >= k) break; float fj = float(j); float L2 = ((2.0 * fj + 1.0 + a - x) * L1 - (fj + a) * L0) / (fj + 1.0); L0 = L1; L1 = L2; }
+  return L1;
+}
+float leg(float l, float m, float x) {
+  float pmm = 1.0, s = sqrt(max(0.0, 1.0 - x * x));
+  for (int i = 1; i < 8; i++) { if (float(i) > m) break; pmm *= -(2.0 * float(i) - 1.0) * s; }
+  if (l < m + 0.5) return pmm;
+  float pm1 = x * (2.0 * m + 1.0) * pmm;
+  if (l < m + 1.5) return pm1;
+  float pl = 0.0;
+  for (int ll = 2; ll < 9; ll++) { float fl = m + float(ll); if (fl > l + 0.5) break; pl = ((2.0 * fl - 1.0) * x * pm1 - (fl + m - 1.0) * pmm) / (fl - m); pmm = pm1; pm1 = pl; }
+  return pl;
+}
+vec2 psi(vec3 p, vec4 S, vec2 N) {
+  float r = length(p) + 1e-6, n = S.x, l = S.y, m = S.z, am = abs(m);
+  float rho = 2.0 * r / n;
+  float rl = 1.0; for (int k = 0; k < 6; k++) { if (float(k) >= l) break; rl *= rho; }
+  float R = N.x * rl * exp(-rho * 0.5) * lag(n - l - 1.0, 2.0 * l + 1.0, rho);
+  float A = R * N.y * leg(l, am, p.z / r), ph = atan(p.y, p.x);
+  if (S.w > 0.5) { if (am < 0.5) return vec2(A, 0.0); return vec2(1.41421356 * A * (m > 0.0 ? cos(am * ph) : sin(am * ph)), 0.0); }
+  return A * vec2(cos(m * ph), sin(m * ph));
+}
+vec2 psiT(vec3 p) {
+  vec2 a = uC1 * psi(p, uS1, uN1);
+  if (uC2 > 0.0) { vec2 b = uC2 * psi(p, uS2, uN2); float c = cos(uWt), s = sin(uWt); a += vec2(b.x * c + b.y * s, b.y * c - b.x * s); }
+  return a;
+}
+vec3 teinte(float h) { return clamp(abs(mod(h * 6.0 + vec3(0.0, 4.0, 2.0), 6.0) - 3.0) - 1.0, 0.0, 1.0); }
+vec3 couleur(vec2 z) {
+  if (uPhase > 0.5) { float h = atan(z.y, z.x) / (2.0 * PI) + 0.5; return mix(teinte(h), vec3(1.0), 0.12); }
+  return z.x >= 0.0 ? vec3(1.0, 0.17, 0.84) : vec3(0.0, 0.94, 1.0);
+}
+void main() {
+  vec2 uv = (gl_FragCoord.xy - 0.5 * uRes) / uRes.y;
+  vec3 ro = uRot * vec3(0.0, 0.0, uDist), rd = uRot * normalize(vec3(uv * 0.9, -1.0));
+  float b = dot(ro, rd), c = dot(ro, ro) - uRb * uRb, D = b * b - c;
+  vec3 fond = vec3(0.0);
+  if (D < 0.0) { gl_FragColor = vec4(fond, 0.0); return; }
+  float t0 = max(0.0, -b - sqrt(D)), t1 = -b + sqrt(D);
+  const int NS = 170;
+  float dt = (t1 - t0) / float(NS);
+  vec3 acc = vec3(0.0); float al = 0.0;
+  float tt = t0 + dt * 0.5;
+  for (int i = 0; i < NS; i++) {
+    vec3 p = ro + rd * tt;
+    if (uCoupe < 0.5 || p.y < 0.0) {
+      vec2 z = psiT(p);
+      float d = dot(z, z) * uGain;
+      if (uMode < 0.5) {
+        float k = d * dt * 3.2 / uRb * 6.0;
+        acc += (1.0 - al) * couleur(z) * k;
+        al += (1.0 - al) * min(1.0, k * 0.35);
+      } else if (d > uIso) {
+        // affinage par dichotomie puis éclairage
+        float ta = tt - dt, tb = tt;
+        for (int j = 0; j < 6; j++) { float tm = 0.5 * (ta + tb); vec2 zm = psiT(ro + rd * tm); if (dot(zm, zm) * uGain > uIso) tb = tm; else ta = tm; }
+        vec3 q = ro + rd * tb; float e = 0.004 * uRb;
+        vec3 g = vec3(dot(psiT(q + vec3(e,0,0)), psiT(q + vec3(e,0,0))) - dot(psiT(q - vec3(e,0,0)), psiT(q - vec3(e,0,0))),
+                      dot(psiT(q + vec3(0,e,0)), psiT(q + vec3(0,e,0))) - dot(psiT(q - vec3(0,e,0)), psiT(q - vec3(0,e,0))),
+                      dot(psiT(q + vec3(0,0,e)), psiT(q + vec3(0,0,e))) - dot(psiT(q - vec3(0,0,e)), psiT(q - vec3(0,0,e))));
+        vec3 nn = -normalize(g + 1e-12);
+        if (uCoupe > 0.5 && abs(q.y) < 1.5 * dt) nn = vec3(0.0, 1.0, 0.0);
+        vec3 L = normalize(uRot * vec3(-0.5, 0.7, 0.6));
+        float dif = max(0.0, dot(nn, L)), amb = 0.28;
+        vec3 h = normalize(L - rd); float sp = pow(max(0.0, dot(nn, h)), 40.0);
+        vec3 col = couleur(psiT(q)) * (amb + 0.85 * dif) + vec3(0.55) * sp;
+        float rim = pow(1.0 - abs(dot(nn, -rd)), 3.0);
+        col += couleur(psiT(q)) * rim * 0.6;
+        acc = acc + (1.0 - al) * col; al = 1.0;
+        break;
+      }
+      if (al > 0.985) break;
+    }
+    tt += dt;
+  }
+  acc = 1.0 - exp(-acc * 1.25);
+  gl_FragColor = vec4(acc, 1.0);
+}`;
+function compiler(type, src) { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) console.error(gl.getShaderInfoLog(s)); return s; }
+const prog = gl.createProgram();
+gl.attachShader(prog, compiler(gl.VERTEX_SHADER, VS)); gl.attachShader(prog, compiler(gl.FRAGMENT_SHADER, FS)); gl.linkProgram(prog);
+if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) console.error(gl.getProgramInfoLog(prog));
+gl.useProgram(prog);
+const tamp = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, tamp);
+gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+const locP = gl.getAttribLocation(prog, "p"); gl.enableVertexAttribArray(locP); gl.vertexAttribPointer(locP, 2, gl.FLOAT, false, 0, 0);
+const U = {}; for (const n of ["uRes", "uRot", "uDist", "uRb", "uGain", "uMode", "uPhase", "uCoupe", "uIso", "uC1", "uC2", "uWt", "uS1", "uN1", "uS2", "uN2"]) U[n] = gl.getUniformLocation(prog, n);
+let echelleGL = 0.75;
+C.surRedim(() => { glc.width = Math.round(C.W * echelleGL); glc.height = Math.round(C.H * echelleGL); });
+
+// ---------------------------------------------------------------- caméra
+let yaw = 0.6, pitch = 0.32, dist = 2.4, tSup = 0;
+function matrice() {   // vue ← objet : z objet vers le haut de l'écran
+  const cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch);
+  // rotation autour de z (yaw), puis base (x, z, −y), puis rotation autour de x de la vue (pitch)
+  const Rz = [[cy, -sy, 0], [sy, cy, 0], [0, 0, 1]];
+  const B = [[1, 0, 0], [0, 0, 1], [0, -1, 0]];
+  const Rx = [[1, 0, 0], [0, cp, -sp], [0, sp, cp]];
+  const mul = (A, Bm) => A.map((r, i) => [0, 1, 2].map(j => r[0] * Bm[0][j] + r[1] * Bm[1][j] + r[2] * Bm[2][j]));
+  return mul(Rx, mul(B, Rz));
+}
+// ---------------------------------------------------------------- état et normalisation
+let RB = 30, GAIN = 1, maxPsi2 = 1;
+function etats() {
+  const s1 = [P.n, P.l, P.m, P.reel], s2 = [P.n2, P.l2, P.m2, P.reel];
+  return { s1, s2, c1: P.sup ? Math.cos(P.alpha * Math.PI / 2) : 1, c2: P.sup ? Math.sin(P.alpha * Math.PI / 2) : 0 };
+}
+function actualiser() {
+  const E = etats();
+  RB = Math.max(rayonBoite(P.n), P.sup ? rayonBoite(P.n2) : 0);
+  // maximum de |ψ|² estimé sur une grille
+  let mx = 1e-30; const N = 40;
+  for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) for (let k = 0; k < N; k++) {
+    const x = (i + 0.37) / N * 2 - 1, y = (j + 0.61) / N * 2 - 1, z = (k + 0.19) / N * 2 - 1;
+    if (x * x + y * y + z * z > 1) continue;
+    const a = psi(...E.s1.slice(0, 3), P.reel, x * RB, y * RB, z * RB);
+    let v = Math.hypot(a[0], a[1]) * E.c1;
+    if (P.sup) { const b = psi(...E.s2.slice(0, 3), P.reel, x * RB, y * RB, z * RB); v += Math.hypot(b[0], b[1]) * E.c2; }
+    mx = Math.max(mx, v * v);
+  }
+  maxPsi2 = mx; GAIN = 1 / mx;
+  nuage = [];
+}
+// ---------------------------------------------------------------- nuage de points (électron « photographié »)
+let nuage = [];
+function tirerPoints(n) {
+  const E = etats(); let essais = 0;
+  while (n > 0 && essais < 60000) {
+    essais++;
+    const x = (Math.random() * 2 - 1) * RB, y = (Math.random() * 2 - 1) * RB, z = (Math.random() * 2 - 1) * RB;
+    if (x * x + y * y + z * z > RB * RB) continue;
+    let a = psi(P.n, P.l, P.m, P.reel, x, y, z); a = [a[0] * E.c1, a[1] * E.c1];
+    if (P.sup) { const b = psi(P.n2, P.l2, P.m2, P.reel, x, y, z), w = (P.n2 === P.n ? 0 : 1) * dE() * tSup; a[0] += E.c2 * (b[0] * Math.cos(w) + b[1] * Math.sin(w)); a[1] += E.c2 * (b[1] * Math.cos(w) - b[0] * Math.sin(w)); }
+    const d = (a[0] * a[0] + a[1] * a[1]) / maxPsi2;
+    if (Math.random() < d * 1.6) { nuage.push([x, y, z, a[0], a[1]]); n--; }
+  }
+  if (nuage.length > 25000) nuage.splice(0, nuage.length - 25000);
+}
+const dE = () => 0.5 * (1 / (P.n * P.n) - 1 / (P.n2 * P.n2));   // en unités atomiques (hartree) : ΔE = E₂ − E₁
+
+// ---------------------------------------------------------------- rendu
+function rendreGL() {
+  const E = etats(), M = matrice();
+  gl.viewport(0, 0, glc.width, glc.height);
+  gl.uniform2f(U.uRes, glc.width, glc.height);
+  // uRot : objet ← vue = transposée de M (passée en colonnes : WebGL attend l'ordre colonne)
+  gl.uniformMatrix3fv(U.uRot, false, new Float32Array([M[0][0], M[0][1], M[0][2], M[1][0], M[1][1], M[1][2], M[2][0], M[2][1], M[2][2]]));
+  gl.uniform1f(U.uDist, dist * RB); gl.uniform1f(U.uRb, RB);
+  gl.uniform1f(U.uGain, GAIN * P.gain); gl.uniform1f(U.uMode, P.mode === "iso" ? 1 : 0);
+  gl.uniform1f(U.uPhase, P.reel ? 0 : 1); gl.uniform1f(U.uCoupe, P.coupe ? 1 : 0); gl.uniform1f(U.uIso, P.iso * P.iso);
+  gl.uniform1f(U.uC1, E.c1); gl.uniform1f(U.uC2, E.c2); gl.uniform1f(U.uWt, -dE() * tSup);
+  const n1 = normes(P.n, P.l, P.m), n2 = normes(P.n2, P.l2, P.m2);
+  gl.uniform4f(U.uS1, P.n, P.l, P.m, P.reel ? 1 : 0); gl.uniform2f(U.uN1, n1[0], n1[1]);
+  gl.uniform4f(U.uS2, P.n2, P.l2, P.m2, P.reel ? 1 : 0); gl.uniform2f(U.uN2, n2[0], n2[1]);
+  gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+}
+function projeter(M, x, y, z) {
+  const vx = M[0][0] * x + M[0][1] * y + M[0][2] * z, vy = M[1][0] * x + M[1][1] * y + M[1][2] * z, vz = M[2][0] * x + M[2][1] * y + M[2][2] * z;
+  const D = dist * RB, k = 1 / ((D - vz) * 0.9);
+  return [C.W / 2 + vx * k * C.H, C.H / 2 - vy * k * C.H, vz];
+}
+let hudC = 0;
+function dessiner() {
+  if (P.mode !== "points") rendreGL(); else { gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT); }
+  ctx.clearRect(0, 0, C.W, C.H);
+  const M = matrice();
+  if (P.mode === "points") {
+    ctx.globalCompositeOperation = "lighter";
+    for (const [x, y, z, a, b] of nuage) {
+      const [X, Y] = projeter(M, x, y, z);
+      if (P.reel) ctx.fillStyle = a >= 0 ? "rgba(255,43,214,0.55)" : "rgba(0,240,255,0.55)";
+      else ctx.fillStyle = `hsla(${(Math.atan2(b, a) / Math.PI * 180 + 360) % 360},100%,60%,0.55)`;
+      ctx.fillRect(X - 1, Y - 1, 2, 2);
+    }
+    ctx.globalCompositeOperation = "source-over";
+  }
+  // axes
+  const L = RB * 0.75;
+  for (const [v, lab, col] of [[[L, 0, 0], "x", "#ff6a6a"], [[0, L, 0], "y", "#6aff8a"], [[0, 0, L], "z", "#6aa8ff"]]) {
+    const [X0, Y0] = projeter(M, 0, 0, 0), [X1, Y1] = projeter(M, ...v);
+    ctx.strokeStyle = col; ctx.globalAlpha = 0.45; ctx.lineWidth = 1.2; ctx.setLineDash([4, 4]);
+    ctx.beginPath(); ctx.moveTo(X0, Y0); ctx.lineTo(X1, Y1); ctx.stroke(); ctx.setLineDash([]); ctx.globalAlpha = 1;
+    ctx.fillStyle = col; ctx.font = "600 13px system-ui"; ctx.fillText(lab, X1 + 4, Y1 - 4);
+  }
+  // noyau
+  const [Xn, Yn] = projeter(M, 0, 0, 0); C.halo(Xn, Yn, 5, "rgba(255,255,255,0.9)", 1);
+  // barre d'échelle
+  const [Xa, Ya] = projeter(M, 0, 0, 0), [Xb] = projeter(M, 10, 0, 0);
+  void Xa; void Ya;
+  dessinerNiveaux(); dessinerRadiale();
+  if (hudC++ % 6 === 0) majHud();
+  void Xb;
+}
+// diagramme des niveaux d'énergie
+let zonesNiv = [];
+function dessinerNiveaux() {
+  const w = 280, h = 270, x0 = C.W - w - 12, y0 = 12;
+  ctx.fillStyle = "rgba(5,3,14,0.82)"; ctx.strokeStyle = "rgba(255,43,214,0.55)";
+  ctx.beginPath(); ctx.roundRect(x0, y0, w, h, 8); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = "#ff8cf0"; ctx.font = "600 12.5px system-ui"; ctx.textAlign = "left";
+  ctx.fillText("Niveaux d'énergie Eₙ = −13,6 eV / n²", x0 + 10, y0 + 18);
+  const cols = 5, cw = (w - 60) / cols;
+  zonesNiv = [];
+  for (let l = 0; l < cols; l++) { ctx.fillStyle = "#b9b0d8"; ctx.font = "12px system-ui"; ctx.textAlign = "center"; ctx.fillText(LETTRES[l], x0 + 50 + (l + 0.5) * cw, y0 + h - 8); }
+  for (let n = 1; n <= 6; n++) {
+    const E = -13.6 / (n * n), y = y0 + h - 26 - (1 - 1 / n) * 1.15 * (h - 70);
+    ctx.fillStyle = "#b9b0d8"; ctx.textAlign = "right"; ctx.font = "11px system-ui";
+    if (n <= 5) ctx.fillText(fr(E, n === 1 ? 1 : 2) + " eV", x0 + 46, y + 4);
+    for (let l = 0; l < Math.min(n, cols); l++) {
+      const xa = x0 + 50 + l * cw + 6, xb = xa + cw - 12;
+      const sel = n === P.n && l === P.l, sel2 = P.sup && n === P.n2 && l === P.l2;
+      ctx.strokeStyle = sel ? "#ff2bd6" : sel2 ? "#00f0ff" : "rgba(255,255,255,0.5)"; ctx.lineWidth = sel || sel2 ? 3.5 : 1.5;
+      if (sel || sel2) { ctx.shadowColor = ctx.strokeStyle; ctx.shadowBlur = 10; }
+      ctx.beginPath(); ctx.moveTo(xa, y); ctx.lineTo(xb, y); ctx.stroke(); ctx.shadowBlur = 0;
+      zonesNiv.push([xa - 4, y - 7, xb - xa + 8, 14, n, l]);
+    }
+  }
+  if (P.sup && P.n2 !== P.n) {
+    const ya = y0 + h - 26 - (1 - 1 / P.n) * 1.15 * (h - 70), yb = y0 + h - 26 - (1 - 1 / P.n2) * 1.15 * (h - 70);
+    const xa = x0 + 50 + (P.l + 0.5) * cw, xb = x0 + 50 + (P.l2 + 0.5) * cw;
+    ctx.strokeStyle = "#ffe600"; ctx.lineWidth = 1.5; ctx.beginPath();
+    for (let k = 0; k <= 40; k++) { const u = k / 40, xx = xa + (xb - xa) * u + 4 * Math.sin(u * 30 + tSup * 0.3), yy = ya + (yb - ya) * u; if (k) ctx.lineTo(xx, yy); else ctx.moveTo(xx, yy); }
+    ctx.stroke();
+  }
+  ctx.fillStyle = "#8f88aa"; ctx.font = "italic 11px system-ui"; ctx.textAlign = "left";
+  ctx.fillText("cliquer sur un niveau pour le choisir (échelle non linéaire)", x0 + 10, y0 + 34);
+}
+// densité radiale de probabilité
+function dessinerRadiale() {
+  const w = 280, h = 150, x0 = C.W - w - 12, y0 = 294;
+  ctx.fillStyle = "rgba(5,3,14,0.82)"; ctx.strokeStyle = "rgba(255,43,214,0.55)";
+  ctx.beginPath(); ctx.roundRect(x0, y0, w, h, 8); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = "#ff8cf0"; ctx.font = "600 12.5px system-ui"; ctx.textAlign = "left";
+  ctx.fillText("Probabilité radiale r²R²(r) de l'orbitale " + P.n + LETTRES[P.l], x0 + 10, y0 + 18);
+  const n = P.n, l = P.l, rmax = rayonBoite(n);
+  let mx = 0; const N = 200, val = [];
+  for (let i = 0; i <= N; i++) { const r = i / N * rmax, R = radiale(n, l, r), v = r * r * R * R; val.push(v); mx = Math.max(mx, v); }
+  const gx = x0 + 12, gw = w - 24, gy = y0 + h - 26, gh = h - 56;
+  ctx.fillStyle = "rgba(255,43,214,0.25)"; ctx.strokeStyle = "#ff2bd6"; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(gx, gy);
+  val.forEach((v, i) => ctx.lineTo(gx + i / N * gw, gy - v / mx * gh)); ctx.lineTo(gx + gw, gy); ctx.fill();
+  ctx.beginPath(); val.forEach((v, i) => i ? ctx.lineTo(gx + i / N * gw, gy - v / mx * gh) : ctx.moveTo(gx, gy - v / mx * gh)); ctx.stroke();
+  ctx.strokeStyle = "rgba(255,255,255,0.3)"; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(gx, gy); ctx.lineTo(gx + gw, gy); ctx.stroke();
+  // ⟨r⟩
+  const rm = (3 * n * n - l * (l + 1)) / 2;
+  ctx.strokeStyle = "#ffe600"; ctx.setLineDash([3, 3]); ctx.beginPath(); ctx.moveTo(gx + rm / rmax * gw, gy); ctx.lineTo(gx + rm / rmax * gw, gy - gh); ctx.stroke(); ctx.setLineDash([]);
+  ctx.fillStyle = "#ffe600"; ctx.font = "11px system-ui"; ctx.textAlign = "left"; ctx.fillText("⟨r⟩ = " + fr(rm, 1) + " a₀", gx + rm / rmax * gw + 4, gy - gh + 10);
+  ctx.fillStyle = "#b9b0d8"; ctx.textAlign = "center";
+  for (let r = 0; r <= rmax; r += rmax > 40 ? 20 : rmax > 20 ? 10 : 5) ctx.fillText(r, gx + r / rmax * gw, gy + 13);
+  ctx.fillText("r (en rayons de Bohr a₀ = 53 pm)", gx + gw / 2, gy + 24);
+}
+const NOMS_L = ["s", "p", "d", "f", "g", "h"];
+function majHud() {
+  const E = -13.6 / (P.n * P.n), nr = P.n - P.l - 1;
+  let t = `<span class="grand">${P.sup ? "Superposition: " : "Orbitale "}${nomOrb(P.n, P.l, P.m, P.reel)}${P.sup ? " + " + nomOrb(P.n2, P.l2, P.m2, P.reel) : ""}</span><br>`;
+  t += `n = <span class="v">${P.n}</span>, ℓ = <span class="v">${P.l}</span>, m = <span class="v">${P.m}</span> · E = <span class="v">${fr(E, 2)}</span> eV · nœuds: <span class="v">${nr}</span> radial${nr > 1 ? "s" : ""}, <span class="v">${P.l}</span> angulaire${P.l > 1 ? "s" : ""}`;
+  if (P.sup && P.n2 !== P.n) {
+    const dEeV = Math.abs(13.6 * (1 / (P.n * P.n) - 1 / (P.n2 * P.n2))), f = dEeV * 1.602e-19 / 6.626e-34, lam = 1239.84 / dEeV;
+    t += `<br>la densité oscille à f = ΔE/h = <span class="v">${fr(f / 1e15, 3)}·10<sup>15</sup></span> Hz · photon émis: λ = <span class="v">${fr(lam, 1)}</span> nm (${lam < 380 ? "ultraviolet" : lam > 780 ? "infrarouge" : "visible"})`;
+    t += `<br>dipôle oscillant: ${(Math.abs(P.l - P.l2) === 1 && Math.abs(P.m - P.m2) <= 1) ? "<span style='color:#39ff14'>oui, la transition est permise (Δℓ = ±1)</span>" : "<span style='color:#ff3860'>non (Δℓ ≠ ±1): transition interdite</span>"}`;
+  }
+  C.hud.innerHTML = t;
+}
+// ---------------------------------------------------------------- temps et souris
+function pas(dt) {
+  V.avancer(dt);
+  if (P.rot && !glisse) yaw += dt * 0.25;
+  if (P.sup) tSup += dt * P.vit * 2 * Math.PI / Math.max(1e-6, Math.abs(dE())) / 2.5;
+  if (P.mode === "points") tirerPoints(250);
+}
+let glisse = null;
+C.pointeur({
+  bas: (X, Y) => {
+    for (const [x, y, w, h, n, l] of zonesNiv) if (X >= x && X <= x + w && Y >= y && Y <= y + h) { choisir(n, l, 0); return; }
+    glisse = { X, Y, yaw, pitch };
+  },
+  glisse: (X, Y) => { if (!glisse) return; yaw = glisse.yaw + (X - glisse.X) * 0.008; pitch = Math.max(-1.5, Math.min(1.5, glisse.pitch + (Y - glisse.Y) * 0.008)); },
+  haut: () => { glisse = null; },
+  molette: d => { dist = Math.max(1.05, Math.min(5, dist * Math.exp(d * 0.001))); },
+});
+
+// ---------------------------------------------------------------- panneau
+C.note(C.pan, "La probabilité de présence de l'électron de l'atome d'hydrogène, |ψ|², en trois dimensions. Glisser pour tourner, molette pour zoomer; cliquer sur un niveau d'énergie pour le choisir.").style.fontStyle = "normal";
+const ETAPES = [
+  { t: "L'état fondamental 1s", o: [1, 0, 0], mode: "nuage", reel: true, d: 9,
+    x: "L'électron de l'atome d'hydrogène n'a pas de trajectoire: on ne connaît que la <b>probabilité</b> de le trouver en un point, |ψ|². Dans l'état fondamental 1s (énergie −13,6 eV), ce nuage est sphérique, plus dense près du noyau, et s'étend sur environ un dixième de nanomètre." },
+  { t: "L'électron « photographié »", o: [1, 0, 0], mode: "points", d: 10,
+    x: "Chaque point est une position possible de l'électron, tirée au hasard selon la loi de probabilité |ψ|²: si l'on pouvait photographier l'électron un grand nombre de fois, c'est ce nuage que l'on obtiendrait. Comme les impacts des fentes d'Young, une à une." },
+  { t: "Couches et nœuds: 2s et 3s", o: [3, 0, 0], mode: "nuage", coupe: true, d: 10,
+    x: "Vu en coupe, l'orbitale 3s montre des <b>coquilles</b> concentriques, séparées par des sphères où la probabilité est nulle: les <b>nœuds radiaux</b>, au nombre de n − ℓ − 1. La courbe en bas à droite donne la probabilité de trouver l'électron à la distance r: elle s'éloigne du noyau quand n augmente (⟨r⟩ ∝ n²)." },
+  { t: "Les orbitales p", o: [2, 1, 0], mode: "iso", coupe: false, d: 10,
+    x: "Pour ℓ = 1, l'orbitale a deux lobes, de signes opposés (magenta et cyan), séparés par un <b>plan nodal</b>. Les trois orbitales 2p<sub>x</sub>, 2p<sub>y</sub>, 2p<sub>z</sub> sont orientées selon les trois axes: c'est ce qui donne aux liaisons chimiques leurs directions." },
+  { t: "Les orbitales d", o: [3, 2, 0], mode: "iso", d: 10,
+    x: "Pour ℓ = 2: cinq orbitales d, dont 3d<sub>z²</sub> (deux lobes et un tore) et quatre en trèfle à quatre feuilles. Ce sont elles qui font la chimie des métaux de transition, leurs couleurs et leur magnétisme." },
+  { t: "Une orbitale f", o: [4, 3, 2], mode: "iso", d: 10,
+    x: "Pour ℓ = 3, les orbitales f ont jusqu'à huit lobes. Elles sont remplies dans les lanthanides (terres rares des aimants et des écrans) et les actinides." },
+  { t: "Les états |n, ℓ, m⟩ et la phase", o: [3, 2, 1], mode: "nuage", reel: false, d: 10,
+    x: "Les solutions « naturelles » de l'équation de Schrödinger ont une dépendance en e<sup>imφ</sup>: leur densité est de révolution autour de l'axe z, et la couleur montre maintenant la <b>phase</b> de ψ, qui tourne m fois autour de l'axe. L'électron y a un moment cinétique L<sub>z</sub> = mħ. Les orbitales de la chimie sont des combinaisons de ces états." },
+  { t: "Superposition: l'atome rayonne", o: [1, 0, 0], sup: [2, 1, 0], mode: "nuage", reel: true, d: 14,
+    x: "Une superposition de 1s et 2p<sub>z</sub>: le nuage <b>oscille</b> de haut en bas à la fréquence (E₂ − E₁)/h = 2,5·10<sup>15</sup> Hz (ralentie ici d'un facteur 10<sup>15</sup>!). C'est un dipôle électrique oscillant: il rayonne une onde électromagnétique, le photon de 121,6 nm (raie Lyman α). C'est ainsi que l'atome émet de la lumière en passant de 2p à 1s." },
+];
+function appliquer(e) {
+  if (e.reel !== undefined) { P.reel = e.reel; cReel.checked = e.reel; }
+  P.sup = !!e.sup; cSup.checked = P.sup;
+  if (e.sup) { P.n2 = e.sup[0]; P.l2 = e.sup[1]; P.m2 = e.sup[2]; }
+  if (e.mode) rMode.fixer(e.mode);
+  P.coupe = !!e.coupe; cCoupe.checked = P.coupe;
+  choisir(...e.o);
+  C.lecture = true; C.majLecture();
+}
+const V = Visite(C, ETAPES, appliquer);
+V.bouton();
+const s1 = C.section("Orbitale");
+const lig = el("div", { class: "rangee" }, s1);
+el("label", { text: "n" }, lig); const sN = el("select", {}, lig);
+el("label", { text: "ℓ" }, lig); const sL = el("select", {}, lig);
+el("label", { text: "m" }, lig); const sM = el("select", {}, lig);
+for (let n = 1; n <= 6; n++) el("option", { value: n, text: n }, sN);
+sN.onchange = () => choisir(+sN.value, Math.min(P.l, +sN.value - 1), P.m);
+sL.onchange = () => choisir(P.n, +sL.value, Math.max(-sL.value, Math.min(+sL.value, P.m)));
+sM.onchange = () => choisir(P.n, P.l, +sM.value);
+const bR = C.boutons(s1);
+for (const [lab, o] of [["1s", [1, 0, 0]], ["2s", [2, 0, 0]], ["2p<sub>z</sub>", [2, 1, 0]], ["3p<sub>x</sub>", [3, 1, 1]], ["3d<sub>z²</sub>", [3, 2, 0]], ["3d<sub>xy</sub>", [3, 2, -2]], ["4d", [4, 2, 2]], ["4f", [4, 3, 0]], ["5f", [5, 3, 3]], ["5g", [5, 4, 2]]]) {
+  const b = C.bouton(bR, "", () => choisir(...o)); b.innerHTML = lab; b.classList.add("petit");
+}
+const cReel = C.caseC(s1, "Orbitales réelles (chimie): couleur = signe de ψ", P, "reel", actualiser);
+C.note(s1, "Décoché: états |n, ℓ, m⟩ complexes, couleur = phase de ψ.");
+function choisir(n, l, m) {
+  P.n = n; P.l = Math.max(0, Math.min(n - 1, l)); P.m = Math.max(-P.l, Math.min(P.l, m));
+  sN.value = P.n;
+  sL.innerHTML = ""; for (let k = 0; k < P.n; k++) el("option", { value: k, text: k + " (" + LETTRES[k] + ")" }, sL); sL.value = P.l;
+  sM.innerHTML = ""; for (let k = -P.l; k <= P.l; k++) el("option", { value: k, text: k }, sM); sM.value = P.m;
+  if (P.sup && P.n2 === P.n && P.l2 === P.l && P.m2 === P.m) P.sup = false;
+  actualiser();
+}
+const s2 = C.section("Représentation");
+const rMode = C.radios(s2, [["nuage", "Nuage de probabilité (rendu volumique)"], ["iso", "Surface d'isodensité"], ["points", "Positions tirées au hasard (Monte-Carlo)"]], P, "mode", () => { nuage = []; });
+const cCoupe = C.caseC(s2, "Vue en coupe (demi-espace y > 0 retiré)", P, "coupe");
+C.curseur(s2, "Seuil de la surface (fraction de |ψ| max)", P, "iso", 0.03, 0.6, 0.01, v => fr(v * 100, 0) + " %");
+C.curseur(s2, "Luminosité du nuage", P, "gain", 0.2, 6, 0.1, v => "×" + fr(v, 1));
+C.caseC(s2, "Rotation automatique", P, "rot");
+const s3 = C.section("Superposition de deux états");
+const cSup = C.caseC(s3, "Superposer un second état", P, "sup", actualiser);
+const lig2 = el("div", { class: "rangee" }, s3);
+el("label", { text: "état 2" }, lig2);
+const sS2 = el("select", {}, lig2);
+for (const [lab, o] of [["2p<sub>z</sub>", [2, 1, 0]], ["2s", [2, 0, 0]], ["3p<sub>z</sub>", [3, 1, 0]], ["3d<sub>z²</sub>", [3, 2, 0]], ["2p<sub>x</sub>", [2, 1, 1]], ["1s", [1, 0, 0]]]) el("option", { value: o.join(","), html: lab.replace(/<\/?sub>/g, "") }, sS2);
+sS2.onchange = () => { const o = sS2.value.split(",").map(Number); P.n2 = o[0]; P.l2 = o[1]; P.m2 = o[2]; actualiser(); };
+C.curseur(s3, "Poids du second état", P, "alpha", 0, 1, 0.01, v => fr(Math.sin(v * Math.PI / 2) ** 2 * 100, 0) + " %", actualiser);
+C.curseur(s3, "Vitesse de l'oscillation", P, "vit", 0.1, 3, 0.1, v => "×" + fr(v, 1));
+C.note(s3, "La densité oscille à la fréquence (E₂ − E₁)/h, énormément ralentie ici. Si les deux états ont la même énergie, rien ne bouge: c'est un nouvel état stationnaire.");
+C.temps(null, { vitesse: false });
+const q = Comprendre(C);
+q("L'équation de Schrödinger de l'atome d'hydrogène",
+  "L'électron est soumis à l'énergie potentielle coulombienne <span class='f'>V(r) = −e²/(4πε₀r)</span>. Ses états stationnaires vérifient <span class='f'>−(ħ²/2m)Δψ + Vψ = Eψ</span>. On cherche ψ sous la forme R(r)Y(θ, φ): la partie angulaire est une harmonique sphérique, fixée par deux nombres entiers ℓ et m; la partie radiale ne reste finie que pour certaines énergies:" +
+  "<span class='fbloc'>Eₙ = −13,6 eV / n² ,&nbsp; n = 1, 2, 3, …</span>" +
+  "On retrouve les niveaux du modèle de Bohr, et la longueur caractéristique est le rayon de Bohr <span class='f'>a₀ = 4πε₀ħ²/(me²) = 53 pm</span>.");
+q("Les nombres quantiques",
+  "<b>n</b> (principal, n ≥ 1) fixe l'énergie et la taille; <b>ℓ</b> (0 ≤ ℓ ≤ n − 1) fixe le module du moment cinétique, L² = ℓ(ℓ + 1)ħ², et la forme (s, p, d, f pour ℓ = 0, 1, 2, 3); <b>m</b> (−ℓ ≤ m ≤ ℓ) fixe sa projection L<sub>z</sub> = mħ. " +
+  "Pour l'hydrogène, l'énergie ne dépend que de n: le niveau n contient n² orbitales (2n² états avec le spin). Une orbitale a n − 1 nœuds en tout: n − ℓ − 1 sphères nodales et ℓ surfaces nodales angulaires (plans ou cônes).");
+q("Orbitales réelles et états |n, ℓ, m⟩",
+  "Les harmoniques sphériques contiennent le facteur e<sup>imφ</sup>: |ψ|² est alors de révolution autour de Oz. Les chimistes utilisent plutôt les combinaisons réelles en cos mφ et sin mφ (p<sub>x</sub>, p<sub>y</sub>, d<sub>xy</sub>…), de même énergie, qui pointent dans des directions précises: elles décrivent mieux les liaisons, et ψ y est réelle, positive ou négative (couleurs magenta et cyan).");
+q("Comment un atome émet-il de la lumière?",
+  "Dans un état stationnaire, |ψ|² ne dépend pas du temps: l'atome ne rayonne pas (ce que le modèle planétaire classique ne pouvait expliquer). Dans une superposition de deux états d'énergies E₁ et E₂, les termes croisés oscillent en cos((E₂ − E₁)t/ħ): le centre de la charge électronique oscille, c'est un <b>dipôle oscillant</b>, qui rayonne à la fréquence ν = (E₂ − E₁)/h. Le photon emporte l'énergie hν = E₂ − E₁." +
+  "<br>Le dipôle n'est non nul que si ℓ change de ±1 (et m de 0 ou ±1): ce sont les <b>règles de sélection</b>. Avec 1s + 2s, le nuage « respire » sans que son centre bouge: la transition 2s → 1s est interdite, et l'état 2s vit très longtemps (1/8 s au lieu de 1,6 ns pour 2p).");
+q("Ce que montre l'image",
+  "Rendu volumique: chaque pixel additionne la densité |ψ|² rencontrée le long d'un rayon de vue, comme un nuage lumineux semi-transparent. La surface d'isodensité est la surface où |ψ| vaut une fraction donnée de son maximum: elle délimite une région où l'électron se trouve le plus souvent. La boîte de calcul a un rayon d'environ 2n² a₀.");
+C.ajuster();
+choisir(P.n, P.l, P.m);
+C.demarrer(pas, dessiner);
+</script>
+<script src="mobile.js"></script>
+</body>
+</html>

@@ -1,0 +1,442 @@
+<!doctype html>
+<html lang="fr" data-domaine="complements">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ondes gravitationnelles — MP* Malherbe</title>
+<link rel="stylesheet" href="complements.css">
+<link rel="stylesheet" href="domaines.css">
+<style>
+#hud { max-width: 52%; }
+</style>
+</head>
+<body>
+<script src="complements.js"></script>
+<script src="visite.js"></script>
+<script>
+"use strict";
+/* Ondes gravitationnelles émises par un système binaire compact (trous noirs ou étoiles à neutrons).
+   Unités géométriques : G = c = 1, masse totale M = 1 (longueurs et durées en GM/c² et GM/c³).
+   Phase spiralante (formule du quadrupôle, orbite circulaire) :
+     da/dt = −(64/5) η / a³ ,  ω = a^(−3/2) (Kepler),  amplitude h ∝ 4 η (M/D) v² avec v = a ω = a^(−1/2),
+   puis fusion et vibrations amorties du trou noir final (mode quasi normal l = m = 2).
+   Dans le plan de l'orbite, à la distance r et dans la direction θ :  h₊(r, θ, t) ∝ A(t − r) cos(2φ(t − r) − 2θ). */
+const C = Cadre("Ondes gravitationnelles: la fusion de deux trous noirs", "Ondes gravitationnelles");
+const ctx = C.ctx, el = C.el, fr = C.fr;
+const TSOL = 4.925e-6, KMSOL = 1.4766, MPC = 3.0857e22;   // GM☉/c³ (s), GM☉/c² (km), mégaparsec (m)
+const PUIS = 3.628e52;                                     // c⁵/G en W
+
+const SYSTEMES = {
+  gw150914: { nom: "GW150914: trous noirs de 36 et 29 M☉", m1: 36, m2: 29, D: 410, type: "tn" },
+  egaux: { nom: "Deux trous noirs de 30 M☉", m1: 30, m2: 30, D: 400, type: "tn" },
+  inegaux: { nom: "Masses inégales: 40 et 8 M☉", m1: 40, m2: 8, D: 500, type: "tn" },
+  gw170817: { nom: "GW170817: étoiles à neutrons de 1,46 et 1,27 M☉", m1: 1.46, m2: 1.27, D: 40, type: "en" },
+};
+const P = { sys: "gw150914", a0: 16, L: 300, compense: true, obs: "dessus", exag: 0.35, contraste: 1, spirale: true };
+
+// ---------------------------------------------------------------- évolution précalculée
+const DTH = 0.5, TMIN = -3500;
+let S, H = null, tFus, t;
+function construire() {
+  S = SYSTEMES[P.sys];
+  const M = S.m1 + S.m2, eta = S.m1 * S.m2 / (M * M);
+  S.M = M; S.eta = eta; S.q1 = S.m1 / M; S.q2 = S.m2 / M;
+  S.rEtoile = S.type === "en" ? 12 / (KMSOL * M) : 0;          // rayon d'une étoile à neutrons (12 km) en unités M
+  S.aFus = S.type === "en" ? 2 * S.rEtoile : 2.4;
+  S.Mf = S.type === "en" ? 0.97 : 1 - 0.19 * eta;               // masse finale (énergie rayonnée ≈ 5 % pour η = 1/4)
+  S.wRd = S.type === "en" ? 0.16 : 0.53 / S.Mf;                 // pulsation du mode quasi normal (onde)
+  S.tauRd = S.type === "en" ? 140 : S.Mf / 0.081;
+  // a(TMIN) pour que a(0) = a0 : a⁴(t) = a0⁴ − (256/5) η t
+  const k = 256 / 5 * eta;
+  tFus = (P.a0 ** 4 - S.aFus ** 4) / k;
+  const n = Math.ceil((tFus + 900 - TMIN) / DTH);
+  H = { n, a: new Float32Array(n), ph: new Float64Array(n), A: new Float32Array(n), w: new Float32Array(n) };
+  let a = Math.pow(P.a0 ** 4 + k * (-TMIN), 0.25), ph = 0, w = 0, A = 0, iFus = -1;
+  for (let i = 0; i < n; i++) {
+    const tt = TMIN + i * DTH;
+    if (tt < tFus) {
+      a = Math.pow(Math.max(P.a0 ** 4 - k * tt, S.aFus ** 4), 0.25);
+      w = 2 * Math.pow(a, -1.5); A = 4 * eta / a;
+    } else {
+      if (iFus < 0) { iFus = i; S.Afus = A; S.wFus = w; }
+      const u = tt - tFus, m = Math.min(1, u / 6);
+      w = S.wFus + (S.wRd - S.wFus) * m;
+      // pic d'amplitude bref à la fusion puis décroissance exponentielle
+      A = S.Afus * (1 + 0.35 * Math.exp(-((u - 4) ** 2) / 18)) * Math.exp(-Math.max(0, u - 4) / S.tauRd);
+      a = 0;
+    }
+    ph += w * DTH;
+    H.a[i] = a; H.ph[i] = ph; H.A[i] = A; H.w[i] = w;
+  }
+  H.Amax = 0; for (let i = 0; i < n; i++) H.Amax = Math.max(H.Amax, H.A[i]);
+  // angle orbital (φ = phase de l'onde / 2) recalculé exactement pour les astres
+}
+function echant(tt) {                  // valeurs interpolées à l'instant tt
+  let x = (tt - TMIN) / DTH;
+  if (x <= 0) return [H.a[0], H.ph[0] - (0 - x) * DTH * H.w[0], H.A[0], H.w[0]];
+  if (x >= H.n - 1) x = H.n - 1.001;
+  const i = x | 0, f = x - i;
+  return [H.a[i] + f * (H.a[i + 1] - H.a[i]), H.ph[i] + f * (H.ph[i + 1] - H.ph[i]), H.A[i] + f * (H.A[i + 1] - H.A[i]), H.w[i]];
+}
+function recommencer() { construire(); t = 0; eclairs = []; rafraichirSon(); }
+
+// ---------------------------------------------------------------- calque basse résolution du champ
+const off = document.createElement("canvas"), oc = off.getContext("2d");
+let img = null, R = 3;
+function preparerCalque() {
+  R = C.W > 1100 ? 3 : 2;
+  off.width = Math.max(10, Math.ceil(C.W / R)); off.height = Math.max(10, Math.ceil(C.H / R));
+  img = oc.createImageData(off.width, off.height);
+}
+C.surRedim(preparerCalque);
+function geom() { const s = Math.min(C.W, C.H) / 2 / P.L; return { s, cx: C.W / 2, cy: (C.H - 120) / 2 + 10 }; }
+
+function dessinerChamp(G) {
+  const w = off.width, h = off.height, d = img.data;
+  const Am = H.Amax, g = P.contraste;
+  const rObs = 0.0;
+  for (let j = 0; j < h; j++) {
+    const y = -((j + 0.5) * R - G.cy) / G.s;
+    for (let i = 0; i < w; i++) {
+      const x = ((i + 0.5) * R - G.cx) / G.s;
+      const r = Math.sqrt(x * x + y * y) + 1e-9;
+      const tr = t - r;
+      let xi = (tr - TMIN) / DTH, v = 0;
+      if (xi > 0) {
+        if (xi >= H.n - 1) xi = H.n - 1.001;
+        const k = xi | 0, f = xi - k;
+        const A = H.A[k] + f * (H.A[k + 1] - H.A[k]);
+        const ph = H.ph[k] + f * (H.ph[k + 1] - H.ph[k]);
+        const th = Math.atan2(y, x);
+        v = Math.pow(A / Am, 0.55) * Math.cos(ph - 2 * th);
+        if (!P.compense) v *= Math.min(1, 25 / r) * 2.2;
+        // zone proche: l'onde n'est pas encore formée
+        const ap = Math.max(H.a[k] || 2, 2), z = r / (1.6 * ap);
+        if (z < 1) v *= z * z * (3 - 2 * z);
+      }
+      v *= g * 1.05;
+      const m = Math.min(1, Math.abs(v)), m2 = Math.pow(m, 0.8);
+      const p = (j * w + i) * 4;
+      if (v > 0) { d[p] = 255 * m2; d[p + 1] = 43 * m2 + 140 * m2 * m2 * m2; d[p + 2] = 214 * m2; }
+      else { d[p] = 0 + 120 * m2 * m2 * m2; d[p + 1] = 240 * m2; d[p + 2] = 255 * m2; }
+      d[p + 3] = 255;
+    }
+  }
+  oc.putImageData(img, 0, 0);
+  ctx.imageSmoothingEnabled = true;
+  ctx.drawImage(off, 0, 0, w * R, h * R);
+  void rObs;
+}
+
+// ---------------------------------------------------------------- astres
+let eclairs = [];
+function disqueTN(x, y, rs, rayonMin, pulse) {
+  const r = Math.max(rayonMin, rs);
+  ctx.globalCompositeOperation = "lighter";
+  const gr = ctx.createRadialGradient(x, y, r * 0.9, x, y, r * 3.2);
+  gr.addColorStop(0, "rgba(255,200,120," + (0.9 * pulse) + ")"); gr.addColorStop(0.25, "rgba(255,90,40,0.45)");
+  gr.addColorStop(0.6, "rgba(255,43,214,0.18)"); gr.addColorStop(1, "rgba(0,0,0,0)");
+  ctx.fillStyle = gr; ctx.beginPath(); ctx.arc(x, y, r * 3.2, 0, 6.2832); ctx.fill();
+  ctx.globalCompositeOperation = "source-over";
+  ctx.fillStyle = "#000"; ctx.beginPath(); ctx.arc(x, y, r, 0, 6.2832); ctx.fill();
+  ctx.strokeStyle = "rgba(255,230,190,0.9)"; ctx.lineWidth = Math.max(1, r * 0.12);
+  ctx.beginPath(); ctx.arc(x, y, r * 1.05, 0, 6.2832); ctx.stroke();
+}
+function etoileN(x, y, r) {
+  ctx.globalCompositeOperation = "lighter";
+  const gr = ctx.createRadialGradient(x, y, 0, x, y, r * 3.5);
+  gr.addColorStop(0, "rgba(255,255,255,1)"); gr.addColorStop(0.25, "rgba(150,230,255,0.9)");
+  gr.addColorStop(0.55, "rgba(0,160,255,0.3)"); gr.addColorStop(1, "rgba(0,0,0,0)");
+  ctx.fillStyle = gr; ctx.beginPath(); ctx.arc(x, y, r * 3.5, 0, 6.2832); ctx.fill();
+  ctx.globalCompositeOperation = "source-over";
+}
+function positions(tt) {
+  const [a, ph] = echant(tt);
+  const phi = ph / 2;
+  return { a, phi, x1: a * S.q2 * Math.cos(phi), y1: a * S.q2 * Math.sin(phi), x2: -a * S.q1 * Math.cos(phi), y2: -a * S.q1 * Math.sin(phi) };
+}
+function dessinerAstres(X, Y, s, rMin, fusionne, u) {
+  if (!fusionne) {
+    const p = positions(t);
+    if (S.type === "en") { etoileN(X(p.x1), Y(p.y1), Math.max(rMin, S.rEtoile * s)); etoileN(X(p.x2), Y(p.y2), Math.max(rMin, S.rEtoile * s)); }
+    else { disqueTN(X(p.x1), Y(p.y1), 2 * S.q1 * s, rMin * 0.8, 1); disqueTN(X(p.x2), Y(p.y2), 2 * S.q2 * s, rMin * 0.8, 1); }
+  } else {
+    const [, ph, A] = echant(t);
+    const puls = 1 + 0.5 * (A / H.Amax) * Math.cos(ph);
+    if (S.type === "en") {
+      // kilonova: boule de matière éjectée qui s'étend et rougit
+      const R0 = Math.max(rMin, (3 + 30 * (1 - Math.exp(-u / 200))) * s), al = 0.75 * Math.exp(-u / 600);
+      ctx.globalCompositeOperation = "lighter";
+      const gr = ctx.createRadialGradient(X(0), Y(0), 0, X(0), Y(0), R0 * 4);
+      gr.addColorStop(0, "rgba(255,255,230," + al + ")"); gr.addColorStop(0.3, "rgba(255,160,40," + 0.7 * al + ")");
+      gr.addColorStop(0.7, "rgba(255,40,60," + 0.35 * al + ")"); gr.addColorStop(1, "rgba(0,0,0,0)");
+      ctx.fillStyle = gr; ctx.beginPath(); ctx.arc(X(0), Y(0), R0 * 4, 0, 6.2832); ctx.fill();
+      ctx.globalCompositeOperation = "source-over";
+      if (u > 150) disqueTN(X(0), Y(0), 2 * S.Mf * s, rMin, 1);
+    } else disqueTN(X(0), Y(0), 2 * S.Mf * s * (1 + 0.04 * (puls - 1)), rMin, puls);
+  }
+}
+
+// ---------------------------------------------------------------- incrustations
+function hObs(tt) {                    // h₊, h× reçus par l'observateur (normalisés), à l'instant d'émission tt
+  const [, ph, A] = echant(tt);
+  const a = A / H.Amax;
+  if (P.obs === "dessus") return [a * Math.cos(ph), a * Math.sin(ph)];
+  return [0.5 * a * Math.cos(ph), 0];
+}
+function cadreIncrust(x, y, w, h, titre) {
+  ctx.fillStyle = "rgba(5,3,14,0.82)"; ctx.strokeStyle = "rgba(255,43,214,0.55)"; ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.roundRect(x, y, w, h, 8); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = "#ff8cf0"; ctx.font = "600 12.5px system-ui"; ctx.textAlign = "left"; ctx.fillText(titre, x + 9, y + 17);
+}
+function dessinerBinaire(x0, y0, w, h) {
+  cadreIncrust(x0, y0, w, h, "La binaire, vue de près");
+  const fusionne = t > tFus, aV = fusionne ? S.aFus : positions(t).a;
+  const s = Math.min(w, h - 26) / 2 / Math.max(aV * 0.75, 6);
+  const cx = x0 + w / 2, cy = y0 + 14 + (h - 14) / 2;
+  ctx.save(); ctx.beginPath(); ctx.rect(x0 + 1, y0 + 22, w - 2, h - 23); ctx.clip();
+  // traînées des orbites
+  if (!fusionne) {
+    for (const k of [1, 2]) {
+      ctx.strokeStyle = k === 1 ? "rgba(255,43,214,0.55)" : "rgba(0,240,255,0.55)"; ctx.lineWidth = 1.3; ctx.beginPath();
+      for (let n = 0; n <= 60; n++) {
+        const p = positions(t - n * 0.6 * Math.pow(Math.max(aV, 3), 1.5) / 6);
+        const px = k === 1 ? p.x1 : p.x2, py = k === 1 ? p.y1 : p.y2;
+        if (n === 0) ctx.moveTo(cx + px * s, cy - py * s); else ctx.lineTo(cx + px * s, cy - py * s);
+      }
+      ctx.stroke();
+    }
+  }
+  dessinerAstres(u => cx + u * s, v => cy - v * s, s, 3, fusionne, t - tFus);
+  ctx.restore();
+}
+function dessinerAnneau(x0, y0, w, h) {
+  cadreIncrust(x0, y0, w, h, P.obs === "dessus" ? "Anneau de particules (vu du dessus)" : "Anneau de particules (Terre)");
+  const tObs = t - rObs();
+  const [hp, hx] = hObs(tObs);
+  const e = P.exag, cx = x0 + w / 2, cy = y0 + 14 + (h - 14) / 2, r0 = Math.min(w, h - 30) * 0.32;
+  ctx.strokeStyle = "rgba(255,255,255,0.18)"; ctx.setLineDash([3, 4]); ctx.beginPath(); ctx.arc(cx, cy, r0, 0, 6.2832); ctx.stroke(); ctx.setLineDash([]);
+  const pts = [];
+  for (let k = 0; k < 24; k++) {
+    const th = k * 2 * Math.PI / 24, x = Math.cos(th), y = Math.sin(th);
+    const dx = 0.5 * e * (hp * x + hx * y), dy = 0.5 * e * (hx * x - hp * y);
+    pts.push([cx + (x + dx) * r0, cy - (y + dy) * r0]);
+  }
+  ctx.globalCompositeOperation = "lighter";
+  ctx.strokeStyle = "rgba(57,255,20,0.6)"; ctx.lineWidth = 2; ctx.beginPath();
+  pts.forEach((p, k) => k ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1])); ctx.closePath(); ctx.stroke();
+  for (const p of pts) C.halo(p[0], p[1], 7, "rgba(255,230,0,0.9)", 0.9);
+  ctx.globalCompositeOperation = "source-over";
+  ctx.fillStyle = "#cfc8e8"; ctx.font = "11px system-ui"; ctx.textAlign = "center";
+  ctx.fillText("déformation exagérée environ 10²⁰ fois", cx, y0 + h - 6);
+}
+function rObs() { const G = geom(); return 0.9 * (G.cx - 20) / G.s; }
+function dessinerSignal(x0, y0, w, h) {
+  cadreIncrust(x0, y0, w, h, "Signal reçu par le détecteur: h(t)");
+  const fen = 700, tObs = t - rObs();
+  const yc = y0 + 14 + (h - 14) / 2, amp = (h - 30) / 2;
+  ctx.strokeStyle = "rgba(255,255,255,0.15)"; ctx.beginPath(); ctx.moveTo(x0 + 8, yc); ctx.lineTo(x0 + w - 8, yc); ctx.stroke();
+  for (const k of P.obs === "dessus" ? [1, 0] : [0]) {
+    ctx.strokeStyle = k === 0 ? "#39ff14" : "rgba(255,230,0,0.55)"; ctx.lineWidth = k === 0 ? 2 : 1.2;
+    ctx.shadowColor = k === 0 ? "#39ff14" : "transparent"; ctx.shadowBlur = k === 0 ? 8 : 0;
+    ctx.beginPath();
+    const n = Math.floor(w - 16);
+    for (let i = 0; i <= n; i++) {
+      const tt = tObs - fen + fen * i / n;
+      const v = hObs(tt)[k] * (P.obs === "dessus" ? 1 : 2);
+      const X = x0 + 8 + i, Y = yc - v * amp;
+      if (i) ctx.lineTo(X, Y); else ctx.moveTo(X, Y);
+    }
+    ctx.stroke();
+  }
+  ctx.shadowBlur = 0;
+  ctx.fillStyle = "#a8a2c0"; ctx.font = "11px system-ui"; ctx.textAlign = "right";
+  const dur = fen * S.M * TSOL * 1000;
+  ctx.fillText("fenêtre: " + fr(dur, dur < 10 ? 1 : 0) + " ms" + (P.obs === "dessus" ? "   vert: h₊, jaune: h×" : "   (h₊ seul dans le plan de l'orbite)"), x0 + w - 10, y0 + 17);
+}
+
+// ---------------------------------------------------------------- dessin principal
+let hudC = 0;
+function dessiner() {
+  if (!H) return;
+  const G = geom();
+  dessinerChamp(G);
+  const X = u => G.cx + u * G.s, Y = v => G.cy - v * G.s;
+  const fusionne = t > tFus;
+  dessinerAstres(X, Y, G.s, 3, fusionne, t - tFus);
+  // flash de la fusion
+  if (fusionne && t - tFus < 60) {
+    const u = (t - tFus) / 60;
+    C.halo(G.cx, G.cy, 30 + 200 * u, "rgba(255,255,255," + (0.6 * (1 - u)) + ")", 1);
+  }
+  // front de l'onde émise au début et détecteur
+  const ro = rObs();
+  ctx.fillStyle = "#39ff14"; ctx.font = "600 12px system-ui"; ctx.textAlign = "center";
+  const xo = X(-ro), yo = Y(0);
+  {
+    ctx.save(); ctx.shadowColor = "#39ff14"; ctx.shadowBlur = 10;
+    ctx.beginPath(); ctx.moveTo(xo, yo - 9); ctx.lineTo(xo + 8, yo + 6); ctx.lineTo(xo - 8, yo + 6); ctx.closePath(); ctx.fill(); ctx.restore();
+    ctx.fillText("détecteur", xo, yo + 22);
+  }
+  // incrustations
+  const wI = 230, hI = 210;
+  dessinerBinaire(C.W - wI - 10, 10, wI, hI);
+  dessinerAnneau(C.W - wI - 10, 20 + hI, wI, hI);
+  dessinerSignal(10, C.H - 120, C.W - 20 - 150, 106);
+  if (hudC++ % 6 === 0) majHud();
+}
+function majHud() {
+  const fusionne = t > tFus;
+  const M = S.M, km = KMSOL * M;
+  let etat, lignes = [];
+  if (!fusionne) {
+    const [a, , , w] = echant(t);
+    const fGW = w / (2 * Math.PI) / (M * TSOL);
+    const dur = (tFus - t) * M * TSOL;
+    const v = Math.pow(a, -0.5);
+    const Pw = 32 / 5 * S.eta ** 2 * Math.pow(a, -5) * PUIS;
+    const h = 4 * S.eta * v * v * (km * 1000) / (S.D * MPC);
+    etat = "Phase spiralante: les astres se rapprochent";
+    lignes.push(`séparation <span class="v">${fr(a * km, 0)}</span> km · vitesse orbitale <span class="v">${fr(v, 2)}</span> c`);
+    lignes.push(`fréquence de l'onde <span class="v">${fr(fGW, fGW < 100 ? 1 : 0)}</span> Hz (2 × fréquence orbitale) · fusion dans <span class="v">${fr(dur * 1000, dur < 0.01 ? 2 : 0)}</span> ms`);
+    lignes.push(`puissance rayonnée <span class="v">${expo(Pw)}</span> W · h sur Terre (${S.D} Mpc): <span class="v">${expo(h)}</span>`);
+  } else {
+    const u = t - tFus;
+    etat = S.type === "en" ? (u < 150 ? "Contact! Les étoiles fusionnent: kilonova" : "L'astre central s'effondre en trou noir") : (u < 12 ? "Fusion!" : "Le trou noir final vibre puis se calme");
+    const fRd = S.wRd / (2 * Math.PI) / (M * TSOL);
+    lignes.push(`masse finale ≈ <span class="v">${fr(S.Mf * M, 1)}</span> M☉ · énergie rayonnée ≈ <span class="v">${fr((1 - S.Mf) * M, S.type === "en" ? 2 : 1)}</span> M☉c²`);
+    lignes.push(`fréquence de vibration <span class="v">${fr(fRd, 0)}</span> Hz · amortissement en <span class="v">${fr(S.tauRd * M * TSOL * 1000, 1)}</span> ms`);
+  }
+  C.hud.innerHTML = `<span class="grand">${etat}</span><br>${lignes.join("<br>")}`;
+}
+function expo(x) { const e = Math.floor(Math.log10(x)), m = x / 10 ** e; return fr(m, 1) + "·10<sup>" + e + "</sup>"; }
+
+// ---------------------------------------------------------------- temps
+const VITESSE = 150;   // durée simulée (en GM/c³) par seconde à la vitesse ×1
+function pas(dt) {
+  V.avancer(dt);
+  // ralenti automatique près de la fusion pour bien la voir
+  const [a] = echant(t);
+  let f = 1;
+  if (t < tFus && P.ralenti) f = Math.min(1, Math.max(0.18, Math.pow(a / 9, 1.5)));
+  else if (t > tFus && t < tFus + 120 && P.ralenti) f = 0.25;
+  t += dt * VITESSE * f;
+  if (t > tFus + 850) t = tFus + 850;
+}
+P.ralenti = true;
+
+// ---------------------------------------------------------------- son du chirp (vraie vitesse)
+let audio = null, tampon = null, sourceSon = null;
+const SON = { transpo: 2 };
+function rafraichirSon() { tampon = null; }
+function fabriquerSon() {
+  if (!audio) audio = new (window.AudioContext || window.webkitAudioContext)();
+  const sr = audio.sampleRate, M = S.M, dtg = 1 / (sr * M * TSOL);      // pas en unités GM/c³
+  const f0 = S.type === "en" ? 80 : 22;
+  const w0 = 2 * Math.PI * f0 * M * TSOL;                              // pulsation de l'onde
+  let a = Math.pow(w0 / 2, -2 / 3);
+  const k = 256 / 5 * S.eta;
+  const tIns = (a ** 4 - S.aFus ** 4) / k, tTot = tIns + 6 * S.tauRd + 20;
+  const n = Math.min(Math.ceil(tTot / dtg), sr * 8);
+  const buf = audio.createBuffer(1, n, sr), d = buf.getChannelData(0);
+  let ph = 0, tt = 0, wF = 0, AF = 0, mx = 0;
+  for (let i = 0; i < n; i++) {
+    let w, A;
+    if (tt < tIns) { a = Math.pow(Math.max(a ** 4 - k * dtg, S.aFus ** 4), 0.25); w = 2 * Math.pow(a, -1.5); A = 1 / a; wF = w; AF = A; }
+    else { const u = tt - tIns; w = wF + (S.wRd - wF) * Math.min(1, u / 6); A = AF * Math.exp(-Math.max(0, u - 4) / S.tauRd); }
+    ph += w * dtg; tt += dtg;
+    d[i] = A * Math.sin(ph); mx = Math.max(mx, Math.abs(d[i]));
+  }
+  const fade = Math.floor(sr * 0.05);
+  for (let i = 0; i < n; i++) { d[i] *= 0.85 / mx; if (i < fade) d[i] *= i / fade; if (i > n - fade) d[i] *= (n - i) / fade; }
+  tampon = buf;
+}
+function jouer() {
+  if (!tampon) fabriquerSon();
+  if (audio.state === "suspended") audio.resume();
+  if (sourceSon) try { sourceSon.stop(); } catch (e) { /* déjà arrêté */ }
+  sourceSon = audio.createBufferSource(); sourceSon.buffer = tampon; sourceSon.playbackRate.value = SON.transpo;
+  sourceSon.connect(audio.destination); sourceSon.start();
+}
+
+// ---------------------------------------------------------------- panneau
+C.note(C.pan, "Deux astres compacts en orbite rayonnent des ondes gravitationnelles: ils perdent de l'énergie, se rapprochent de plus en plus vite et fusionnent. Couleurs: la déformation h₊ de l'espace dans le plan de l'orbite (magenta: étirement, cyan: compression, dans la direction perpendiculaire à la propagation).").style.fontStyle = "normal";
+const ETAPES = [
+  { t: "Deux trous noirs en orbite", sys: "gw150914", a0: 16, L: 90, obs: "plan", d: 9,
+    x: "Deux trous noirs de 36 et 29 masses solaires tournent l'un autour de l'autre, à quelques centaines de kilomètres de distance et à près de 30 % de la vitesse de la lumière. C'est la source de <b>GW150914</b>, la première onde gravitationnelle détectée (LIGO, 14 septembre 2015)." },
+  { t: "Une onde qui s'échappe en spirale", L: 420, d: 10,
+    x: "En tournant, la binaire déforme l'espace-temps autour d'elle: la déformation se propage à la <b>vitesse de la lumière</b>, en spirale. Chaque point de l'image montre la déformation h₊ qui y passe: magenta pour un étirement, cyan pour une compression (dans la direction perpendiculaire à la propagation)." },
+  { t: "Fréquence double", L: 200, d: 9,
+    x: "Comptez les bras de la spirale: il y en a <b>deux</b>. Après un demi-tour, la binaire retrouve la même configuration (les deux astres ont échangé leurs places): l'onde a donc une fréquence <b>double</b> de la fréquence orbitale. Elle est quadrupolaire, pas dipolaire comme une onde électromagnétique." },
+  { t: "Un anneau de particules déformé", L: 300, obs: "dessus", d: 10,
+    x: "Une onde gravitationnelle étire l'espace dans une direction et le comprime dans la direction perpendiculaire, en alternance. Un anneau de particules libres (à droite) se déforme en ellipse. Vu du dessus de l'orbite, l'ellipse <b>tourne</b> (polarisation circulaire, mélange de h₊ et h×); vu dans le plan, elle s'étire et se comprime selon deux axes fixes (polarisation +)." },
+  { t: "Le chirp", L: 300, obs: "plan", d: 12,
+    x: "L'onde emporte de l'énergie: les astres se rapprochent, tournent plus vite, rayonnent encore plus. La fréquence et l'amplitude augmentent ensemble, de plus en plus vite: c'est le <b>chirp</b> (gazouillis), visible sur le signal en bas. De 35 Hz à 250 Hz en deux dixièmes de seconde pour GW150914." },
+  { t: "Fusion et vibrations", L: 140, d: 12, a: u => { if (u === 0) t = Math.max(t, tFus - 420); },
+    x: "Les horizons se touchent et les trous noirs fusionnent en un seul, d'environ 62 masses solaires: 3 masses solaires ont été converties en ondes gravitationnelles, en 0,2 s! Le trou noir final, déformé, <b>vibre</b> comme une cloche à une fréquence bien précise, puis se calme en quelques millisecondes (ringdown)." },
+  { t: "Écouter le chirp", d: 8, a: u => { if (u === 0) jouer(); },
+    x: "Le signal de GW150914 se trouve dans le domaine audible: le voici joué à la vraie vitesse (transposé une octave plus haut pour les haut-parleurs). On entend le « whoop » montant, puis la fusion. Bouton « Écouter » dans le panneau pour le rejouer." },
+  { t: "Deux étoiles à neutrons", sys: "gw170817", a0: 14, L: 260, obs: "plan", d: 14, a: u => { if (u === 0) setTimeout(jouer, 300); },
+    x: "<b>GW170817</b> (17 août 2017): deux étoiles à neutrons, plus légères, spiralent beaucoup plus longtemps (une centaine de secondes dans la bande de LIGO) et atteignent des fréquences plus élevées. Au contact, la matière éjectée forme une <b>kilonova</b>, observée aussi par les télescopes: une partie de l'or de l'Univers vient de ces collisions." },
+  { t: "Comment détecter une telle onde?", sys: "gw150914", a0: 12, L: 300, obs: "plan", d: 12,
+    x: "Sur Terre, à plus d'un milliard d'années-lumière, la déformation relative ne vaut que <b>h ≈ 10<sup>−21</sup></b>: un bras de 4 km varie de 4·10<sup>−18</sup> m, mille fois moins que la taille d'un proton! LIGO et Virgo mesurent cette variation avec des <b>interféromètres de Michelson</b> géants: chaque bras est perpendiculaire à l'autre, l'un s'allonge quand l'autre raccourcit." },
+];
+function appliquer(e) {
+  if (e.sys || e.a0) {
+    if (e.sys) { P.sys = e.sys; selSys.value = e.sys; }
+    if (e.a0) cA0.fixer(e.a0);
+    recommencer();
+  }
+  if (e.L) cL.fixer(e.L);
+  if (e.obs) rObsR.fixer(e.obs);
+  C.lecture = true; C.majLecture();
+}
+const V = Visite(C, ETAPES, appliquer);
+V.bouton();
+
+const s1 = C.section("Système");
+const selSys = C.select(s1, Object.entries(SYSTEMES).map(([k, v]) => [k, v.nom]), P, "sys", recommencer);
+const cA0 = C.curseur(s1, "Séparation de départ a₀", P, "a0", 8, 24, 0.5, v => fr(v, 1) + " GM/c²", recommencer);
+C.caseC(s1, "Ralentir près de la fusion", P, "ralenti");
+const s2 = C.section("Affichage");
+const cL = C.curseur(s2, "Champ de vue (demi-largeur)", P, "L", 40, 900, 10, v => fr(v, 0) + " GM/c²");
+C.curseur(s2, "Contraste", P, "contraste", 0.3, 3, 0.1, v => "×" + fr(v, 1));
+C.caseC(s2, "Compenser la décroissance de l'amplitude en 1/r", P, "compense");
+el("div", { class: "titre", text: "Observateur (anneau et signal)", style: "margin-top:8px" }, s2);
+const rObsR = C.radios(s2, [["dessus", "Au-dessus du plan de l'orbite"], ["plan", "Dans le plan de l'orbite"]], P, "obs");
+const s3 = C.section("Écouter le chirp");
+C.texte(s3, "Le signal calculé pour le système choisi, joué à sa <b>vraie vitesse</b>: ses fréquences sont audibles.");
+C.radios(s3, [[1, "Fréquences réelles (prévoir un casque)"], [2, "Une octave plus haut"], [4, "Deux octaves plus haut"]], SON, "transpo");
+C.bouton(C.boutons(s3), "♪ Écouter", jouer).classList.add("pri");
+C.temps(recommencer, { vmax: 4 });
+C.pointeur({ molette: d => cL.fixer(Math.min(900, Math.max(40, P.L * Math.exp(d * 0.0012)))) });
+
+const q = Comprendre(C);
+q("Pourquoi les astres se rapprochent-ils?",
+  "Deux masses m₁ et m₂ en orbite circulaire de rayon a (pulsation ω, troisième loi de Kepler <span class='f'>ω² a³ = G M</span>) ont l'énergie mécanique <span class='f'>E = −G m₁ m₂ / 2a</span>. " +
+  "La relativité générale prévoit qu'elles rayonnent la puissance (formule du quadrupôle d'Einstein):<span class='fbloc'>𝒫 = (32/5) (G⁴/c⁵) m₁² m₂² M / a⁵</span>" +
+  "Comme dE/dt = −𝒫, le rayon diminue: <span class='f'>da/dt = −(64/5) G³ m₁ m₂ M / (c⁵ a³)</span>, donc a⁴ décroît linéairement et la fusion survient au bout d'une durée finie, de plus en plus vite.");
+q("Le chirp et la masse de chirp",
+  "En combinant les relations précédentes, la fréquence de l'onde f = ω/π évolue selon<span class='fbloc'>df/dt = (96/5) π<sup>8/3</sup> (G ℳ/c³)<sup>5/3</sup> f<sup>11/3</sup></span>" +
+  "où <b>ℳ = (m₁m₂)<sup>3/5</sup>/M<sup>1/5</sup></b> est la masse de chirp. Mesurer f et df/dt sur le signal donne donc ℳ: c'est ainsi que l'on a « pesé » les trous noirs de GW150914 (ℳ ≈ 30 M☉).");
+q("Pourquoi une fréquence double?",
+  "L'onde est émise par les variations du moment quadrupolaire de la distribution de masse, en m a² cos(2ωt). Une demi-période orbitale suffit à retrouver la même distribution: l'onde a la fréquence 2f<sub>orb</sub>. Il n'y a pas de rayonnement dipolaire gravitationnel, car le centre de masse reste fixe (conservation de la quantité de mouvement).");
+q("Ordres de grandeur",
+  "L'amplitude reçue à la distance D vaut environ <span class='f'>h ≈ 4 (Gℳ)<sup>5/3</sup>(πf)<sup>2/3</sup>/(c⁴D)</span>. Pour GW150914 (D ≈ 410 Mpc ≈ 1,3 milliard d'années-lumière): h ≈ 10<sup>−21</sup>. " +
+  "Pendant les derniers millièmes de seconde, la puissance rayonnée a atteint 3,6·10<sup>49</sup> W, plus que toutes les étoiles de l'Univers observable réunies. " +
+  "Un système comme Terre–Soleil rayonne aussi, mais seulement 200 W: il lui faudrait 10<sup>23</sup> fois l'âge de l'Univers pour s'effondrer.");
+q("Le détecteur: un interféromètre de Michelson",
+  "Une onde de polarisation + arrivant perpendiculairement au plan du détecteur allonge un bras de ΔL = hL/2 pendant que l'autre raccourcit d'autant: la différence de marche entre les deux bras varie de hL. " +
+  "LIGO (bras de 4 km) et Virgo (3 km) replient la lumière dans des cavités Fabry-Perot (environ 300 allers-retours), avec un laser de forte puissance, des miroirs suspendus isolés des vibrations sismiques et un vide poussé: ils mesurent des variations de longueur de 10<sup>−19</sup> m.");
+q("Ce que montre la simulation",
+  "Le modèle est celui du quadrupôle (newtonien) pour la phase spiralante, raccordé à une oscillation amortie pour le trou noir final: c'est l'allure du signal, pas un calcul de relativité numérique. La carte montre h₊ dans le plan de l'orbite, dont l'amplitude décroît en 1/r (option pour la compenser). " +
+  "La déformation de l'anneau est exagérée de plus de 10<sup>20</sup> fois!");
+C.legende.innerHTML = `<span><span class="degrade" style="background:linear-gradient(90deg,#00f0ff,#000,#ff2bd6)"></span>compression · étirement (h₊)</span>`;
+C.legende.style.bottom = "130px";
+C.ajuster();
+recommencer();
+C.demarrer(pas, dessiner);
+</script>
+<script src="mobile.js"></script>
+</body>
+</html>

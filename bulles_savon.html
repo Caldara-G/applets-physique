@@ -1,0 +1,392 @@
+<!doctype html>
+<html lang="fr" data-domaine="complements">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Les couleurs des bulles de savon — MP* Malherbe</title>
+<link rel="stylesheet" href="complements.css">
+<link rel="stylesheet" href="domaines.css">
+<style>
+#hud { max-width: 50%; }
+</style>
+</head>
+<body>
+<script src="complements.js"></script>
+<script src="visite.js"></script>
+<script>
+"use strict";
+/* Couleurs d'interférence d'un film de savon (eau savonneuse, n = 1,33) éclairé en lumière blanche.
+   Réflexion sur un film d'épaisseur e, sous l'incidence θ (angle de réfraction r, sin θ = n sin r) :
+     déphasage entre ondes réfléchies successives  φ = 4π n e cos r / λ  (+ π à la réflexion sur la face avant),
+     facteur de réflexion (formule d'Airy, toutes les réflexions)  R = F sin²(φ/2) / (1 + F sin²(φ/2)),  F = 4ρ²/(1 − ρ²)².
+   La couleur perçue s'obtient en intégrant R(λ) avec les fonctions colorimétriques CIE 1931 (approximation de Wyman, Sloan et Shirley), puis conversion en sRGB.
+   Film vertical : drainage par gravité, épaisseur e(z, t) ≈ e₀ √(z/(1 + t/τ)) (z compté depuis le haut), turbulences du film. */
+const C = Cadre("Les couleurs des bulles de savon", "Bulles de savon");
+const ctx = C.ctx, el = C.el, fr = C.fr;
+const NF = 1.33;
+const P = { scene: "film", source: "blanche", e0: 1100, drainage: 1, turbulence: 1, angle: 0, auto: true, rayonB: 0.36 };
+
+// ---------------------------------------------------------------- colorimétrie
+function gpw(l, m, s1, s2) { const t = (l - m) / (l < m ? s1 : s2); return Math.exp(-0.5 * t * t); }
+function cie(l) {
+  return [1.056 * gpw(l, 599.8, 37.9, 31.0) + 0.362 * gpw(l, 442.0, 16.0, 26.7) - 0.065 * gpw(l, 501.1, 20.4, 26.2),
+    0.821 * gpw(l, 568.8, 46.9, 40.5) + 0.286 * gpw(l, 530.9, 16.3, 31.1),
+    1.217 * gpw(l, 437.0, 11.8, 36.0) + 0.681 * gpw(l, 459.0, 26.0, 13.8)];
+}
+function xyzVersRgb(X, Y, Z) {
+  let r = 3.2406 * X - 1.5372 * Y - 0.4986 * Z, g = -0.9689 * X + 1.8758 * Y + 0.0415 * Z, b = 0.0557 * X - 0.2040 * Y + 1.0570 * Z;
+  // désaturation douce si une composante est négative
+  const m = Math.min(r, g, b); if (m < 0) { r -= m; g -= m; b -= m; }
+  const gam = v => { v = Math.max(0, v); return v <= 0.0031308 ? 12.92 * v : 1.055 * Math.pow(v, 1 / 2.4) - 0.055; };
+  return [gam(r), gam(g), gam(b)];
+}
+const LAMBDAS = []; for (let l = 380; l <= 780; l += 5) LAMBDAS.push(l);
+const CMF = LAMBDAS.map(cie);
+const SOURCES = { blanche: { nom: "Lumière blanche" }, sodium: { nom: "Lampe à sodium (589 nm)", l: 589 }, hene: { nom: "Laser hélium-néon (633 nm)", l: 633 }, vert: { nom: "Laser vert (532 nm)", l: 532 }, mercure: { nom: "Lampe à mercure (raies 436, 546, 578 nm)", raies: [[436, 0.8], [546, 1], [578, 0.55]] } };
+const RHO2 = ((NF - 1) / (NF + 1)) ** 2, FAIRY = 4 * RHO2 / (1 - RHO2) ** 2;
+function Rairy(q, l) { const s = Math.sin(2 * Math.PI * q / l); return FAIRY * s * s / (1 + FAIRY * s * s); }   // q = n e cos r (nm)
+// table : couleur en fonction du chemin optique q = n e cos r, de 0 à QMAX nm
+const QMAX = 3000;
+let LUT = new Uint8ClampedArray((QMAX + 1) * 3);
+function construireLUT() {
+  const S = SOURCES[P.source];
+  const brut = new Float32Array((QMAX + 1) * 3);
+  let Ymax = 0;
+  for (let q = 0; q <= QMAX; q++) {
+    let X = 0, Y = 0, Z = 0;
+    if (S.l || S.raies) {
+      for (const [l, w] of S.raies || [[S.l, 1]]) { const c = cie(l), R = Rairy(q, l) * w; X += c[0] * R; Y += c[1] * R; Z += c[2] * R; }
+    } else for (let k = 0; k < LAMBDAS.length; k++) { const R = Rairy(q, LAMBDAS[k]); X += CMF[k][0] * R; Y += CMF[k][1] * R; Z += CMF[k][2] * R; }
+    brut[3 * q] = X; brut[3 * q + 1] = Y; brut[3 * q + 2] = Z; Ymax = Math.max(Ymax, Y);
+  }
+  for (let q = 0; q <= QMAX; q++) {
+    const k = 0.8 / Ymax;
+    const [r, g, b] = xyzVersRgb(brut[3 * q] * k, brut[3 * q + 1] * k, brut[3 * q + 2] * k);
+    LUT[3 * q] = 255 * r; LUT[3 * q + 1] = 255 * g; LUT[3 * q + 2] = 255 * b;
+  }
+}
+
+// ---------------------------------------------------------------- bruit 3D (valeurs aléatoires lissées)
+const PERM = new Uint8Array(512); (function () { const p = [...Array(256).keys()]; for (let i = 255; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [p[i], p[j]] = [p[j], p[i]]; } for (let i = 0; i < 512; i++) PERM[i] = p[i & 255]; })();
+const VAL = new Float32Array(256).map(() => Math.random() * 2 - 1);
+function bruit(x, y, z) {
+  const X = Math.floor(x), Y = Math.floor(y), Z = Math.floor(z);
+  const fx = x - X, fy = y - Y, fz = z - Z;
+  const u = fx * fx * (3 - 2 * fx), v = fy * fy * (3 - 2 * fy), w = fz * fz * (3 - 2 * fz);
+  const xi = X & 255, yi = Y & 255, zi = Z & 255;
+  const h = (i, j, k) => VAL[PERM[PERM[PERM[i] + j] + k]];
+  const l = (a, b, t) => a + (b - a) * t;
+  return l(l(l(h(xi, yi, zi), h(xi + 1, yi, zi), u), l(h(xi, yi + 1, zi), h(xi + 1, yi + 1, zi), u), v),
+    l(l(h(xi, yi, zi + 1), h(xi + 1, yi, zi + 1), u), l(h(xi, yi + 1, zi + 1), h(xi + 1, yi + 1, zi + 1), u), v), w);
+}
+
+// ---------------------------------------------------------------- état
+let t = 0, tEcl = -1, eclat = null, gouttes = [], survol = null;
+function recommencer() { t = 0; eclat = null; gouttes = []; tEcl = -1; }
+function eclater(x, y) {    // (x, y) : position relative dans la scène
+  if (eclat) return;
+  eclat = { x, y, t: 0 };
+}
+// épaisseur du film vertical en (u, z) ∈ [0,1]², nm
+function epFilm(u, z) {
+  const tt = t * P.drainage, tu = P.turbulence;
+  // tourbillons : déformation du domaine par un bruit qui monte lentement
+  const n1 = bruit(u * 3.1, z * 3.1 + tt * 0.06, tt * 0.05), n2 = bruit(u * 6.3 + 10, z * 6.3 + tt * 0.12, tt * 0.09 + 5);
+  let zz = z + tu * (0.07 * n1 + 0.03 * n2) * Math.sqrt(z + 0.02) + tu * 0.015 * bruit(u * 14, z * 14 + tt * 0.3, tt * 0.2);
+  // régénération marginale : panaches de film mince qui montent le long des bords
+  const bord = Math.exp(-(((Math.min(u, 1 - u)) / 0.07) ** 2)) * Math.max(0, bruit(u * 30, z * 4 - tt * 0.4, 3) + 0.1);
+  zz -= tu * 0.12 * bord * z;
+  zz = Math.max(0, zz);
+  return P.e0 * Math.sqrt(zz / (1 + tt / 25)) * (1 + 0.05 * tu * n2);
+}
+// épaisseur sur une bulle, au point de normale (nx, ny, nz) (repère de la bulle, y vers le haut)
+function epBulle(nx, ny, nz) {
+  const tt = t * P.drainage, tu = P.turbulence, c = Math.cos(tt * 0.15), s = Math.sin(tt * 0.15);
+  const x = nx * c + nz * s, z = -nx * s + nz * c;
+  const n1 = bruit(x * 2.2 + 3, ny * 2.2 + tt * 0.05, z * 2.2 + tt * 0.04), n2 = bruit(x * 5 + 7, ny * 5 + tt * 0.1, z * 5 - tt * 0.08);
+  const haut = (1 - ny) / 2;                      // 0 en haut, 1 en bas
+  const moyen = P.e0 * 0.75 / Math.sqrt(1 + tt / 40);
+  return Math.max(0, moyen * (0.15 + 1.3 * haut) * (1 + tu * (0.35 * n1 + 0.15 * n2)));
+}
+
+// ---------------------------------------------------------------- rendu
+const off = document.createElement("canvas"), oc = off.getContext("2d");
+let img = null, RES = 3;
+C.surRedim(() => { RES = C.W * C.H > 900000 ? 3 : 2; off.width = Math.ceil(C.W / RES); off.height = Math.ceil(C.H / RES); img = oc.createImageData(off.width, off.height); });
+function cadreFilm() {
+  const h = C.H * 0.8, w = Math.min(C.W * 0.62, h * 0.85);
+  return { x0: C.W * 0.06 + 20, y0: (C.H - h) / 2 + 10, w, h };
+}
+function cosR(sinI) { return Math.sqrt(1 - (sinI / NF) ** 2); }
+function rendreFilm() {
+  const F = cadreFilm(), w = off.width, h = off.height, d = img.data;
+  const sinI = Math.sin(P.angle * Math.PI / 180), cr = cosR(sinI);
+  const eclR = eclat ? eclat.t * 2.2 : -1;
+  for (let j = 0; j < h; j++) {
+    const Y = (j + 0.5) * RES, z = (Y - F.y0) / F.h;
+    for (let i = 0; i < w; i++) {
+      const X = (i + 0.5) * RES, u = (X - F.x0) / F.w, p = (j * w + i) * 4;
+      // fond
+      let r = 6, g = 4, b = 14 + 10 * (Y / C.H);
+      if (u >= 0 && u <= 1 && z >= 0 && z <= 1) {
+        let dedans = true;
+        if (eclat) { const dx = (u - eclat.x) * F.w / F.h, dz = z - eclat.y; if (Math.hypot(dx, dz) < eclR) dedans = false; }
+        if (dedans) {
+          const e = epFilm(u, z), q = Math.min(QMAX, Math.round(NF * e * cr));
+          r = LUT[3 * q]; g = LUT[3 * q + 1]; b = LUT[3 * q + 2];
+          // le film transmet presque tout : on voit un peu le fond sombre
+        }
+      }
+      d[p] = r; d[p + 1] = g; d[p + 2] = b; d[p + 3] = 255;
+    }
+  }
+  oc.putImageData(img, 0, 0);
+  ctx.imageSmoothingEnabled = true; ctx.drawImage(off, 0, 0, w * RES, h * RES);
+  // cadre métallique
+  ctx.strokeStyle = "#9aa4b8"; ctx.lineWidth = 6; ctx.shadowColor = "rgba(150,170,255,0.5)"; ctx.shadowBlur = 10;
+  ctx.strokeRect(F.x0 - 3, F.y0 - 3, F.w + 6, F.h + 6); ctx.shadowBlur = 0;
+  ctx.strokeStyle = "#5a6276"; ctx.lineWidth = 6; ctx.beginPath(); ctx.moveTo(F.x0 + F.w / 2, F.y0 - 6); ctx.lineTo(F.x0 + F.w / 2, F.y0 - 40); ctx.stroke();
+  if (eclat) dessinerBord(F.x0 + eclat.x * F.w, F.y0 + eclat.y * F.h, eclR * F.h, F);
+}
+function rendreBulle() {
+  const w = off.width, h = off.height, d = img.data;
+  const Rb = Math.min(C.W * 0.62, C.H) * P.rayonB, cx = C.W * 0.36, cy = C.H * 0.5;
+  // lumières (fenêtre et lampe) : directions
+  const L1 = norm([-0.45, 0.55, 0.7]), L2 = norm([0.6, 0.25, 0.75]);
+  const eclA = eclat ? eclat.t * 2.6 : -1, eP = eclat ? norm([eclat.x, eclat.y, Math.sqrt(Math.max(0, 1 - eclat.x ** 2 - eclat.y ** 2))]) : null;
+  for (let j = 0; j < h; j++) {
+    const Y = (j + 0.5) * RES;
+    for (let i = 0; i < w; i++) {
+      const X = (i + 0.5) * RES, p = (j * w + i) * 4;
+      // fond : dégradé sombre et taches lumineuses floues
+      let r = 8 + 14 * bokeh(X / C.W, Y / C.H, 0), g = 5 + 10 * bokeh(X / C.W, Y / C.H, 1), b = 22 + 30 * bokeh(X / C.W, Y / C.H, 2);
+      const nx = (X - cx) / Rb, ny = -(Y - cy) / Rb, rr = nx * nx + ny * ny;
+      if (rr < 1) {
+        const nz = Math.sqrt(1 - rr);
+        let visible = true;
+        if (eclat) { const ang = Math.acos(Math.max(-1, Math.min(1, nx * eP[0] + ny * eP[1] + nz * eP[2]))); if (ang < eclA) visible = false; }
+        if (visible) {
+          // face avant : incidence θ avec cos θ = nz
+          const sinI = Math.sqrt(rr), cr = cosR(sinI);
+          const e = epBulle(nx, ny, nz), q = Math.min(QMAX, Math.round(NF * e * cr));
+          const fres = 0.32 + 1.1 * Math.pow(1 - nz, 1.6);    // la réflexion augmente en incidence rasante
+          const bordDoux = Math.min(1, (1 - Math.sqrt(rr)) * Rb / 1.5 / RES + 0.15);
+          let k = fres * bordDoux;
+          r += LUT[3 * q] * k; g += LUT[3 * q + 1] * k; b += LUT[3 * q + 2] * k;
+          // face arrière (vue à travers la bulle), plus faible
+          const e2 = epBulle(nx, ny, -nz), q2 = Math.min(QMAX, Math.round(NF * e2 * cr));
+          const k2 = 0.16 * bordDoux;
+          r += LUT[3 * q2] * k2; g += LUT[3 * q2 + 1] * k2; b += LUT[3 * q2 + 2] * k2;
+          // reflets spéculaires des sources
+          const rx = 2 * nz * nx, ry = 2 * nz * ny, rz = 2 * nz * nz - 1;
+          const s1 = Math.pow(Math.max(0, rx * L1[0] + ry * L1[1] + rz * L1[2]), 120), s2 = Math.pow(Math.max(0, rx * L2[0] + ry * L2[1] + rz * L2[2]), 300);
+          const sp = 255 * (1.4 * s1 + 1.2 * s2);
+          r += sp; g += sp; b += sp;
+        }
+      }
+      d[p] = r; d[p + 1] = g; d[p + 2] = b; d[p + 3] = 255;
+    }
+  }
+  oc.putImageData(img, 0, 0);
+  ctx.imageSmoothingEnabled = true; ctx.drawImage(off, 0, 0, w * RES, h * RES);
+  if (eclat) {
+    // bord du trou qui recule à la surface de la bulle (projeté)
+    ctx.strokeStyle = "rgba(255,255,255,0.85)"; ctx.lineWidth = 2.5; ctx.shadowColor = "#fff"; ctx.shadowBlur = 10; ctx.beginPath();
+    let premier = true;
+    const [a0, b0] = base(eP);
+    for (let k = 0; k <= 80; k++) {
+      const ph = k / 80 * 2 * Math.PI, ca = Math.cos(Math.min(eclA, Math.PI)), sa = Math.sin(Math.min(eclA, Math.PI));
+      const v = [eP[0] * ca + sa * (Math.cos(ph) * a0[0] + Math.sin(ph) * b0[0]), eP[1] * ca + sa * (Math.cos(ph) * a0[1] + Math.sin(ph) * b0[1]), eP[2] * ca + sa * (Math.cos(ph) * a0[2] + Math.sin(ph) * b0[2])];
+      if (v[2] < 0) { premier = true; continue; }
+      const X = cx + v[0] * Rb, Y = cy - v[1] * Rb;
+      if (premier) { ctx.moveTo(X, Y); premier = false; } else ctx.lineTo(X, Y);
+      if (Math.random() < 0.08 && eclA < Math.PI) gouttes.push({ x: X, y: Y, vx: (v[0]) * 180 + (Math.random() - 0.5) * 60, vy: -v[1] * 180 + (Math.random() - 0.5) * 60, v: 1 });
+    }
+    ctx.stroke(); ctx.shadowBlur = 0;
+  }
+}
+function base(n) { const a = Math.abs(n[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0]; const b = norm(croix(n, a)); return [norm(croix(b, n)), b]; }
+function croix(a, b) { return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]; }
+function norm(v) { const n = Math.hypot(...v); return v.map(x => x / n); }
+const TACHES = Array.from({ length: 9 }, (_, k) => [Math.random(), Math.random(), 0.05 + Math.random() * 0.08, k % 3]);
+function bokeh(x, y, canal) {
+  let s = 0.3 * (1 - y) * (canal === 2 ? 1 : 0.6);
+  for (const [a, b, r, c] of TACHES) { const d2 = ((x - a) ** 2 + (y - b) ** 2) / (r * r); if (d2 < 1) s += (c === canal ? 0.9 : 0.25) * (1 - d2) * (1 - d2); }
+  return s;
+}
+function dessinerBord(X, Y, R, F) {
+  ctx.save(); ctx.beginPath(); ctx.rect(F.x0, F.y0, F.w, F.h); ctx.clip();
+  ctx.strokeStyle = "rgba(255,255,255,0.9)"; ctx.lineWidth = 3; ctx.shadowColor = "#fff"; ctx.shadowBlur = 12;
+  ctx.beginPath(); ctx.arc(X, Y, R, 0, 2 * Math.PI); ctx.stroke(); ctx.restore();
+  for (let k = 0; k < 6; k++) { const a = Math.random() * 2 * Math.PI; gouttes.push({ x: X + R * Math.cos(a), y: Y + R * Math.sin(a), vx: Math.cos(a) * 200, vy: Math.sin(a) * 200, v: 1 }); }
+}
+function dessinerGouttes(dt) {
+  ctx.globalCompositeOperation = "lighter";
+  for (const g of gouttes) { g.x += g.vx * dt; g.y += g.vy * dt; g.vy += 600 * dt; g.v -= dt * 0.9; ctx.fillStyle = "rgba(200,240,255," + Math.max(0, g.v) + ")"; ctx.fillRect(g.x - 1.3, g.y - 1.3, 2.6, 2.6); }
+  ctx.globalCompositeOperation = "source-over";
+  gouttes = gouttes.filter(g => g.v > 0 && g.y < C.H + 20);
+}
+
+// ---------------------------------------------------------------- incrustations : spectre et échelle des teintes
+function epSouris() {
+  if (!survol) return null;
+  const [X, Y] = survol;
+  if (P.scene === "film") {
+    const F = cadreFilm(), u = (X - F.x0) / F.w, z = (Y - F.y0) / F.h;
+    if (u < 0 || u > 1 || z < 0 || z > 1) return null;
+    return { e: epFilm(u, z), cr: cosR(Math.sin(P.angle * Math.PI / 180)) };
+  }
+  const Rb = Math.min(C.W * 0.62, C.H) * P.rayonB, nx = (X - C.W * 0.36) / Rb, ny = -(Y - C.H * 0.5) / Rb, rr = nx * nx + ny * ny;
+  if (rr >= 1) return null;
+  const nz = Math.sqrt(1 - rr);
+  return { e: epBulle(nx, ny, nz), cr: cosR(Math.sqrt(rr)) };
+}
+function couleurLambda(l) { const [X, Y, Z] = cie(l); const [r, g, b] = xyzVersRgb(X * 1.6, Y * 1.6, Z * 1.6); return `rgb(${255 * r | 0},${255 * g | 0},${255 * b | 0})`; }
+function dessinerIncrust() {
+  const x0 = C.W - 330, w = 310;
+  // échelle des teintes de Newton
+  let y0 = 16;
+  ctx.fillStyle = "rgba(5,3,14,0.85)"; ctx.strokeStyle = "rgba(255,43,214,0.55)";
+  ctx.beginPath(); ctx.roundRect(x0 - 10, y0 - 6, w + 20, 98, 8); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = "#ff8cf0"; ctx.font = "600 12.5px system-ui"; ctx.textAlign = "left";
+  ctx.fillText("Échelle des teintes (incidence normale)", x0, y0 + 10);
+  const emax = 1500, sh = 30, sy = y0 + 18;
+  for (let i = 0; i < w; i++) { const e = i / w * emax, q = Math.round(NF * e); ctx.fillStyle = `rgb(${LUT[3 * q]},${LUT[3 * q + 1]},${LUT[3 * q + 2]})`; ctx.fillRect(x0 + i, sy, 1.2, sh); }
+  ctx.fillStyle = "#b9b0d8"; ctx.font = "11px system-ui"; ctx.textAlign = "center";
+  for (let e = 0; e <= emax; e += 250) { ctx.fillText(e, x0 + e / emax * w, sy + sh + 13); ctx.fillRect(x0 + e / emax * w, sy + sh, 1, 3); }
+  ctx.fillText("épaisseur e du film (nm)", x0 + w / 2, sy + sh + 27);
+  const es = epSouris();
+  if (es) {
+    const xm = x0 + Math.min(1, es.e / emax) * w;
+    ctx.strokeStyle = "#fff"; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(xm, sy - 4); ctx.lineTo(xm, sy + sh + 4); ctx.stroke();
+  }
+  // spectre réfléchi
+  y0 = 126;
+  ctx.fillStyle = "rgba(5,3,14,0.85)"; ctx.strokeStyle = "rgba(255,43,214,0.55)";
+  ctx.beginPath(); ctx.roundRect(x0 - 10, y0 - 6, w + 20, 170, 8); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = "#ff8cf0"; ctx.font = "600 12.5px system-ui"; ctx.textAlign = "left";
+  ctx.fillText(es ? "Lumière réfléchie au point visé" : "Viser le film avec la souris", x0, y0 + 10);
+  const gy = y0 + 132, gh = 105, X = l => x0 + (l - 380) / 400 * w, Rm = FAIRY / (1 + FAIRY);
+  ctx.strokeStyle = "rgba(255,255,255,0.25)"; ctx.beginPath(); ctx.moveTo(x0, gy); ctx.lineTo(x0 + w, gy); ctx.stroke();
+  ctx.fillStyle = "#b9b0d8"; ctx.font = "11px system-ui"; ctx.textAlign = "center";
+  for (let l = 400; l <= 750; l += 50) ctx.fillText(l, X(l), gy + 13);
+  ctx.fillText("λ (nm)", x0 + w - 14, gy + 26);
+  if (es) {
+    const q = NF * es.e * es.cr;
+    for (let l = 380; l < 780; l += 2) {
+      const R = Rairy(q, l) / Rm;
+      ctx.fillStyle = couleurLambda(l); ctx.fillRect(X(l), gy - R * gh, X(l + 2) - X(l) + 0.5, R * gh);
+    }
+    ctx.strokeStyle = "#fff"; ctx.lineWidth = 1.5; ctx.beginPath();
+    for (let l = 380; l <= 780; l += 2) { const R = Rairy(q, l) / Rm; const xx = X(l), yy = gy - R * gh; if (l === 380) ctx.moveTo(xx, yy); else ctx.lineTo(xx, yy); }
+    ctx.stroke();
+    ctx.fillStyle = "#7ff9ff"; ctx.textAlign = "right"; ctx.font = "12px system-ui";
+    ctx.fillText("e = " + fr(es.e, 0) + " nm · 2ne cos r = " + fr(2 * q, 0) + " nm", x0 + w, y0 + 27);
+    const S = SOURCES[P.source];
+    if (S.l || S.raies) for (const [l] of S.raies || [[S.l]]) { ctx.strokeStyle = couleurLambda(l); ctx.setLineDash([3, 3]); ctx.beginPath(); ctx.moveTo(X(l), gy); ctx.lineTo(X(l), gy - gh); ctx.stroke(); ctx.setLineDash([]); }
+  }
+}
+
+// ---------------------------------------------------------------- boucle
+let hudC = 0;
+function dessiner(dt) {
+  if (P.scene === "film") rendreFilm(); else rendreBulle();
+  dessinerGouttes(dt);
+  dessinerIncrust();
+  if (hudC++ % 8 === 0) majHud();
+}
+function majHud() {
+  const tt = t * P.drainage;
+  let l;
+  if (P.scene === "film") l = `épaisseur en bas du film: <span class="v">${fr(epFilm(0.5, 0.97), 0)}</span> nm · en haut: <span class="v">${fr(epFilm(0.5, 0.03), 0)}</span> nm`;
+  else l = `épaisseur au sommet: <span class="v">${fr(epBulle(0, 1, 0), 0)}</span> nm · à la base: <span class="v">${fr(epBulle(0, -1, 0), 0)}</span> nm`;
+  C.hud.innerHTML = `<span class="grand">${eclat ? "Le film éclate!" : P.scene === "film" ? "Film de savon vertical: il s'amincit en s'égouttant" : "Bulle de savon"}</span><br>${SOURCES[P.source].nom} · ${l}<br>temps écoulé: <span class="v">${fr(tt, 0)}</span> s (simulation)`;
+}
+function pas(dt) {
+  V.avancer(dt);
+  t += dt;
+  if (eclat) { eclat.t += dt; if (eclat.t > 1.6) { if (P.auto) recommencer(); else eclat.t = 1.6; } }
+  else if (P.auto) {
+    // le film éclate quand le film noir du sommet devient trop grand
+    const eh = P.scene === "film" ? epFilm(0.5, 0.18) : epBulle(0, 0.75, 0.66);
+    if (eh < 18) eclater(P.scene === "film" ? 0.5 : 0, P.scene === "film" ? 0.1 : 0.75);
+  }
+}
+C.pointeur({
+  survol: (X, Y) => { survol = [X, Y]; },
+  bas: (X, Y) => {
+    survol = [X, Y];
+    if (P.scene === "film") { const F = cadreFilm(), u = (X - F.x0) / F.w, z = (Y - F.y0) / F.h; if (u >= 0 && u <= 1 && z >= 0 && z <= 1 && P.piquer) eclater(u, z); }
+    else { const Rb = Math.min(C.W * 0.62, C.H) * P.rayonB, nx = (X - C.W * 0.36) / Rb, ny = -(Y - C.H * 0.5) / Rb; if (nx * nx + ny * ny < 1 && P.piquer) eclater(nx, ny); }
+  },
+  glisse: (X, Y) => { survol = [X, Y]; },
+});
+C.canvas.addEventListener("pointerleave", () => { survol = null; });
+P.piquer = true;
+
+// ---------------------------------------------------------------- panneau
+C.note(C.pan, "Un film d'eau savonneuse, éclairé en lumière blanche, se pare de couleurs qui changent avec son épaisseur: ce sont des interférences, comme dans le Michelson réglé en lame d'air. Survoler le film pour voir le spectre réfléchi; cliquer pour le faire éclater.").style.fontStyle = "normal";
+const ETAPES = [
+  { t: "Un film qui s'égoutte", scene: "film", source: "blanche", e0: 1100, d: 12, a: u => { if (u === 0) { recommencer(); t = 2; } },
+    x: "Un cadre trempé dans l'eau savonneuse retient un film vertical. Sous l'effet de la pesanteur, le liquide s'écoule vers le bas: le film est <b>plus mince en haut qu'en bas</b> et s'amincit avec le temps. Les couleurs dessinent des bandes horizontales, déformées par les tourbillons du film." },
+  { t: "Deux réflexions qui interfèrent", scene: "film", source: "blanche", d: 12,
+    x: "La lumière se réfléchit sur la face avant et sur la face arrière du film. Les deux ondes réfléchies ont une différence de marche <b>δ = 2ne cos r + λ/2</b> (le λ/2 vient de la réflexion sur l'eau, plus réfringente que l'air). Elles interfèrent destructivement pour les longueurs d'onde telles que δ = (p + ½)λ: ces couleurs manquent dans la lumière réfléchie (voir le spectre en haut à droite en survolant le film)." },
+  { t: "En lumière monochromatique", scene: "film", source: "sodium", d: 12,
+    x: "Éclairé par une lampe à sodium, le film montre des <b>franges</b> brillantes et sombres: les franges d'égale épaisseur, comme dans le coin d'air. On passe d'une frange sombre à la suivante quand l'épaisseur augmente de λ/2n ≈ 220 nm. Plus les franges sont serrées, plus le film est épais et pentu." },
+  { t: "Le film noir", scene: "film", source: "blanche", d: 12, a: u => { if (u === 0) { recommencer(); t = 60; } },
+    x: "Au sommet, quand l'épaisseur devient très petite devant λ (moins de 30 nm), δ ≈ λ/2 pour toutes les longueurs d'onde: les deux réflexions s'annulent et le film paraît <b>noir</b>. Ce film noir, épais de quelques molécules seulement, est très fragile: le film va bientôt éclater." },
+  { t: "Ordre des teintes", scene: "film", source: "blanche", d: 10,
+    x: "En descendant depuis le film noir: gris, blanc, jaune, rouge, pourpre, bleu, vert, jaune, rouge… C'est l'<b>échelle des teintes de Newton</b> (en haut à droite). Au-delà de 1 µm environ, plusieurs longueurs d'onde bien réparties s'éteignent à la fois et les couleurs se délavent en un blanc d'ordre supérieur." },
+  { t: "Une bulle de savon", scene: "bulle", source: "blanche", d: 14, a: u => { if (u === 0) recommencer(); },
+    x: "Sur une bulle, le liquide s'écoule aussi vers le bas: le haut est plus mince. Les couleurs tournent sous l'effet des courants dans le film. Sur les bords, la lumière arrive en incidence rasante: cos r diminue, la différence de marche aussi, et la <b>réflexion est plus intense</b> (formules de Fresnel)." },
+  { t: "Pourquoi une bulle éclate", scene: "bulle", source: "blanche", d: 12, a: u => { if (u === 0) { recommencer(); t = 85; } },
+    x: "Quand le sommet devient noir, la bulle est sur le point d'éclater. Un trou s'ouvre et son bord recule à plusieurs mètres par seconde (vitesse de Taylor-Culick, √(2γ/ρe)), en se fragmentant en gouttelettes. Cliquez sur une bulle pour la crever!" },
+];
+function appliquer(e) {
+  if (e.scene) rScene.fixer(e.scene);
+  if (e.source) { P.source = e.source; selSrc.value = e.source; construireLUT(); }
+  if (e.e0) cE0.fixer(e.e0);
+  C.lecture = true; C.majLecture();
+}
+const V = Visite(C, ETAPES, appliquer);
+V.bouton();
+const s1 = C.section("Scène");
+const rScene = C.radios(s1, [["film", "Film vertical dans un cadre"], ["bulle", "Bulle de savon"]], P, "scene", recommencer);
+const cE0 = C.curseur(s1, "Épaisseur initiale (en bas)", P, "e0", 300, 2500, 50, v => fr(v, 0) + " nm", recommencer);
+C.curseur(s1, "Vitesse de drainage", P, "drainage", 0.2, 5, 0.1, v => "×" + fr(v, 1));
+C.curseur(s1, "Turbulences du film", P, "turbulence", 0, 2, 0.05, v => "×" + fr(v, 2));
+C.curseur(s1, "Taille de la bulle", P, "rayonB", 0.15, 0.48, 0.01, v => fr(v * 100, 0) + " %");
+const s2 = C.section("Éclairage");
+const selSrc = C.select(s2, Object.entries(SOURCES).map(([k, v]) => [k, v.nom]), P, "source", construireLUT);
+C.curseur(s2, "Incidence sur le film vertical", P, "angle", 0, 75, 1, v => fr(v, 0) + "°");
+const s3 = C.section("Éclatement");
+C.caseC(s3, "Éclatement automatique (puis nouveau film)", P, "auto");
+C.caseC(s3, "Un clic crève le film", P, "piquer");
+const b3 = C.boutons(s3);
+C.bouton(b3, "Crever maintenant", () => eclater(P.scene === "film" ? 0.5 : 0.1, P.scene === "film" ? 0.4 : 0.3));
+C.bouton(b3, "Nouveau film", recommencer);
+C.temps(recommencer, { vitesse: false });
+const q = Comprendre(C);
+q("La différence de marche",
+  "Un rayon arrive sur le film d'épaisseur e et d'indice n sous l'incidence i. Une partie se réfléchit sur la face avant; une autre se réfracte (angle r, avec sin i = n sin r), se réfléchit sur la face arrière et ressort parallèlement à la première. Comme pour la lame d'air du Michelson:" +
+  "<span class='fbloc'>δ = 2 n e cos r + λ/2</span>" +
+  "Le terme λ/2 traduit le déphasage de π de la réflexion air → eau (vers un milieu plus réfringent), qui n'existe pas pour la réflexion eau → air. Interférence destructive pour δ = (p + ½)λ, soit <span class='f'>2ne cos r = pλ</span>.");
+q("Pourquoi un film très mince est-il noir?",
+  "Si e ≪ λ, δ ≈ λ/2 quelle que soit la longueur d'onde: les deux ondes réfléchies, de même amplitude, sont en opposition de phase et s'annulent. Le film ne réfléchit plus rien et laisse voir le fond sombre. C'est le « film noir », de 5 à 30 nm d'épaisseur. " +
+  "C'est aussi le principe des couches antireflet des lunettes et des objectifs, d'épaisseur λ/4n, déposées sur un verre d'indice plus élevé (les deux réflexions sont alors de même nature, sans le terme λ/2).");
+q("Les couleurs et leur ordre",
+  "Pour une épaisseur donnée, certaines longueurs d'onde s'éteignent, d'autres sont renforcées: la lumière réfléchie est le blanc privé de certaines couleurs, d'où une teinte. Quand e augmente, les extinctions se rapprochent dans le spectre (le spectre réfléchi devient « cannelé »): au-delà d'un micromètre, l'œil ne perçoit plus qu'un blanc. C'est le même phénomène que le blanc d'ordre supérieur du Michelson en lumière blanche." +
+  "<br>Le calcul utilise la formule d'Airy, qui tient compte de toutes les réflexions multiples: facteur de réflexion maximal d'environ 8 % pour l'eau (n = 1,33).");
+q("Le drainage du film",
+  "Un film vertical s'écoule sous l'effet de la pesanteur, freiné par la viscosité: l'épaisseur croît vers le bas, à peu près comme la racine carrée de la profondeur, et diminue avec le temps. Les mouvements du film (convection due à l'évaporation, panaches de film mince qui montent le long des bords) mélangent les couleurs en volutes. " +
+  "Le savon (tensioactif) est indispensable: il abaisse la tension superficielle et surtout stabilise le film par l'effet Marangoni, qui s'oppose aux amincissements locaux.");
+q("Mesurer une épaisseur avec des couleurs",
+  "Les teintes de Newton servent à mesurer des épaisseurs de quelques centaines de nanomètres: couches d'oxyde sur une plaquette de silicium, films minces, ou biréfringence en photoélasticité (avec l'échelle des teintes de Michel-Lévy). Un rapporteur en plastique entre deux polariseurs croisés montre les mêmes couleurs!");
+construireLUT();
+C.ajuster();
+recommencer();
+C.demarrer(pas, dessiner);
+</script>
+<script src="mobile.js"></script>
+</body>
+</html>

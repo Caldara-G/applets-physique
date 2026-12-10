@@ -1,0 +1,419 @@
+<!doctype html>
+<html lang="fr" data-domaine="complements">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Points de Lagrange et astéroïdes troyens — MP* Malherbe</title>
+<link rel="stylesheet" href="complements.css">
+<link rel="stylesheet" href="domaines.css">
+<style>
+#hud { max-width: 55%; }
+</style>
+</head>
+<body>
+<script src="complements.js"></script>
+<script src="visite.js"></script>
+<script>
+"use strict";
+/* Problème restreint des trois corps, dans le référentiel tournant avec les deux astres principaux.
+   Unités : distance entre les astres = 1, masse totale = 1, G = 1, donc vitesse angulaire Ω = 1 (période 2π).
+   Astre principal (masse 1 − μ) en (−μ, 0), astre secondaire (masse μ) en (1 − μ, 0).
+     ẍ − 2ẏ = ∂Φ/∂x ,  ÿ + 2ẋ = ∂Φ/∂y ,  avec  Φ = (x² + y²)/2 + (1 − μ)/r₁ + μ/r₂
+   (−Φ : énergie potentielle effective, gravitation + centrifuge ; les termes en 2ẋ, 2ẏ sont la force de Coriolis).
+   Intégrale première de Jacobi : C = 2Φ − v². */
+const C = Cadre("Points de Lagrange et astéroïdes troyens", "Lagrange");
+const ctx = C.ctx, el = C.el, fr = C.fr;
+const SYST = {
+  sj: { nom: "Soleil – Jupiter", mu: 9.537e-4, n1: "Soleil", n2: "Jupiter", c1: "#ffd23a", c2: "#ff9a3c" },
+  tl: { nom: "Terre – Lune", mu: 0.012150, n1: "Terre", n2: "Lune", c1: "#3aa8ff", c2: "#d8d8e8" },
+  ts: { nom: "Soleil – Terre", mu: 3.0035e-6, n1: "Soleil", n2: "Terre", c1: "#ffd23a", c2: "#3aa8ff" },
+  routh: { nom: "Astre secondaire lourd (μ = 0,05)", mu: 0.05, n1: "Étoile", n2: "Compagnon", c1: "#ffd23a", c2: "#ff5ad8" },
+  libre: { nom: "μ réglable", mu: 0.01, n1: "Astre 1", n2: "Astre 2", c1: "#ffd23a", c2: "#00f0ff" },
+};
+const P = { sys: "sj", mu: SYST.sj.mu, vue: "tournant", scenario: "essaim", N: 400, trainees: 0.5, carte: true, courbes: true, zoom: 1.5 };
+let mu, LP = [], CL = [], t = 0;
+let parts = [];          // { x, y, vx, vy, c, vivant, px, py }
+const vueC = { cx: 0, cy: 0, L: 1.5 };   // centre et demi-hauteur de la vue (unités de distance)
+
+// ---------------------------------------------------------------- dynamique
+function Phi(x, y) { const r1 = Math.hypot(x + mu, y), r2 = Math.hypot(x - 1 + mu, y); return (x * x + y * y) / 2 + (1 - mu) / r1 + mu / r2; }
+function acc(x, y, vx, vy, out) {
+  const dx1 = x + mu, dx2 = x - 1 + mu;
+  const r1 = Math.sqrt(dx1 * dx1 + y * y), r2 = Math.sqrt(dx2 * dx2 + y * y);
+  const k1 = (1 - mu) / (r1 * r1 * r1), k2 = mu / (r2 * r2 * r2);
+  out[0] = x - k1 * dx1 - k2 * dx2 + 2 * vy;
+  out[1] = y - k1 * y - k2 * y - 2 * vx;
+  return r1 < r2 * 30 ? Math.min(r1 * 0.2, r2) : r2;
+}
+const k1 = [0, 0], k2 = [0, 0], k3 = [0, 0], k4 = [0, 0];
+function rk4(p, h) {
+  const { x, y, vx, vy } = p;
+  acc(x, y, vx, vy, k1);
+  acc(x + 0.5 * h * vx, y + 0.5 * h * vy, vx + 0.5 * h * k1[0], vy + 0.5 * h * k1[1], k2);
+  const vx2 = vx + 0.5 * h * k1[0], vy2 = vy + 0.5 * h * k1[1];
+  acc(x + 0.5 * h * vx2, y + 0.5 * h * vy2, vx + 0.5 * h * k2[0], vy + 0.5 * h * k2[1], k3);
+  const vx3 = vx + 0.5 * h * k2[0], vy3 = vy + 0.5 * h * k2[1];
+  acc(x + h * vx3, y + h * vy3, vx + h * k3[0], vy + h * k3[1], k4);
+  const vx4 = vx + h * k3[0], vy4 = vy + h * k3[1];
+  p.x += h / 6 * (vx + 2 * vx2 + 2 * vx3 + vx4);
+  p.y += h / 6 * (vy + 2 * vy2 + 2 * vy3 + vy4);
+  p.vx += h / 6 * (k1[0] + 2 * k2[0] + 2 * k3[0] + k4[0]);
+  p.vy += h / 6 * (k1[1] + 2 * k2[1] + 2 * k3[1] + k4[1]);
+}
+function avancer(p, T) {
+  let fait = 0, n = 0;
+  while (fait < T && n < 4000) {
+    const r1 = Math.hypot(p.x + mu, p.y), r2 = Math.hypot(p.x - 1 + mu, p.y);
+    const h = Math.max(1e-5, Math.min(0.01, 0.03 * Math.sqrt(r1 * r1 * r1), 0.03 * Math.sqrt(r2 * r2 * r2 / mu), T - fait));
+    rk4(p, h); fait += h; n++;
+    if (r2 < 0.002 || r1 < 0.01 || r1 > 6) { p.vivant = false; p.fin = r1 > 6 ? "fuite" : "choc"; return; }
+  }
+}
+// ---------------------------------------------------------------- points de Lagrange
+function lagrange() {
+  const f = x => x - (1 - mu) * (x + mu) / Math.abs(x + mu) ** 3 - mu * (x - 1 + mu) / Math.abs(x - 1 + mu) ** 3;
+  const bis = (a, b) => { let fa = f(a); for (let i = 0; i < 200; i++) { const m = (a + b) / 2, fm = f(m); if ((fm > 0) === (fa > 0)) { a = m; fa = fm; } else b = m; } return (a + b) / 2; };
+  const e = 1e-9;
+  const L1 = bis(-mu + e, 1 - mu - e), L2 = bis(1 - mu + e, 3), L3 = bis(-3, -mu - e);
+  LP = [[L1, 0], [L2, 0], [L3, 0], [0.5 - mu, Math.sqrt(3) / 2], [0.5 - mu, -Math.sqrt(3) / 2]];
+  CL = LP.map(([x, y]) => 2 * Phi(x, y));
+}
+function changerMu() { lagrange(); carteSale = true; paysageSale = true; }
+
+// ---------------------------------------------------------------- scénarios
+const NEON = C.NEON;
+function vRot(x, y, r) {    // vitesse, dans le référentiel tournant, d'une orbite circulaire képlérienne autour du centre de masse
+  const wk = Math.pow(r, -1.5);
+  return [(wk - 1) * -y, (wk - 1) * x];
+}
+function ajouter(x, y, vx, vy, c) { parts.push({ x, y, vx, vy, c, vivant: true, px: x, py: y }); }
+function recommencer() {
+  parts = []; t = 0; effacerTrainees();
+  const sc = P.scenario, N = P.N, g = Math.sqrt(mu);
+  if (sc === "essaim" || sc === "routh") {
+    for (let k = 0; k < N; k++) {
+      const L = k % 2 ? LP[3] : LP[4], ang = Math.atan2(L[1], L[0]) + (Math.random() - 0.5) * (sc === "routh" ? 0.05 : 7 * g * 1.4);
+      const r = 1 + (Math.random() - 0.5) * (sc === "routh" ? 0.01 : 0.9 * g);
+      const x = r * Math.cos(ang), y = r * Math.sin(ang);
+      const [vx, vy] = vRot(x, y, r);
+      ajouter(x, y, vx, vy, NEON[(k >> 1) % 6 + (k % 2 ? 0 : 0)]);
+    }
+    parts.forEach((p, k) => { p.c = k % 2 ? ["#ff2bd6", "#ff6a00", "#ffe600"][k % 3] : ["#00f0ff", "#39ff14", "#8a5cff"][k % 3]; });
+  } else if (sc === "tetard") {
+    const offs = [0.15, 0.4, 0.7, 1.0, 1.3];
+    offs.forEach((o, k) => {
+      const ang = Math.PI / 3 - o * 5 * Math.sqrt(mu) * 3, r = 1;
+      const x = r * Math.cos(ang) - mu, y = r * Math.sin(ang);
+      const [vx, vy] = vRot(x + mu, y, r);
+      ajouter(x, y, vx, vy, NEON[k]);
+    });
+  } else if (sc === "fer") {
+    const ds = [0.008, 0.012, 0.016, 0.02];
+    ds.forEach((d, k) => {
+      const r = 1 - d, ang = Math.PI;
+      const x = r * Math.cos(ang), y = r * Math.sin(ang);
+      const [vx, vy] = vRot(x, y, r);
+      ajouter(x, y, vx, vy, NEON[k]);
+    });
+  } else if (sc === "L1") {
+    for (let k = 0; k < Math.min(N, 300); k++) {
+      const [x0] = LP[0];
+      const x = x0 + (Math.random() - 0.5) * 0.02 * Math.cbrt(mu / 3) * 6, y = (Math.random() - 0.5) * 0.02 * Math.cbrt(mu / 3) * 6;
+      ajouter(x, y, (Math.random() - 0.5) * 0.002, (Math.random() - 0.5) * 0.002, NEON[k % 8]);
+    }
+  } else if (sc === "L2") {
+    for (let k = 0; k < Math.min(N, 300); k++) {
+      const [x0] = LP[1], s = 0.12 * Math.cbrt(mu / 3);
+      ajouter(x0 + (Math.random() - 0.5) * s, (Math.random() - 0.5) * s, 0, 0, NEON[k % 8]);
+    }
+  }
+}
+
+// ---------------------------------------------------------------- vue
+function geom() {
+  const s = C.H / 2 / vueC.L;
+  return { s, X: x => C.W / 2 + (x - vueC.cx) * s, Y: y => C.H / 2 - (y - vueC.cy) * s, x: X => vueC.cx + (X - C.W / 2) / s, y: Y => vueC.cy - (Y - C.H / 2) / s };
+}
+function versVue(x, y) {    // référentiel tournant -> affichage (tournant ou fixe)
+  if (P.vue !== "fixe") return [x, y];
+  const c = Math.cos(t), s = Math.sin(t);
+  return [x * c - y * s, x * s + y * c];
+}
+
+// carte du potentiel (calque)
+const carte = document.createElement("canvas"), cc = carte.getContext("2d");
+let carteSale = true, carteGeom = "";
+function dessinerCarte(G) {
+  const cle = [C.W, C.H, vueC.cx, vueC.cy, vueC.L, mu, P.courbes].join(",");
+  if (!carteSale && cle === carteGeom) return;
+  carteSale = false; carteGeom = cle;
+  const R = 2, w = Math.ceil(C.W / R), h = Math.ceil(C.H / R);
+  carte.width = w; carte.height = h;
+  const im = cc.createImageData(w, h), d = im.data;
+  const Cmin = 3 - mu * (1 - mu), cv = new Float64Array(w * h);
+  for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) cv[j * w + i] = 2 * Phi(G.x(i * R + R / 2), G.y(j * R + R / 2));
+  const COLS = [[255, 230, 0], [57, 255, 20], [255, 106, 0], [0, 240, 255]];
+  for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
+    const q = j * w + i, c = cv[q], u = Math.log(1 + (c - Cmin) * 6);
+    const fb = u * 2.2, frac = fb - Math.floor(fb);
+    const liseré = Math.exp(-((Math.min(frac, 1 - frac)) ** 2) / 0.0016) * 0.16;
+    const t0 = Math.min(1, u / 4);
+    let r = 8 + 50 * t0, g = 4 + 22 * t0, b = 22 + 80 * t0;
+    r += 255 * liseré * 0.55; g += 90 * liseré; b += 255 * liseré;
+    if (P.courbes && i > 0 && j > 0 && i < w - 1 && j < h - 1) {
+      // largeur de trait constante à l'écran : écart de niveau rapporté au gradient local
+      const gr = Math.hypot(cv[q + 1] - cv[q - 1], cv[q + w] - cv[q - w]) / 2 + 1e-12;
+      for (let k = 0; k < 4; k++) {
+        const dl = Math.abs(c - CL[k]) / gr / 1.1;
+        if (dl < 1) { const a = (1 - dl) ** 2, col = COLS[k]; r += col[0] * a; g += col[1] * a; b += col[2] * a; }
+      }
+    }
+    const p = q * 4; d[p] = Math.min(255, r); d[p + 1] = Math.min(255, g); d[p + 2] = Math.min(255, b); d[p + 3] = 255;
+  }
+  cc.putImageData(im, 0, 0);
+}
+
+// traînées
+const tr = document.createElement("canvas"), tc = tr.getContext("2d");
+C.surRedim(() => { tr.width = C.canvas.width; tr.height = C.canvas.height; tc.setTransform(C.dpr, 0, 0, C.dpr, 0, 0); carteSale = true; });
+function effacerTrainees() { tc.save(); tc.setTransform(1, 0, 0, 1, 0, 0); tc.clearRect(0, 0, tr.width, tr.height); tc.restore(); for (const p of parts) { p.px = null; } }
+
+// paysage 3D
+let paysageSale = true, maille = null, angP = -0.6;
+const NM = 72, EXT = 1.65, ZCLIP = 1.9;
+function construirePaysage() {
+  paysageSale = false;
+  maille = new Float32Array(NM * NM);
+  const Umax = -(3 - mu * (1 - mu)) / 2;
+  for (let j = 0; j < NM; j++) for (let i = 0; i < NM; i++) {
+    const x = -EXT + 2 * EXT * i / (NM - 1), y = -EXT + 2 * EXT * j / (NM - 1);
+    maille[j * NM + i] = Math.max(-Phi(x, y), -ZCLIP) - Umax;       // 0 au sommet (L4, L5), négatif ailleurs
+  }
+}
+function proj3(x, y, z) {
+  const c = Math.cos(angP), s = Math.sin(angP);
+  const xr = x * c - y * s, yr = x * s + y * c;
+  const tilt = 0.95, ct = Math.cos(tilt), st = Math.sin(tilt);
+  const yy = yr * ct - z * 2.2 * st, zz = yr * st + z * 2.2 * ct;
+  const sc = Math.min(C.W, C.H) * 0.33, persp = 1 / (1 + yy * 0.18);
+  return [C.W / 2 + xr * sc * persp, C.H * 0.52 - zz * sc * persp * 0.9 - 0 + yy * 0, yy];
+}
+function dessinerPaysage() {
+  if (paysageSale) construirePaysage();
+  C.effacer();
+  const Z = (i, j) => maille[j * NM + i];
+  const coord = (i, j) => [-EXT + 2 * EXT * i / (NM - 1), -EXT + 2 * EXT * j / (NM - 1)];
+  ctx.lineWidth = 1.1;
+  ctx.globalCompositeOperation = "lighter";
+  for (const dir of [0, 1]) for (let a = 0; a < NM; a += 2) {
+    ctx.beginPath();
+    for (let b = 0; b < NM; b++) {
+      const i = dir ? a : b, j = dir ? b : a;
+      const [x, y] = coord(i, j), z = Z(i, j);
+      const [X, Y] = proj3(x, y, z);
+      if (b) ctx.lineTo(X, Y); else ctx.moveTo(X, Y);
+    }
+    const g = ctx.createLinearGradient(0, C.H * 0.15, 0, C.H * 0.9);
+    g.addColorStop(0, "rgba(255,43,214,0.75)"); g.addColorStop(0.5, "rgba(138,92,255,0.6)"); g.addColorStop(1, "rgba(0,240,255,0.45)");
+    ctx.strokeStyle = g; ctx.stroke();
+  }
+  // points de Lagrange et astres
+  const marque = (x, y, col, lab) => {
+    const z = Math.max(-Phi(x, y), -ZCLIP) + (3 - mu * (1 - mu)) / 2;
+    const [X, Y] = proj3(x, y, z);
+    C.halo(X, Y, 16, col, 1);
+    ctx.fillStyle = col; ctx.font = "600 14px system-ui"; ctx.textAlign = "center"; ctx.fillText(lab, X, Y - 14);
+  };
+  LP.forEach((L, k) => marque(L[0], L[1], ["#ffe600", "#39ff14", "#ff6a00", "#00f0ff", "#00f0ff"][k], "L" + (k + 1)));
+  const S = SYST[P.sys];
+  marque(-mu, 0, S.c1, S.n1); marque(1 - mu, 0, S.c2, S.n2);
+  // particules posées sur le paysage
+  for (const p of parts) {
+    if (!p.vivant || Math.abs(p.x) > EXT || Math.abs(p.y) > EXT) continue;
+    const z = Math.max(-Phi(p.x, p.y), -ZCLIP) + (3 - mu * (1 - mu)) / 2;
+    const [X, Y] = proj3(p.x, p.y, z);
+    ctx.fillStyle = p.c; ctx.fillRect(X - 1.5, Y - 1.5, 3, 3);
+  }
+  ctx.globalCompositeOperation = "source-over";
+}
+
+// ---------------------------------------------------------------- dessin principal
+let lancer = null, hudC = 0;
+function dessiner() {
+  if (P.vue === "paysage") { dessinerPaysage(); if (hudC++ % 8 === 0) majHud(); return; }
+  const G = geom(), S = SYST[P.sys];
+  if (P.carte && P.vue === "tournant") { dessinerCarte(G); ctx.imageSmoothingEnabled = true; ctx.drawImage(carte, 0, 0, C.W, C.H); }
+  else C.effacer();
+  // traînées : estompage puis nouveaux segments
+  tc.globalCompositeOperation = "destination-out";
+  tc.fillStyle = "rgba(0,0,0," + (0.003 + 0.08 * (1 - P.trainees) ** 2) * (parts.length > 40 ? 1 : 0.3) + ")"; tc.fillRect(0, 0, C.W, C.H);
+  tc.globalCompositeOperation = "lighter"; tc.lineWidth = 1.3;
+  for (const p of parts) {
+    const [x, y] = versVue(p.x, p.y), X = G.X(x), Y = G.Y(y);
+    if (p.px != null && p.vivant) { tc.strokeStyle = C.rgba(p.c, parts.length > 40 ? 0.16 : 0.6); tc.beginPath(); tc.moveTo(p.px, p.py); tc.lineTo(X, Y); tc.stroke(); }
+    p.px = X; p.py = Y;
+  }
+  ctx.globalCompositeOperation = "lighter";
+  ctx.drawImage(tr, 0, 0, C.W, C.H);
+  for (const p of parts) if (p.vivant) { ctx.fillStyle = p.c; ctx.fillRect(p.px - 1.5, p.py - 1.5, 3, 3); }
+  ctx.globalCompositeOperation = "source-over";
+  // astres
+  const [x1, y1] = versVue(-mu, 0), [x2, y2] = versVue(1 - mu, 0);
+  const r1 = Math.max(9, 0.05 * G.s), r2 = Math.max(4, 0.05 * G.s * Math.cbrt(mu / 0.001) * 0.5);
+  C.halo(G.X(x1), G.Y(y1), r1 * 3, S.c1, 0.8); ctx.fillStyle = S.c1; ctx.beginPath(); ctx.arc(G.X(x1), G.Y(y1), r1, 0, 6.2832); ctx.fill();
+  C.halo(G.X(x2), G.Y(y2), r2 * 3, S.c2, 0.8); ctx.fillStyle = S.c2; ctx.beginPath(); ctx.arc(G.X(x2), G.Y(y2), r2, 0, 6.2832); ctx.fill();
+  ctx.font = "600 13px system-ui"; ctx.textAlign = "center";
+  ctx.fillStyle = S.c1; ctx.fillText(S.n1, G.X(x1), G.Y(y1) + r1 + 16);
+  ctx.fillStyle = S.c2; ctx.fillText(S.n2, G.X(x2), G.Y(y2) + r2 + 16);
+  // points de Lagrange
+  LP.forEach((L, k) => {
+    const [x, y] = versVue(L[0], L[1]), X = G.X(x), Y = G.Y(y);
+    const col = ["#ffe600", "#39ff14", "#ff6a00", "#00f0ff", "#00f0ff"][k];
+    ctx.strokeStyle = col; ctx.lineWidth = 2; ctx.shadowColor = col; ctx.shadowBlur = 8;
+    ctx.beginPath(); ctx.moveTo(X - 6, Y - 6); ctx.lineTo(X + 6, Y + 6); ctx.moveTo(X - 6, Y + 6); ctx.lineTo(X + 6, Y - 6); ctx.stroke();
+    ctx.shadowBlur = 0; ctx.fillStyle = col; ctx.font = "700 14px system-ui";
+    ctx.fillText("L" + (k + 1), X + (k === 0 ? -14 : 0), Y - 11);
+  });
+  // vecteur vitesse en cours de lancement
+  if (lancer) {
+    ctx.strokeStyle = "#fff"; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(lancer.X, lancer.Y); ctx.lineTo(lancer.X2, lancer.Y2); ctx.stroke();
+    C.halo(lancer.X, lancer.Y, 10, "#ffffff", 1);
+  }
+  if (hudC++ % 8 === 0) majHud();
+}
+function majHud() {
+  const S = SYST[P.sys], vivants = parts.filter(p => p.vivant).length;
+  const routh = 27 * mu * (1 - mu) < 1;
+  C.hud.innerHTML = `<span class="grand">${S.nom}</span><br>μ = m₂/(m₁ + m₂) = <span class="v">${mu < 1e-3 ? (mu * 1e6).toFixed(2).replace(".", ",") + "·10<sup>−6</sup>" : fr(mu, 5)}</span> · ` +
+    `L4 et L5 ${routh ? "<span style='color:#39ff14'>stables</span> (μ &lt; 0,0385)" : "<span style='color:#ff3860'>instables</span> (μ &gt; 0,0385)"}<br>` +
+    `t = <span class="v">${fr(t / (2 * Math.PI), 1)}</span> périodes${P.scenario === "fer" ? " (simulation accélérée ×8)" : ""} · particules: <span class="v">${vivants}</span>` +
+    (parts.length - vivants ? ` (${parts.length - vivants} éjectées ou tombées)` : "") +
+    `<br>distance des points L1 et L2 au ${S.n2.toLowerCase() === "compagnon" ? "compagnon" : S.n2}: <span class="v">${fr(Math.abs(LP[0][0] - 1 + mu), 4)}</span> et <span class="v">${fr(LP[1][0] - 1 + mu, 4)}</span> (≈ (μ/3)<sup>1/3</sup> = ${fr(Math.cbrt(mu / 3), 4)})`;
+}
+// ---------------------------------------------------------------- temps
+const VBASE = 6;
+function pas(dt) {
+  V.avancer(dt);
+  if (P.vue === "paysage") angP += dt * 0.12;
+  const T = dt * VBASE * (P.scenario === "fer" ? 8 : 1);
+  for (const p of parts) if (p.vivant) avancer(p, T);
+  t += T;
+}
+
+// ---------------------------------------------------------------- souris : zoom, déplacement, lancement
+let glisse = null;
+C.pointeur({
+  bas: (X, Y, e) => {
+    if (P.vue === "paysage") { glisse = { X, ang: angP, paysage: true }; return; }
+    if (e.shiftKey || e.button === 2 || P.vue === "fixe") { glisse = { X, Y, cx: vueC.cx, cy: vueC.cy }; return; }
+    lancer = { X, Y, X2: X, Y2: Y };
+  },
+  glisse: (X, Y) => {
+    if (glisse && glisse.paysage) { angP = glisse.ang + (X - glisse.X) * 0.01; return; }
+    if (glisse) { const s = C.H / 2 / vueC.L; vueC.cx = glisse.cx - (X - glisse.X) / s; vueC.cy = glisse.cy + (Y - glisse.Y) / s; effacerTrainees(); return; }
+    if (lancer) { lancer.X2 = X; lancer.Y2 = Y; }
+  },
+  haut: () => {
+    if (lancer) {
+      const G = geom(), x = G.x(lancer.X), y = G.y(lancer.Y);
+      const vx = (lancer.X2 - lancer.X) / G.s * 0.25, vy = -(lancer.Y2 - lancer.Y) / G.s * 0.25;
+      ajouter(x, y, vx, vy, "#ffffff");
+      lancer = null;
+    }
+    glisse = null;
+  },
+  molette: (d, X, Y) => {
+    if (P.vue === "paysage") return;
+    const G = geom(), x = G.x(X), y = G.y(Y), f = Math.exp(d * 0.0012);
+    vueC.L = Math.min(4, Math.max(0.01, vueC.L * f));
+    vueC.cx = x - (x - vueC.cx) * f; vueC.cy = y - (y - vueC.cy) * f;
+    effacerTrainees();
+  },
+});
+function cadrer(cx, cy, L) { vueC.cx = cx; vueC.cy = cy; vueC.L = L; effacerTrainees(); carteSale = true; }
+
+// ---------------------------------------------------------------- panneau
+C.note(C.pan, "Un astéroïde de masse négligeable soumis à l'attraction de deux astres en orbite circulaire, vu dans le référentiel qui tourne avec eux. Cliquer-glisser dans la vue pour lancer un astéroïde (la flèche donne sa vitesse); Maj + glisser pour déplacer, molette pour zoomer.").style.fontStyle = "normal";
+const ETAPES = [
+  { t: "Deux astres et un astéroïde", sys: "sj", vue: "tournant", sc: "tetard", cad: [0, 0, 1.5], d: 9,
+    x: "Le Soleil et Jupiter tournent autour de leur centre de masse. On se place dans le <b>référentiel tournant</b> avec eux: ils y sont immobiles. Un astéroïde, trop léger pour les perturber, y subit leurs attractions, la force d'inertie <b>centrifuge</b> et la force de <b>Coriolis</b>." },
+  { t: "Le paysage du potentiel effectif", vue: "paysage", d: 12,
+    x: "Gravitation et force centrifuge dérivent d'une énergie potentielle effective, dessinée ici en relief: deux puits (les astres), une pente qui descend vers l'extérieur (centrifuge). Une particule immobile dans ce référentiel est en équilibre aux <b>cinq points de Lagrange</b>, là où le paysage est horizontal: L1, L2, L3 (cols et crêtes alignés) et <b>L4, L5 (des sommets!)</b>, aux sommets de triangles équilatéraux." },
+  { t: "Les courbes de vitesse nulle", vue: "tournant", sc: "tetard", cad: [0, 0, 1.5], d: 10,
+    x: "Vu de dessus: les lignes de niveau du potentiel effectif. Les lignes colorées passent par les points de Lagrange. L'intégrale première de <b>Jacobi</b> (l'énergie mécanique dans le référentiel tournant) interdit à un astéroïde de franchir la ligne de niveau correspondant à son énergie: ce sont les <b>courbes de vitesse nulle</b>." },
+  { t: "Des sommets pourtant stables", sc: "tetard", cad: [0.5, 0.75, 0.42], d: 14,
+    x: "Un astéroïde posé près de L4 devrait rouler du sommet... mais dès qu'il prend de la vitesse, la <b>force de Coriolis</b> le dévie et le fait tourner autour du point. Il décrit une orbite en <b>têtard</b>, qui s'allonge le long de l'orbite de Jupiter quand on s'éloigne de L4." },
+  { t: "Les astéroïdes troyens de Jupiter", sc: "essaim", cad: [0, 0, 1.4], d: 14,
+    x: "Des milliers d'astéroïdes partagent l'orbite de Jupiter, 60° devant (les « Grecs », en L4) et 60° derrière (les « Troyens », en L5). On en connaît plus de 13 000; la sonde <b>Lucy</b>, lancée en 2021, doit en survoler plusieurs. Chacun oscille autour de son point en une douzaine de révolutions de Jupiter (environ 150 ans)." },
+  { t: "Vue depuis le Soleil", vue: "fixe", sc: "essaim", cad: [0, 0, 1.4], d: 10,
+    x: "Les mêmes astéroïdes dans le référentiel héliocentrique (fixe): ils suivent des orbites presque circulaires, comme Jupiter, et restent groupés devant et derrière elle. Les têtards ne sont que les petits écarts entre leur mouvement et celui de Jupiter." },
+  { t: "Les orbites en fer à cheval", vue: "tournant", sc: "fer", cad: [0, 0, 1.4], d: 16,
+    x: "Un peu plus loin de L4, l'astéroïde contourne L3 et décrit un <b>fer à cheval</b>: il rattrape lentement Jupiter (ou se fait rattraper), en est repoussé et repart en arrière. Les satellites de Saturne <b>Janus et Épiméthée</b> échangent ainsi leurs orbites tous les quatre ans." },
+  { t: "Le col L1", sc: "L1", cad: [1, 0, 0.35], d: 14,
+    x: "L1 est un <b>col</b> entre le domaine du Soleil et celui de Jupiter. Des astéroïdes lâchés près de L1 s'en écartent d'un côté ou de l'autre: certains sont capturés temporairement par Jupiter, comme la comète Shoemaker-Levy 9 avant sa chute en 1994. Le satellite SOHO observe le Soleil depuis le point L1 Soleil-Terre." },
+  { t: "Un astre secondaire trop lourd", sys: "routh", sc: "routh", cad: [0, 0, 1.4], d: 14,
+    x: "Si le second astre est trop massif (μ > 0,0385, <b>critère de Routh</b>), la force de Coriolis ne suffit plus: L4 et L5 deviennent instables et l'essaim se disperse. Pour Soleil-Jupiter (μ ≈ 0,001) et Terre-Lune (μ ≈ 0,012), on est bien en dessous." },
+  { t: "Terre et Lune", sys: "tl", sc: "essaim", cad: [0, 0, 1.4], d: 12,
+    x: "Le système Terre-Lune a lui aussi ses points de Lagrange. Le télescope <b>James Webb</b> est en orbite autour du point L2 Soleil-Terre, à 1,5 million de km de la Terre, à l'abri de la lumière du Soleil, de la Terre et de la Lune. À vous de jouer: cliquez-glissez pour lancer des astéroïdes!" },
+];
+function appliquer(e) {
+  if (e.sys) { P.sys = e.sys; selS.value = e.sys; majSys(false); }
+  if (e.vue) rVue.fixer(e.vue);
+  if (e.cad) cadrer(...e.cad);
+  if (e.sc) { P.scenario = e.sc; selSc.value = e.sc; }
+  if (e.sc || e.sys) recommencer();
+  C.lecture = true; C.majLecture();
+}
+const V = Visite(C, ETAPES, appliquer);
+V.bouton();
+const s1 = C.section("Système");
+const selS = C.select(s1, Object.entries(SYST).map(([k, v]) => [k, v.nom]), P, "sys", () => majSys(true));
+const blocMu = el("div", {}, s1);
+const cMu = C.curseur(blocMu, "Rapport de masse μ", P, "mu", 0.0005, 0.08, 0.0005, v => fr(v, 4), () => { mu = P.mu; changerMu(); recommencer(); });
+function majSys(relancer) {
+  const S = SYST[P.sys];
+  if (P.sys !== "libre") { mu = S.mu; } else mu = P.mu;
+  blocMu.style.display = P.sys === "libre" ? "" : "none";
+  changerMu();
+  if (relancer) recommencer();
+}
+const s2 = C.section("Situation de départ");
+const selSc = C.select(s2, [["essaim", "Essaim d'astéroïdes autour de L4 et L5"], ["tetard", "Quelques orbites en têtard"], ["fer", "Orbites en fer à cheval"], ["L1", "Astéroïdes lâchés près de L1"], ["L2", "Astéroïdes lâchés près de L2"], ["routh", "Essaim serré en L4 et L5"], ["vide", "Aucun (lancer à la souris)"]], P, "scenario", recommencer);
+C.curseur(s2, "Nombre d'astéroïdes (essaims)", P, "N", 50, 1500, 50, v => v, recommencer);
+const s3 = C.section("Vue");
+const rVue = C.radios(s3, [["tournant", "Référentiel tournant (vue de dessus)"], ["fixe", "Référentiel fixe (centre de masse)"], ["paysage", "Paysage du potentiel effectif (3D)"]], P, "vue", () => { effacerTrainees(); });
+C.caseC(s3, "Carte du potentiel effectif", P, "carte");
+C.caseC(s3, "Courbes de niveau passant par L1 à L4", P, "courbes", () => { carteSale = true; });
+C.curseur(s3, "Longueur des traînées", P, "trainees", 0, 1, 0.05, v => fr(v * 100, 0) + " %");
+const bc = C.boutons(s3);
+C.bouton(bc, "Vue d'ensemble", () => cadrer(0, 0, 1.5)).classList.add("petit");
+C.bouton(bc, "Zoom sur L4", () => cadrer(LP[3][0], LP[3][1], 0.35)).classList.add("petit");
+C.bouton(bc, "Zoom sur L1 et L2", () => cadrer(1 - mu, 0, Math.max(0.02, 3 * Math.cbrt(mu / 3)))).classList.add("petit");
+C.bouton(bc, "Effacer les traînées", effacerTrainees).classList.add("petit");
+C.temps(recommencer, { vmax: 8 });
+
+const q = Comprendre(C);
+q("Les équations du mouvement",
+  "Dans le référentiel tournant à la vitesse angulaire Ω (celle des deux astres), l'astéroïde subit les deux attractions, la force d'inertie d'entraînement (centrifuge) <span class='f'>m Ω² HM</span> et la force de Coriolis <span class='f'>−2m Ω⃗ ∧ v⃗</span>. Avec la distance des astres, la masse totale et 1/Ω pour unités:" +
+  "<span class='fbloc'>ẍ − 2ẏ = ∂Φ/∂x ,&nbsp; ÿ + 2ẋ = ∂Φ/∂y ,&nbsp; Φ = (x² + y²)/2 + (1 − μ)/r₁ + μ/r₂</span>" +
+  "−Φ est l'énergie potentielle effective (par unité de masse) dessinée en relief. La force de Coriolis ne travaille pas: <span class='f'>C<sub>J</sub> = 2Φ − v²</span> se conserve (intégrale de Jacobi).");
+q("Les cinq points de Lagrange",
+  "Une particule au repos dans le référentiel tournant est en équilibre là où ∇Φ = 0. Sur l'axe des astres, l'équation (du cinquième degré) a trois solutions: L1 entre les astres, L2 au-delà du secondaire, L3 de l'autre côté du principal. Pour μ ≪ 1, L1 et L2 sont à la distance <span class='f'>(μ/3)<sup>1/3</sup></span> du secondaire (rayon de Hill)." +
+  "<br>L4 et L5 forment avec les deux astres des <b>triangles équilatéraux</b>: à égale distance des deux astres, les attractions s'y combinent exactement pour fournir la force centripète du mouvement circulaire, quel que soit μ (Lagrange, 1772).");
+q("Pourquoi L4 et L5 sont-ils stables?",
+  "L4 et L5 sont des <b>maxima</b> de l'énergie potentielle effective: sans la force de Coriolis, ils seraient instables. Mais une particule qui s'écarte acquiert une vitesse, que la force de Coriolis, perpendiculaire, fait tourner. En linéarisant les équations au voisinage de L4, on trouve des solutions oscillantes si et seulement si" +
+  "<span class='fbloc'>27 μ (1 − μ) &lt; 1 ,&nbsp; soit μ &lt; 0,0385 (critère de Routh)</span>" +
+  "Les deux pulsations propres sont alors proches de 1 (mouvement épicyclique, en une période) et de <span class='f'>√(27μ/4)</span> (libration lente du têtard): pour Jupiter, 2π/√(27μ/4) ≈ 78, soit environ 12 révolutions.");
+q("Têtards et fers à cheval",
+  "Loin de L4, la particule parcourt les courbes de niveau de Φ le long de l'orbite du secondaire: une courbe qui entoure seulement L4 donne un <b>têtard</b>; une courbe qui entoure L4, L3 et L5 donne un <b>fer à cheval</b>. La largeur du domaine des têtards est de l'ordre de √μ, celle des fers à cheval de l'ordre de μ<sup>1/3</sup>.");
+q("Lien avec le DM sur les troyens",
+  "On y établit la position de L4 et L5 à partir du principe fondamental de la dynamique dans le référentiel tournant, puis la stabilité par linéarisation: l'équation caractéristique <span class='f'>λ⁴ + λ² + (27/4)μ(1 − μ) = 0</span> a des racines imaginaires pures si et seulement si son discriminant est positif, d'où le critère de Routh.");
+C.legende.innerHTML = `<span><i style="background:#ffe600"></i>L1 <i style="background:#39ff14;margin-left:8px"></i>L2 <i style="background:#ff6a00;margin-left:8px"></i>L3 <i style="background:#00f0ff;margin-left:8px"></i>L4, L5 · courbes de niveau passant par ces points</span>`;
+majSys(false);
+C.ajuster();
+recommencer();
+C.demarrer(pas, dessiner);
+</script>
+<script src="mobile.js"></script>
+</body>
+</html>

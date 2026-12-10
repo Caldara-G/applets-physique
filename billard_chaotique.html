@@ -1,0 +1,588 @@
+<!doctype html>
+<html lang="fr" data-domaine="complements">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Billards chaotiques — MP* Malherbe</title>
+<link rel="stylesheet" href="complements.css">
+<link rel="stylesheet" href="domaines.css">
+<style>
+#hud { max-width: 55%; }
+</style>
+</head>
+<body>
+<script src="complements.js"></script>
+<script src="visite.js"></script>
+<script>
+"use strict";
+/* Billards : une bille se déplace en ligne droite et rebondit sur le bord (réflexion spéculaire).
+   Le bord est une suite de segments, d'arcs de cercle ou une ellipse, parcourue dans le sens trigonométrique
+   (le domaine est à gauche). Coordonnées de Birkhoff : abscisse curviligne s du point d'impact (rapportée au périmètre)
+   et p = sin α = composante tangentielle de la vitesse après le rebond.
+   Version quantique : équation de Schrödinger (ħ = m = 1) résolue par la méthode « split-step Fourier » sur une grille
+   256 × 128 ; l'état filtré en énergie ψ_E = ∫ e^{iEt} ψ(t) dt fait apparaître les cicatrices des orbites périodiques. */
+const C = Cadre("Billards chaotiques", "Billards");
+const ctx = C.ctx, el = C.el, fr = C.fr;
+const P = { forme: "stade", mode: "gerbe", N: 2000, cone: 0.01, vitesse: 1.2, fondu: 0.12, orbites: 30, quant: "vertical", Tf: 450 };
+
+// ---------------------------------------------------------------- formes
+function seg(x1, y1, x2, y2) { return { t: "s", x1, y1, x2, y2, len: Math.hypot(x2 - x1, y2 - y1) }; }
+function arc(cx, cy, r, a0, a1, sens) { return { t: "a", cx, cy, r, a0, a1, sens: sens || 1, len: r * Math.abs(a1 - a0) }; }
+function ell(a, b) {
+  const n = 2000, tab = new Float64Array(n + 1);
+  for (let k = 1; k <= n; k++) { const th = (k - 0.5) / n * 2 * Math.PI; tab[k] = tab[k - 1] + Math.hypot(a * Math.sin(th), b * Math.cos(th)) * 2 * Math.PI / n; }
+  return { t: "e", a, b, tab, n, len: tab[n] };
+}
+const FORMES = {
+  cercle: { nom: "Cercle (intégrable)", bord: () => [arc(0, 0, 1, 0, 2 * Math.PI)] },
+  ellipse: { nom: "Ellipse (intégrable)", bord: () => [ell(1.3, 0.8)] },
+  stade: { nom: "Stade de Bunimovich (chaotique)", bord: () => { const L = 0.6, R = 0.7; return [seg(-L, -R, L, -R), arc(L, 0, R, -Math.PI / 2, Math.PI / 2), seg(L, R, -L, R), arc(-L, 0, R, Math.PI / 2, 3 * Math.PI / 2)]; } },
+  sinai: { nom: "Billard de Sinaï (chaotique)", bord: () => [seg(-1, -1, 1, -1), seg(1, -1, 1, 1), seg(1, 1, -1, 1), seg(-1, 1, -1, -1), arc(0, 0, 0.42, 2 * Math.PI, 0, -1)] },
+  champignon: { nom: "Champignon (mixte)", bord: () => { const w = 0.32, yb = -1.0; return [seg(-w, yb, w, yb), seg(w, yb, w, 0), seg(w, 0, 1, 0), arc(0, 0, 1, 0, Math.PI), seg(-1, 0, -w, 0), seg(-w, 0, -w, yb)]; } },
+};
+let B = [], PER = 1, BBOX;
+function construireForme() {
+  B = FORMES[P.forme].bord();
+  let o = 0; for (const p of B) { p.o = o; o += p.len; } PER = o;
+  // boîte englobante
+  let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
+  for (let k = 0; k < 400; k++) { const [x, y] = pointBord(k / 400); x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+  BBOX = [x0, x1, y0, y1];
+}
+function ang(a) { a %= 2 * Math.PI; return a < 0 ? a + 2 * Math.PI : a; }
+function dansArc(p, a) {   // l'angle a est-il sur l'arc ?
+  const lo = Math.min(p.a0, p.a1), hi = Math.max(p.a0, p.a1);
+  if (hi - lo >= 2 * Math.PI - 1e-9) return true;
+  let x = a; while (x < lo) x += 2 * Math.PI; while (x > hi + 1e-12 && x - 2 * Math.PI >= lo - 1e-12) x -= 2 * Math.PI;
+  return x >= lo - 1e-12 && x <= hi + 1e-12;
+}
+function sArc(p, a) {      // abscisse curviligne (absolue) sur l'arc
+  let x = a; const lo = Math.min(p.a0, p.a1);
+  while (x < lo - 1e-12) x += 2 * Math.PI; while (x > lo + 2 * Math.PI) x -= 2 * Math.PI;
+  return p.o + p.r * (p.sens > 0 ? x - p.a0 : p.a0 - x);
+}
+const EPS = 1e-9;
+// prochain impact depuis (x, y) dans la direction (dx, dy) unitaire : {t, nx, ny, s, k}
+function impact(x, y, dx, dy) {
+  let best = { t: 1e9 };
+  for (let k = 0; k < B.length; k++) {
+    const p = B[k];
+    if (p.t === "s") {
+      const ex = p.x2 - p.x1, ey = p.y2 - p.y1, den = dx * ey - dy * ex;
+      if (Math.abs(den) < 1e-14) continue;
+      const wx = p.x1 - x, wy = p.y1 - y;
+      const t = (wx * ey - wy * ex) / den, u = (wx * dy - wy * dx) / den;
+      if (t > EPS && u >= -1e-12 && u <= 1 + 1e-12 && t < best.t) best = { t, nx: -ey / p.len, ny: ex / p.len, s: p.o + u * p.len, k };
+    } else if (p.t === "a") {
+      const fx = x - p.cx, fy = y - p.cy, b = fx * dx + fy * dy, c = fx * fx + fy * fy - p.r * p.r, D = b * b - c;
+      if (D < 0) continue;
+      const sq = Math.sqrt(D);
+      for (const t of [-b - sq, -b + sq]) {
+        if (t <= EPS || t >= best.t) continue;
+        const hx = fx + t * dx, hy = fy + t * dy, a = Math.atan2(hy, hx);
+        if (!dansArc(p, a)) continue;
+        best = { t, nx: hx / p.r, ny: hy / p.r, s: sArc(p, a), k };
+        break;
+      }
+    } else {
+      const A = dx * dx / (p.a * p.a) + dy * dy / (p.b * p.b), Bq = x * dx / (p.a * p.a) + y * dy / (p.b * p.b), Cq = x * x / (p.a * p.a) + y * y / (p.b * p.b) - 1;
+      const D = Bq * Bq - A * Cq; if (D < 0) continue;
+      const t = (-Bq + Math.sqrt(D)) / A;
+      if (t > EPS && t < best.t) {
+        const hx = x + t * dx, hy = y + t * dy;
+        const nx = hx / (p.a * p.a), ny = hy / (p.b * p.b), nn = Math.hypot(nx, ny);
+        const th = ang(Math.atan2(hy / p.b, hx / p.a)), f = th / (2 * Math.PI) * p.n, i = Math.min(p.n - 1, f | 0);
+        best = { t, nx: nx / nn, ny: ny / nn, s: p.tab[i] + (f - i) * (p.tab[i + 1] - p.tab[i]), k };
+      }
+    }
+  }
+  return best;
+}
+// point du bord, tangente (sens de parcours) à l'abscisse relative σ ∈ [0, 1)
+function pointBord(sig) {
+  let s = ((sig % 1) + 1) % 1 * PER;
+  for (const p of B) {
+    if (s > p.len + 1e-12 && p !== B[B.length - 1]) { s -= p.len; continue; }
+    const f = Math.min(1, s / p.len);
+    if (p.t === "s") return [p.x1 + f * (p.x2 - p.x1), p.y1 + f * (p.y2 - p.y1), (p.x2 - p.x1) / p.len, (p.y2 - p.y1) / p.len];
+    if (p.t === "a") { const a = p.a0 + (p.a1 - p.a0) * f; return [p.cx + p.r * Math.cos(a), p.cy + p.r * Math.sin(a), -Math.sin(a) * p.sens, Math.cos(a) * p.sens]; }
+    // ellipse : inversion de la table
+    const cible = f * p.len; let lo = 0, hi = p.n;
+    while (hi - lo > 1) { const m = (lo + hi) >> 1; if (p.tab[m] < cible) lo = m; else hi = m; }
+    const th = (lo + (cible - p.tab[lo]) / Math.max(1e-12, p.tab[lo + 1] - p.tab[lo])) / p.n * 2 * Math.PI;
+    const tx = -p.a * Math.sin(th), ty = p.b * Math.cos(th), n = Math.hypot(tx, ty);
+    return [p.a * Math.cos(th), p.b * Math.sin(th), tx / n, ty / n];
+  }
+  return [0, 0, 1, 0];
+}
+function tangenteEn(s) { const [, , tx, ty] = pointBord(s / PER); return [tx, ty]; }
+function dedans(x, y) {
+  let n = 0; const dx = 0.8, dy = 0.6;
+  let px = x, py = y;
+  for (let k = 0; k < 30; k++) { const h = impact(px, py, dx, dy); if (h.t > 1e8) break; n++; px += (h.t + 1e-7) * dx; py += (h.t + 1e-7) * dy; }
+  return n % 2 === 1;
+}
+
+// ---------------------------------------------------------------- billes
+// bille : x, y, dx, dy, h (prochain impact), reste (distance avant l'impact), c (couleur), n (rebonds)
+function nouvelleBille(x, y, th, c) {
+  const b = { x, y, dx: Math.cos(th), dy: Math.sin(th), c, n: 0 };
+  b.h = impact(x, y, b.dx, b.dy); b.reste = b.h.t;
+  return b;
+}
+function avancerBille(b, d, surRebond) {
+  let n = 0;
+  while (d >= b.reste && n < 200) {
+    d -= b.reste; b.x += b.reste * b.dx; b.y += b.reste * b.dy;
+    const h = b.h, dn = b.dx * h.nx + b.dy * h.ny;
+    b.dx -= 2 * dn * h.nx; b.dy -= 2 * dn * h.ny;
+    const m = Math.hypot(b.dx, b.dy); b.dx /= m; b.dy /= m;
+    b.n++; n++;
+    if (surRebond) { const [tx, ty] = tangenteEn(h.s); surRebond(b, h.s / PER, b.dx * tx + b.dy * ty); }
+    b.h = impact(b.x, b.y, b.dx, b.dy); b.reste = b.h.t;
+    if (b.reste > 1e8) { b.reste = 1e9; return; }
+  }
+  b.x += d * b.dx; b.y += d * b.dy; b.reste -= d;
+}
+const couleurArc = (i, n) => `hsl(${(i / n) * 300 + 300},100%,60%)`;
+
+// ---------------------------------------------------------------- états des modes
+let billes = [], orbites = [], ly = null, depart = { x: -0.25, y: -0.2, th: 0.9 };
+function recommencer() {
+  construireForme();
+  effacerTrace();
+  billes = []; orbites = []; ly = null;
+  const d = departDefaut();
+  if (P.mode === "gerbe") {
+    for (let i = 0; i < P.N; i++) billes.push(nouvelleBille(d.x, d.y, d.th + P.cone * (i / (P.N - 1) - 0.5), couleurArc(i, P.N)));
+  } else if (P.mode === "trajet") {
+    billes.push(nouvelleBille(d.x, d.y, d.th, "#00f0ff"));
+  } else if (P.mode === "phase") {
+    effacerPhase();
+    for (let i = 0; i < P.orbites; i++) ajouterOrbite(Math.random(), (Math.random() * 2 - 1) * 0.98, C.NEON[i % 8]);
+  } else if (P.mode === "lyap") {
+    ly = { a: nouvelleBille(d.x, d.y, d.th, "#ff2bd6"), b: nouvelleBille(d.x, d.y + 1e-9, d.th, "#00f0ff"), hist: [], t: 0 };
+  } else if (P.mode === "quantique") lancerQ();
+}
+function departDefaut() {
+  const D = { cercle: { x: 0.2, y: -0.3, th: 0.95 }, ellipse: { x: 0.25, y: -0.2, th: 1.05 }, stade: { x: -0.25, y: -0.2, th: 0.9 }, sinai: { x: -0.7, y: -0.6, th: 0.55 }, champignon: { x: 0.1, y: -0.6, th: 1.25 } }[P.forme];
+  return depart.libre ? depart : D;
+}
+
+// ---------------------------------------------------------------- dessin
+const trace = document.createElement("canvas"), tc = trace.getContext("2d");
+C.surRedim(() => { trace.width = C.canvas.width; trace.height = C.canvas.height; tc.setTransform(C.dpr, 0, 0, C.dpr, 0, 0); phaseSale = true; });
+function effacerTrace() { tc.save(); tc.setTransform(1, 0, 0, 1, 0, 0); tc.clearRect(0, 0, trace.width, trace.height); tc.restore(); }
+function zoneBillard() {
+  if (P.mode === "phase") return [10, 10, C.W * 0.46, C.H - 20];
+  if (P.mode === "lyap") return [10, 10, C.W * 0.56, C.H - 20];
+  return [10, 10, C.W - 20, C.H - 20];
+}
+function geom() {
+  const [zx, zy, zw, zh] = zoneBillard(), [x0, x1, y0, y1] = BBOX;
+  const s = Math.min(zw / (x1 - x0), zh / (y1 - y0)) * 0.86;
+  const cx = zx + zw / 2, cy = zy + zh / 2, mx = (x0 + x1) / 2, my = (y0 + y1) / 2;
+  return { s, X: x => cx + (x - mx) * s, Y: y => cy - (y - my) * s, x: X => mx + (X - cx) / s, y: Y => my - (Y - cy) / s };
+}
+function dessinerBord(G, c, larg) {
+  ctx.strokeStyle = c || "#ff2bd6"; ctx.lineWidth = larg || 3; ctx.shadowColor = c || "#ff2bd6"; ctx.shadowBlur = 14;
+  ctx.beginPath();
+  for (const p of B) {
+    if (p.t === "s") { ctx.moveTo(G.X(p.x1), G.Y(p.y1)); ctx.lineTo(G.X(p.x2), G.Y(p.y2)); }
+    else if (p.t === "a") { ctx.moveTo(G.X(p.cx + p.r * Math.cos(p.a0)), G.Y(p.cy + p.r * Math.sin(p.a0))); ctx.arc(G.X(p.cx), G.Y(p.cy), p.r * G.s, -p.a0, -p.a1, p.sens > 0); }
+    else ctx.ellipse(G.X(0), G.Y(0), p.a * G.s, p.b * G.s, 0, 0, 2 * Math.PI);
+  }
+  ctx.stroke(); ctx.shadowBlur = 0;
+}
+let hudC = 0;
+function dessiner() {
+  if (P.mode === "quantique") { dessinerQ(); if (hudC++ % 8 === 0) majHud(); return; }
+  const G = geom();
+  C.effacer();
+  ctx.globalCompositeOperation = "lighter";
+  ctx.drawImage(trace, 0, 0, C.W, C.H);
+  ctx.globalCompositeOperation = "source-over";
+  dessinerBord(G);
+  if (P.mode === "gerbe") {
+    ctx.globalCompositeOperation = "lighter";
+    for (const b of billes) { ctx.fillStyle = b.c; ctx.fillRect(G.X(b.x) - 1.6, G.Y(b.y) - 1.6, 3.2, 3.2); }
+    ctx.globalCompositeOperation = "source-over";
+  } else if (P.mode === "trajet") {
+    const b = billes[0]; if (b) { C.halo(G.X(b.x), G.Y(b.y), 14, "#ffffff", 1); }
+  } else if (P.mode === "phase") {
+    for (const o of orbites) { C.halo(G.X(o.b.x), G.Y(o.b.y), 7, o.c, 1); }
+    dessinerPhase();
+  } else if (P.mode === "lyap" && ly) {
+    C.halo(G.X(ly.a.x), G.Y(ly.a.y), 12, "#ff2bd6", 1); C.halo(G.X(ly.b.x), G.Y(ly.b.y), 12, "#00f0ff", 1);
+    dessinerLyap();
+  }
+  if (lanceur) { ctx.strokeStyle = "#fff"; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(lanceur.X, lanceur.Y); ctx.lineTo(lanceur.X2, lanceur.Y2); ctx.stroke(); C.halo(lanceur.X, lanceur.Y, 10, "#fff", 1); }
+  if (hudC++ % 8 === 0) majHud();
+}
+
+// espace des phases (Birkhoff)
+const ph = document.createElement("canvas"), phc = ph.getContext("2d");
+let phaseSale = true;
+function zonePhase() { return [C.W * 0.48, 40, C.W * 0.5, C.H - 80]; }
+function effacerPhase() { ph.width = Math.max(10, Math.round(zonePhase()[2])); ph.height = Math.max(10, Math.round(zonePhase()[3])); phc.fillStyle = "#06040c"; phc.fillRect(0, 0, ph.width, ph.height); phaseSale = false; }
+function pointPhase(sig, p, c) {
+  if (phaseSale) effacerPhase();
+  phc.fillStyle = c; phc.globalAlpha = 0.8; phc.fillRect(sig * ph.width - 0.7, (1 - (p + 1) / 2) * ph.height - 0.7, 1.4, 1.4); phc.globalAlpha = 1;
+}
+function ajouterOrbite(sig, p, c) {
+  const [x, y, tx, ty] = pointBord(sig), nx = -ty, ny = tx, q = Math.sqrt(Math.max(0, 1 - p * p));
+  const dx = p * tx + q * nx, dy = p * ty + q * ny;
+  const b = { x: x + nx * 1e-7, y: y + ny * 1e-7, dx, dy, c, n: 0 };
+  b.h = impact(b.x, b.y, dx, dy); b.reste = b.h.t;
+  orbites.push({ b, c });
+  if (orbites.length > 120) orbites.shift();
+}
+function dessinerPhase() {
+  const [x0, y0, w, h] = zonePhase();
+  ctx.drawImage(ph, x0, y0, w, h);
+  ctx.strokeStyle = "rgba(255,43,214,0.6)"; ctx.lineWidth = 1; ctx.strokeRect(x0, y0, w, h);
+  ctx.fillStyle = "#ff8cf0"; ctx.font = "600 13px system-ui"; ctx.textAlign = "left";
+  ctx.fillText("Espace des phases (section de Birkhoff): un point par rebond", x0, y0 - 12);
+  ctx.fillStyle = "#b9b0d8"; ctx.font = "12px system-ui"; ctx.textAlign = "center";
+  ctx.fillText("position du rebond le long du bord s/périmètre", x0 + w / 2, y0 + h + 18);
+  ctx.fillText("0", x0, y0 + h + 18); ctx.fillText("1", x0 + w, y0 + h + 18);
+  ctx.save(); ctx.translate(x0 - 12, y0 + h / 2); ctx.rotate(-Math.PI / 2); ctx.fillText("p = sin α (angle par rapport à la normale)", 0, 0); ctx.restore();
+  ctx.textAlign = "right"; ctx.fillText("+1", x0 - 3, y0 + 10); ctx.fillText("−1", x0 - 3, y0 + h);
+}
+// Lyapunov
+function dessinerLyap() {
+  const x0 = C.W * 0.59, y0 = 50, w = C.W * 0.39, h = C.H - 110;
+  ctx.fillStyle = "rgba(6,4,12,0.9)"; ctx.fillRect(x0, y0, w, h); ctx.strokeStyle = "rgba(255,43,214,0.6)"; ctx.strokeRect(x0, y0, w, h);
+  ctx.fillStyle = "#ff8cf0"; ctx.font = "600 13px system-ui"; ctx.textAlign = "left";
+  ctx.fillText("Écart entre les deux billes (échelle logarithmique)", x0, y0 - 12);
+  const Tm = Math.max(30, ly.t * 1.05), Y = l => y0 + h - (l + 10) / 11 * h, X = t => x0 + t / Tm * w;
+  ctx.fillStyle = "#b9b0d8"; ctx.font = "11px system-ui"; ctx.textAlign = "right";
+  for (let e = -9; e <= 1; e += 2) { ctx.fillText("10" + sup(e), x0 - 4, Y(e) + 4); ctx.strokeStyle = "rgba(255,255,255,0.07)"; ctx.beginPath(); ctx.moveTo(x0, Y(e)); ctx.lineTo(x0 + w, Y(e)); ctx.stroke(); }
+  ctx.textAlign = "center"; ctx.fillText("distance parcourue (en unités de taille du billard)", x0 + w / 2, y0 + h + 18);
+  ctx.strokeStyle = "#39ff14"; ctx.lineWidth = 2; ctx.shadowColor = "#39ff14"; ctx.shadowBlur = 8; ctx.beginPath();
+  ly.hist.forEach(([t, l], k) => k ? ctx.lineTo(X(t), Y(l)) : ctx.moveTo(X(t), Y(l))); ctx.stroke(); ctx.shadowBlur = 0;
+}
+function sup(e) { const m = { "-": "⁻", "0": "⁰", "1": "¹", "2": "²", "3": "³", "4": "⁴", "5": "⁵", "6": "⁶", "7": "⁷", "8": "⁸", "9": "⁹" }; return String(e).split("").map(c => m[c] || c).join(""); }
+
+function majHud() {
+  const f = FORMES[P.forme];
+  let l = "";
+  if (P.mode === "gerbe") {
+    // dispersion : écart-type des positions rapporté à la taille
+    let mx = 0, my = 0; for (const b of billes) { mx += b.x; my += b.y; } mx /= billes.length; my /= billes.length;
+    let d = 0; for (const b of billes) d += (b.x - mx) ** 2 + (b.y - my) ** 2; d = Math.sqrt(d / billes.length);
+    const n = billes.length ? billes[0].n : 0;
+    l = `${billes.length} billes parties du même point, directions dans un cône de <span class="v">${fr(P.cone * 180 / Math.PI, 2)}</span>° · rebonds: <span class="v">${n}</span> · dispersion: <span class="v">${fr(d, 2)}</span>`;
+  } else if (P.mode === "trajet") l = `une seule bille · rebonds: <span class="v">${billes[0] ? billes[0].n : 0}</span>`;
+  else if (P.mode === "phase") l = `${orbites.length} trajectoires · cliquer dans l'espace des phases pour en lancer une`;
+  else if (P.mode === "lyap" && ly) {
+    const last = ly.hist[ly.hist.length - 1];
+    l = `deux billes séparées de 10<sup>−9</sup> au départ · écart actuel: <span class="v">10<sup>${last ? fr(last[1], 1) : "−9"}</sup></span>`;
+  } else if (P.mode === "quantique") l = `temps: <span class="v">${Q ? fr(Q.t, 0) : 0}</span> · filtrage en énergie ${Q && Q.t > 3 * P.Tf ? "<span style='color:#39ff14'>terminé</span>" : "en cours (pendant " + fr(3 * P.Tf, 0) + ")"}`;
+  C.hud.innerHTML = `<span class="grand">${f.nom}</span><br>${l}`;
+}
+
+// ---------------------------------------------------------------- version quantique
+const NX = 256, NY = 128, LX = 8, LY = 7, NN = NX * NY, DTQ = 0.5;
+let Q = null;
+function tablesFFT(N) {
+  const L = Math.log2(N), rev = new Uint16Array(N), cs = new Float64Array(N / 2), sn = new Float64Array(N / 2);
+  for (let i = 0; i < N; i++) { let r = 0, x = i; for (let b = 0; b < L; b++) { r = (r << 1) | (x & 1); x >>= 1; } rev[i] = r; }
+  for (let i = 0; i < N / 2; i++) { cs[i] = Math.cos(2 * Math.PI * i / N); sn[i] = Math.sin(2 * Math.PI * i / N); }
+  return { N, rev, cs, sn };
+}
+const TX = tablesFFT(NX), TY = tablesFFT(NY);
+const bre = new Float64Array(NX), bim = new Float64Array(NX);
+function fft(a, b, T, inv) {
+  const N = T.N, rev = T.rev;
+  for (let i = 0; i < N; i++) { const j = rev[i]; if (j > i) { let t = a[i]; a[i] = a[j]; a[j] = t; t = b[i]; b[i] = b[j]; b[j] = t; } }
+  for (let len = 2; len <= N; len <<= 1) {
+    const h = len >> 1, st = N / len;
+    for (let i = 0; i < N; i += len) for (let k = 0; k < h; k++) {
+      const wr = T.cs[k * st], wi = inv ? T.sn[k * st] : -T.sn[k * st];
+      const p = i + k, q = p + h;
+      const xr = a[q] * wr - b[q] * wi, xi = a[q] * wi + b[q] * wr;
+      a[q] = a[p] - xr; b[q] = b[p] - xi; a[p] += xr; b[p] += xi;
+    }
+  }
+}
+function fft2(re, im, inv) {
+  for (let j = 0; j < NY; j++) {
+    for (let i = 0; i < NX; i++) { bre[i] = re[j * NX + i]; bim[i] = im[j * NX + i]; }
+    fft(bre, bim, TX, inv);
+    for (let i = 0; i < NX; i++) { re[j * NX + i] = bre[i]; im[j * NX + i] = bim[i]; }
+  }
+  for (let i = 0; i < NX; i++) {
+    for (let j = 0; j < NY; j++) { bre[j] = re[j * NX + i]; bim[j] = im[j * NX + i]; }
+    fft(bre, bim, TY, inv);
+    for (let j = 0; j < NY; j++) { re[j * NX + i] = bre[j]; im[j * NX + i] = bim[j]; }
+  }
+}
+function lancerQ() {
+  construireForme();
+  const [x0, x1, y0, y1] = BBOX;
+  const sc = Math.min((NX - 16) / (x1 - x0), (NY - 10) / (y1 - y0));
+  const mx = (x0 + x1) / 2, my = (y0 + y1) / 2;
+  const gx = x => NX / 2 + (x - mx) * sc, gy = y => NY / 2 - (y - my) * sc;
+  const ix = i => mx + (i + 0.5 - NX / 2) / sc, iy = j => my - (j + 0.5 - NY / 2) / sc;
+  const re = new Float64Array(NN), im = new Float64Array(NN), eRe = new Float64Array(NN), eIm = new Float64Array(NN);
+  const vr = new Float64Array(NN), vi = new Float64Array(NN), kr = new Float64Array(NN), ki = new Float64Array(NN);
+  const dans = new Uint8Array(NN);
+  for (let j = 0; j < NY; j++) for (let i = 0; i < NX; i++) dans[j * NX + i] = dedansRapide(ix(i), iy(j)) ? 1 : 0;
+  // murs : potentiel 4 sur une couche de 2 cellules, onde annulée plus loin
+  const zero = [];
+  for (let j = 0; j < NY; j++) for (let i = 0; i < NX; i++) {
+    const p = j * NX + i;
+    if (dans[p]) { vr[p] = 1; vi[p] = 0; continue; }
+    let proche = false;
+    for (let dj = -2; dj <= 2 && !proche; dj++) for (let di = -2; di <= 2; di++) { const ii = i + di, jj = j + dj; if (ii >= 0 && jj >= 0 && ii < NX && jj < NY && dans[jj * NX + ii]) { proche = true; break; } }
+    if (proche) { vr[p] = Math.cos(4 * DTQ); vi[p] = -Math.sin(4 * DTQ); } else { vr[p] = 1; zero.push(p); }
+  }
+  for (let j = 0; j < NY; j++) for (let i = 0; i < NX; i++) {
+    const kx = 2 * Math.PI / NX * (i < NX / 2 ? i : i - NX), ky = 2 * Math.PI / NY * (j < NY / 2 ? j : j - NY);
+    const ph = -(kx * kx + ky * ky) / 2 * DTQ;
+    kr[j * NX + i] = Math.cos(ph) / NN; ki[j * NX + i] = Math.sin(ph) / NN;
+  }
+  // paquet d'ondes lancé le long d'une orbite
+  const k0 = 1.05, sg = 5.5;
+  const L = 0.6, R = 0.7;
+  const LAN = {
+    vertical: { stade: [0.25, 0, Math.PI / 2], cercle: [0, 0, Math.PI / 2], ellipse: [0, 0, Math.PI / 2], sinai: [0.7, 0, Math.PI / 2], champignon: [0, -0.5, Math.PI / 2] },
+    horizontal: { stade: [0, 0, 0], cercle: [0, 0, 0], ellipse: [0, 0, 0], sinai: [0, 0.7, 0], champignon: [0, 0.5, 0] },
+    losange: { stade: [(L + R) / 2, -R / 2, Math.atan2(R, L + R)], cercle: [0.5, -0.5, Math.PI / 4], ellipse: [0.65, -0.4, Math.atan2(0.8, 1.3)], sinai: [0.5, -0.5, Math.PI / 4], champignon: [0.35, 0.5, Math.PI / 4] },
+    hasard: null,
+  };
+  let lx, ly0, th;
+  if (Q && Q.lancerPerso) [lx, ly0, th] = Q.lancerPerso;
+  else if (P.quant === "hasard" || !LAN[P.quant]) { lx = (Math.random() - 0.5) * 0.4; ly0 = (Math.random() - 0.5) * 0.3; th = Math.random() * 6.28; }
+  else [lx, ly0, th] = LAN[P.quant][P.forme];
+  const cx = gx(lx), cy = gy(ly0), kx = k0 * Math.cos(th), ky = -k0 * Math.sin(th);
+  let nrm = 0;
+  for (let j = 0; j < NY; j++) for (let i = 0; i < NX; i++) {
+    const p = j * NX + i; if (!dans[p]) continue;
+    const dx = i - cx, dy = j - cy, a = Math.exp(-(dx * dx + dy * dy) / (2 * sg * sg)), f = kx * dx + ky * dy;
+    re[p] = a * Math.cos(f); im[p] = a * Math.sin(f); nrm += a * a;
+  }
+  nrm = Math.sqrt(nrm); for (let p = 0; p < NN; p++) { re[p] /= nrm; im[p] /= nrm; }
+  Q = { re, im, eRe, eIm, vr, vi, kr, ki, zero: Int32Array.from(zero), dans, n: 0, E: k0 * k0 / 2, t: 0, gx, gy, sc, lancer: [lx, ly0, th], ix, iy };
+}
+function dedansRapide(x, y) { return dedans(x, y); }
+function pasQ() {
+  const { re, im, vr, vi, kr, ki, zero } = Q;
+  for (let p = 0; p < NN; p++) { const a = re[p], b = im[p]; re[p] = a * vr[p] - b * vi[p]; im[p] = a * vi[p] + b * vr[p]; }
+  fft2(re, im, false);
+  for (let p = 0; p < NN; p++) { const a = re[p], b = im[p]; re[p] = a * kr[p] - b * ki[p]; im[p] = a * ki[p] + b * kr[p]; }
+  fft2(re, im, true);
+  for (let n = 0; n < zero.length; n++) { re[zero[n]] = 0; im[zero[n]] = 0; }
+  Q.t += DTQ; Q.n++;
+  // accumulation de l'état filtré en énergie
+  const w = Math.exp(-0.5 * (Q.t / P.Tf) ** 2);
+  if (w < 0.01) return;
+  const c = w * Math.cos(Q.E * Q.t), s = w * Math.sin(Q.E * Q.t), eRe = Q.eRe, eIm = Q.eIm;
+  for (let p = 0; p < NN; p++) { eRe[p] += re[p] * c - im[p] * s; eIm[p] += re[p] * s + im[p] * c; }
+}
+const qc = document.createElement("canvas"); qc.width = NX; qc.height = NY;
+const qx = qc.getContext("2d"), qimg = qx.createImageData(NX, NY);
+function rendreQ(etat) {
+  const d = qimg.data;
+  let mx = 1e-30;
+  const A = etat ? Q.eRe : Q.re, Bm = etat ? Q.eIm : Q.im;
+  for (let p = 0; p < NN; p++) { const v = A[p] * A[p] + Bm[p] * Bm[p]; if (v > mx) mx = v; }
+  for (let p = 0; p < NN; p++) {
+    const v = (A[p] * A[p] + Bm[p] * Bm[p]) / mx, q = p * 4;
+    if (etat) {
+      const x = Math.pow(v, 0.55);
+      d[q] = 255 * Math.min(1, x * 2.2); d[q + 1] = 255 * Math.max(0, Math.min(1, x * 2.2 - 0.9)) + 40 * x; d[q + 2] = 255 * Math.min(1, x * 1.4) * (1 - x * 0.5) + 60 * x;
+    } else {
+      const ph = Math.atan2(Bm[p], A[p]), x = Math.pow(v, 0.5);
+      const h = (ph / (2 * Math.PI) + 1) % 1;
+      const r = 0.5 + 0.5 * Math.cos(6.2832 * h), g = 0.5 + 0.5 * Math.cos(6.2832 * (h - 1 / 3)), b = 0.5 + 0.5 * Math.cos(6.2832 * (h - 2 / 3));
+      d[q] = 255 * x * r; d[q + 1] = 255 * x * g; d[q + 2] = 255 * x * b;
+    }
+    if (!Q.dans[p]) { d[q] = Math.max(d[q], 30); d[q + 1] = Math.max(d[q + 1], 8); d[q + 2] = Math.max(d[q + 2], 34); }
+    d[q + 3] = 255;
+  }
+  qx.putImageData(qimg, 0, 0);
+}
+function dessinerQ() {
+  C.effacer();
+  if (!Q) return;
+  const marge = 14, w = (C.W - 3 * marge) / 2, h = w * NY / NX, y0 = Math.max(70, (C.H - h) / 2);
+  ctx.imageSmoothingEnabled = true;
+  rendreQ(false); ctx.drawImage(qc, marge, y0, w, h);
+  rendreQ(true); ctx.drawImage(qc, 2 * marge + w, y0, w, h);
+  ctx.strokeStyle = "rgba(255,43,214,0.6)"; ctx.strokeRect(marge, y0, w, h); ctx.strokeRect(2 * marge + w, y0, w, h);
+  ctx.fillStyle = "#ff8cf0"; ctx.font = "600 14px system-ui"; ctx.textAlign = "left";
+  ctx.fillText("L'onde ψ(t) (teinte: phase, luminosité: |ψ|)", marge, y0 - 10);
+  ctx.fillText("État stationnaire filtré à l'énergie E: |ψ_E|²", 2 * marge + w, y0 - 10);
+  // orbite classique de lancement, en pointillés sur l'état filtré
+  if (P.orbite) {
+    const [lx, ly0, th] = Q.lancer;
+    let b = nouvelleBille(lx, ly0, th, "#fff"), b2 = nouvelleBille(lx, ly0, th + Math.PI, "#fff");
+    const conv = (x, y) => [2 * marge + w + Q.gx(x) / NX * w, y0 + Q.gy(y) / NY * h];
+    ctx.strokeStyle = "rgba(0,240,255,0.7)"; ctx.setLineDash([5, 5]); ctx.lineWidth = 1.5;
+    for (const bb of [b, b2]) {
+      ctx.beginPath(); let [X, Y] = conv(bb.x, bb.y); ctx.moveTo(X, Y);
+      for (let k = 0; k < 4; k++) { avancerBille(bb, bb.reste + 1e-9); [X, Y] = conv(bb.x, bb.y); ctx.lineTo(X, Y); }
+      ctx.stroke();
+    }
+    ctx.setLineDash([]);
+  }
+  ctx.fillStyle = "#b9b0d8"; ctx.font = "12.5px system-ui"; ctx.textAlign = "left";
+  ctx.fillText("ψ_E = ∫ e^(iEt) ψ(t) dt: on ne garde de l'onde que la composante d'énergie E. Plus la durée d'intégration est longue, plus le filtre est sélectif.", marge, y0 + h + 24);
+}
+
+// ---------------------------------------------------------------- temps
+function pas(dt) {
+  V.avancer(dt);
+  const d = dt * P.vitesse;
+  if (P.mode === "gerbe") {
+    const fade = P.fondu;
+    tc.globalCompositeOperation = "destination-out"; tc.fillStyle = "rgba(0,0,0," + fade + ")"; tc.fillRect(0, 0, C.W, C.H);
+    tc.globalCompositeOperation = "source-over";
+    for (const b of billes) avancerBille(b, d);
+  } else if (P.mode === "trajet") {
+    const G = geom(), b = billes[0]; if (!b) return;
+    tc.globalCompositeOperation = "lighter"; tc.strokeStyle = "rgba(0,240,255,0.35)"; tc.lineWidth = 1;
+    let reste = d * 4;
+    tc.beginPath(); tc.moveTo(G.X(b.x), G.Y(b.y));
+    while (reste > 0) { const step = Math.min(reste, b.reste + 1e-12); avancerBille(b, step); reste -= step; tc.lineTo(G.X(b.x), G.Y(b.y)); }
+    tc.stroke(); tc.globalCompositeOperation = "source-over";
+  } else if (P.mode === "phase") {
+    const t0 = performance.now();
+    for (const o of orbites) {
+      for (let k = 0; k < 40 && performance.now() - t0 < 25; k++) avancerBille(o.b, o.b.reste + 1e-12, (b, sig, p) => pointPhase(sig, p, o.c));
+    }
+  } else if (P.mode === "lyap" && ly) {
+    if (ly.t < 200) {
+      const n = 30, h = d / n;
+      for (let k = 0; k < n; k++) {
+        avancerBille(ly.a, h); avancerBille(ly.b, h); ly.t += h;
+        const e = Math.hypot(ly.a.x - ly.b.x, ly.a.y - ly.b.y) + Math.hypot(ly.a.dx - ly.b.dx, ly.a.dy - ly.b.dy);
+        if (k === n - 1) ly.hist.push([ly.t, Math.log10(Math.max(1e-12, e))]);
+      }
+    }
+  } else if (P.mode === "quantique" && Q) {
+    const t0 = performance.now();
+    while (performance.now() - t0 < 28) pasQ();
+  }
+}
+// trajectoire unique et gerbe : dessin des segments sur le calque de traînées
+function tracerGerbe() {
+  if (P.mode !== "gerbe") return;
+  const G = geom();
+  tc.globalCompositeOperation = "lighter";
+  for (const b of billes) { tc.fillStyle = b.c; tc.globalAlpha = 0.25; tc.fillRect(G.X(b.x) - 1, G.Y(b.y) - 1, 2, 2); }
+  tc.globalAlpha = 1; tc.globalCompositeOperation = "source-over";
+}
+const dessinerBase = dessiner;
+function dessinerTout(dt) { tracerGerbe(); dessinerBase(dt); }
+
+// ---------------------------------------------------------------- souris
+let lanceur = null;
+C.pointeur({
+  bas: (X, Y) => {
+    if (P.mode === "phase") {
+      const [x0, y0, w, h] = zonePhase();
+      if (X >= x0 && X <= x0 + w && Y >= y0 && Y <= y0 + h) { ajouterOrbite((X - x0) / w, 1 - 2 * (Y - y0) / h, "#ffffff"); return; }
+    }
+    if (P.mode === "quantique") {
+      const marge = 14, w = (C.W - 3 * marge) / 2, h = w * NY / NX, y0 = Math.max(70, (C.H - h) / 2);
+      if (X > marge && X < marge + w && Y > y0 && Y < y0 + h) lanceur = { X, Y, X2: X, Y2: Y, q: true, gx: Q.ix((X - marge) / w * NX), gy: Q.iy((Y - y0) / h * NY) };
+      return;
+    }
+    const G = geom(), x = G.x(X), y = G.y(Y);
+    if (dedans(x, y)) lanceur = { X, Y, X2: X, Y2: Y, x, y };
+  },
+  glisse: (X, Y) => { if (lanceur) { lanceur.X2 = X; lanceur.Y2 = Y; } },
+  haut: () => {
+    if (!lanceur) return;
+    const L = lanceur; lanceur = null;
+    const th = Math.atan2(-(L.Y2 - L.Y), L.X2 - L.X);
+    if (Math.hypot(L.X2 - L.X, L.Y2 - L.Y) < 5) return;
+    if (L.q) { if (dedans(L.gx, L.gy)) { Q.lancerPerso = [L.gx, L.gy, th]; lancerQ(); Q.lancerPerso = null; } return; }
+    depart = { x: L.x, y: L.y, th, libre: true };
+    if (P.mode === "phase") { ajouterOrbite(0, 0, "#fff"); const o = orbites[orbites.length - 1]; o.b = nouvelleBille(L.x, L.y, th, "#ffffff"); return; }
+    recommencer();
+  },
+});
+
+// ---------------------------------------------------------------- panneau
+C.note(C.pan, "Une bille rebondit sans frottement dans une table de forme donnée. Selon la forme, le mouvement est régulier ou chaotique. Cliquer-glisser dans le billard pour choisir le point et la direction de départ.").style.fontStyle = "normal";
+const ETAPES = [
+  { t: "Une gerbe de billes dans un cercle", forme: "cercle", mode: "gerbe", N: 2000, cone: 0.01, d: 12,
+    x: "2000 billes partent du même point avec des directions presque identiques (un cône de 0,6°). Dans un billard <b>circulaire</b>, elles restent groupées: leur écart ne croît que lentement (linéairement). Le mouvement est <b>régulier</b>: chaque bille garde le même angle d'incidence à chaque rebond." },
+  { t: "La même gerbe dans un stade", forme: "stade", mode: "gerbe", N: 2000, cone: 0.01, d: 14,
+    x: "Même expérience dans un <b>stade</b> (deux demi-cercles reliés par des segments): après quelques rebonds, la gerbe s'étire, se replie et finit par remplir tout le billard uniformément. Deux billes très proches au départ s'écartent <b>exponentiellement</b>: c'est le chaos (Bunimovich, 1974)." },
+  { t: "Une seule trajectoire dans l'ellipse", forme: "ellipse", mode: "trajet", d: 12,
+    x: "Une seule bille, très longtemps. Dans une <b>ellipse</b>, sa trajectoire reste tangente à une courbe (ellipse ou hyperbole de mêmes foyers), une <b>caustique</b>: les zones lumineuses et sombres dessinent cette enveloppe. Il existe une quantité conservée en plus de l'énergie: le mouvement est <b>intégrable</b>." },
+  { t: "Une seule trajectoire dans le stade", forme: "stade", mode: "trajet", d: 12,
+    x: "Dans le stade, la trajectoire passe partout, dans toutes les directions, sans motif: le système est <b>ergodique</b>. Au bout d'un temps assez long, la bille a passé le même temps dans chaque région du billard." },
+  { t: "L'espace des phases: ordre", forme: "ellipse", mode: "phase", d: 12,
+    x: "À chaque rebond, on note la position s du point d'impact le long du bord et p = sin α (α: angle avec la normale). Pour l'ellipse, chaque trajectoire dessine une <b>courbe</b>: c'est la signature d'un mouvement régulier. Les deux familles (autour des points fixes et en « bandes ») correspondent aux caustiques elliptiques et hyperboliques." },
+  { t: "L'espace des phases: chaos", forme: "stade", mode: "phase", d: 12,
+    x: "Pour le stade, une seule trajectoire couvre toute la section uniformément: une <b>mer chaotique</b>, sans aucune courbe. Cliquez dans l'espace des phases pour lancer d'autres trajectoires: elles ont toutes le même comportement." },
+  { t: "Un billard mixte", forme: "champignon", mode: "phase", d: 12,
+    x: "Le <b>champignon</b> (Bunimovich, 2001) mélange les deux: les trajectoires qui restent dans le chapeau sans jamais descendre dans le pied sont régulières (courbes), les autres sont chaotiques. Ordre et chaos coexistent, séparés de façon nette." },
+  { t: "Sensibilité aux conditions initiales", forme: "sinai", mode: "lyap", d: 14,
+    x: "Deux billes séparées d'un milliardième au départ, dans le billard de <b>Sinaï</b> (un carré avec un obstacle circulaire): chaque rebond sur l'obstacle convexe amplifie l'écart. Il croît exponentiellement (une droite en échelle logarithmique) jusqu'à la taille du billard. Le gaz de Lorentz (une particule parmi des obstacles) fonctionne de la même façon: c'est le fondement du chaos moléculaire." },
+  { t: "Version quantique: les cicatrices", forme: "stade", mode: "quantique", quant: "vertical", d: 16,
+    x: "En mécanique quantique, la bille devient une onde. À gauche, un paquet d'ondes lancé verticalement dans le stade. À droite, on ne garde que sa composante d'énergie E: les ondes stationnaires de cette énergie, en moyenne, devraient remplir le stade uniformément... mais elles se concentrent le long des <b>orbites périodiques</b> classiques: ce sont les <b>cicatrices</b> découvertes par E. Heller (1984)." },
+  { t: "Une cicatrice en losange", forme: "stade", mode: "quantique", quant: "losange", d: 16,
+    x: "Lancé le long de l'orbite périodique en <b>losange</b> (instable!), le paquet d'ondes laisse aussi une cicatrice. La trajectoire classique est en pointillés. À vous de jouer: cliquez-glissez dans l'image de gauche pour lancer un paquet le long d'une autre direction." },
+];
+function appliquer(e) {
+  if (e.forme) { P.forme = e.forme; selF.value = e.forme; }
+  if (e.mode) rMode.fixer(e.mode);
+  if (e.N) cN.fixer(e.N);
+  if (e.cone) cCone.fixer(e.cone);
+  if (e.quant) { P.quant = e.quant; selQ.value = e.quant; }
+  depart = {};
+  majPanneau(); recommencer();
+  C.lecture = true; C.majLecture();
+}
+const V = Visite(C, ETAPES, appliquer);
+V.bouton();
+const s1 = C.section("Forme du billard");
+const selF = C.select(s1, Object.entries(FORMES).map(([k, v]) => [k, v.nom]), P, "forme", () => { depart = {}; recommencer(); });
+const s2 = C.section("Expérience");
+const rMode = C.radios(s2, [["gerbe", "Gerbe de billes presque identiques"], ["trajet", "Une seule trajectoire, longtemps"], ["phase", "Espace des phases (section de Birkhoff)"], ["lyap", "Deux billes voisines (sensibilité)"], ["quantique", "Version quantique: cicatrices"]], P, "mode", () => { majPanneau(); recommencer(); });
+const bG = el("div", {}, s2);
+const cN = C.curseur(bG, "Nombre de billes", P, "N", 100, 5000, 100, v => v, recommencer);
+const cCone = C.curseur(bG, "Ouverture du cône de départ", P, "cone", 0.0005, 0.2, 0.0005, v => fr(v * 180 / Math.PI, 2) + "°", recommencer);
+C.curseur(bG, "Effacement des traînées", P, "fondu", 0.02, 0.6, 0.01, v => fr(v, 2));
+const bP = el("div", {}, s2);
+C.curseur(bP, "Nombre de trajectoires", P, "orbites", 1, 80, 1, v => v, recommencer);
+const bQ = el("div", {}, s2);
+const selQ = C.select(bQ, [["vertical", "Paquet lancé verticalement (rebonds)"], ["horizontal", "Paquet lancé le long de l'axe"], ["losange", "Paquet lancé sur l'orbite en losange"], ["hasard", "Paquet lancé au hasard"]], P, "quant", recommencer);
+P.orbite = true; C.caseC(bQ, "Montrer l'orbite classique de départ", P, "orbite");
+C.curseur(bQ, "Durée du filtrage en énergie", P, "Tf", 100, 4000, 50, v => fr(v, 0) + " (unités ħ/E₀)", recommencer);
+C.note(bQ, "Courte: le filtre est large et l'état ψ<sub>E</sub> montre la cicatrice laissée le long de l'orbite. Longue: il ne reste que quelques modes propres.");
+C.note(bQ, "Cliquer-glisser dans l'image de gauche: lancer un paquet d'ondes dans une autre direction.");
+C.curseur(s2, "Vitesse des billes", P, "vitesse", 0.2, 5, 0.1, v => "×" + fr(v, 1));
+function majPanneau() { bG.style.display = P.mode === "gerbe" ? "" : "none"; bP.style.display = P.mode === "phase" ? "" : "none"; bQ.style.display = P.mode === "quantique" ? "" : "none"; }
+C.temps(recommencer, { vitesse: false });
+const q = Comprendre(C);
+q("Régulier ou chaotique?",
+  "Dans un billard circulaire, l'angle d'incidence α est le même à chaque rebond (symétrie de rotation: le moment cinétique par rapport au centre se conserve). Dans une ellipse, c'est le produit des moments cinétiques par rapport aux deux foyers qui se conserve. Ces quantités conservées confinent chaque trajectoire sur une courbe de l'espace des phases: le mouvement est <b>intégrable</b>." +
+  "<br>Dans le stade ou le billard de Sinaï, il n'y a pas d'autre quantité conservée que l'énergie: une trajectoire typique explore tout l'espace des phases accessible (<b>ergodicité</b>) et deux trajectoires voisines s'écartent exponentiellement (<b>chaos</b>).");
+q("D'où vient l'instabilité?",
+  "Sur un bord <b>convexe</b> (l'obstacle du billard de Sinaï), un faisceau de trajectoires parallèles diverge après la réflexion, comme la lumière sur un miroir convexe: l'écart est multiplié à chaque rebond, d'où une croissance exponentielle, en e<sup>λt</sup>, λ étant l'exposant de Lyapunov." +
+  "<br>Le stade n'a que des bords concaves ou plats, mais un faisceau focalisé par un demi-cercle a le temps de diverger à nouveau pendant le trajet suivant (« défocalisation », Bunimovich): l'effet global est encore une divergence exponentielle.");
+q("La section de Birkhoff",
+  "Plutôt que de suivre la bille en continu, on relève à chaque rebond la position s du point d'impact (abscisse curviligne le long du bord) et p = sin α. L'application (s, p) → (s', p') d'un rebond au suivant conserve les aires, comme l'application standard du rotor frappé. " +
+  "Une courbe invariante signale une quantité conservée; un nuage de points qui remplit une région signale le chaos.");
+q("Les cicatrices quantiques",
+  "Les états stationnaires d'une particule dans le billard sont les modes propres de l'équation de Helmholtz <span class='f'>Δψ + k²ψ = 0</span>, avec ψ = 0 sur le bord: ce sont aussi les modes d'une membrane de tambour ou d'une cavité micro-onde de même forme. " +
+  "Pour un billard chaotique, on s'attendrait à des modes « au hasard », remplissant uniformément la surface. Heller a montré en 1984 que beaucoup d'entre eux sont renforcés le long des <b>orbites périodiques instables</b> classiques: des cicatrices. On les observe dans des cavités micro-ondes, des puits quantiques, des lasers à microcavité." +
+  "<br>Ici, l'état ψ<sub>E</sub> est obtenu en intégrant ψ(t)e<sup>iEt/ħ</sup>: une transformée de Fourier en temps qui sélectionne les modes d'énergie voisine de E.");
+q("Billards et physique statistique",
+  "Le billard de Sinaï est le modèle d'un gaz de deux sphères dures dans une boîte périodique: Sinaï a démontré en 1970 qu'il est ergodique, première justification rigoureuse de l'hypothèse ergodique de Boltzmann pour un système mécanique. Voir aussi l'applet « Gaz de sphères dures ».");
+majPanneau();
+C.ajuster();
+recommencer();
+C.demarrer(pas, dessinerTout);
+</script>
+<script src="mobile.js"></script>
+</body>
+</html>

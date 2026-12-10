@@ -1,0 +1,631 @@
+<!doctype html>
+<html lang="fr" data-domaine="complements">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vie et mort d'une étoile — MP* Malherbe</title>
+<link rel="stylesheet" href="complements.css">
+<link rel="stylesheet" href="domaines.css">
+<style>
+#hud { max-width: 54%; }
+</style>
+</head>
+<body>
+<script src="complements.js"></script>
+<script src="visite.js"></script>
+<script>
+"use strict";
+/* Vie et mort d'une étoile : trajets évolutifs approchés dans le diagramme de Hertzsprung-Russell
+   (allure des modèles d'évolution stellaire de métallicité solaire), aspect de l'étoile
+   (couleur du corps noir à la température de surface, rayon déduit de L = 4πR²σT⁴), structure interne en coupe.
+   Les durées et positions sont des ordres de grandeur. */
+const C = Cadre("Vie et mort d'une étoile", "Vie d'une étoile");
+const ctx = C.ctx, el = C.el, fr = C.fr;
+const TSOL = 5772;
+
+// ---------------------------------------------------------------- trajets évolutifs
+// chaque phase : nom, durée (années), points [log T, log L], couches (de l'intérieur vers l'extérieur), texte, durée d'affichage (s), effet
+const TRAJETS = {
+  1: { nom: "1 M☉ (comme le Soleil)", phases: [
+    { n: "Proto-étoile", dur: 4e7, pts: [[3.6, 1.1], [3.62, 0.5], [3.64, 0.05], [3.7, -0.05], [3.76, -0.15]], fx: "proto", d: 7,
+      c: [["#ff9a3c", 1, "gaz en contraction"]], f: "aucune fusion: l'étoile brille en se contractant",
+      x: "Un nuage de gaz s'effondre sous sa propre gravitation. La compression le chauffe: la proto-étoile rayonne de l'énergie gravitationnelle, entourée d'un disque où naîtront peut-être des planètes. Des jets de matière s'échappent le long de l'axe de rotation." },
+    { n: "Séquence principale", dur: 1.0e10, pts: [[3.76, -0.15], [3.762, 0], [3.77, 0.2], [3.765, 0.3]], fx: "sp", d: 9,
+      c: [["#ffffff", 0.25, "cœur: fusion H → He"], ["#ffb347", 0.7, "zone radiative"], ["#ff6a00", 1, "zone convective"]], f: "hydrogène → hélium, au cœur (15 millions de K)",
+      x: "Au cœur, à 15 millions de kelvins, l'hydrogène fusionne en hélium: 4 ¹H → ⁴He. La pression du gaz chaud équilibre la gravitation: l'étoile est stable pour <b>10 milliards d'années</b>. Le Soleil en est à la moitié (4,6 milliards d'années)." },
+    { n: "Sous-géante", dur: 1.5e9, pts: [[3.765, 0.3], [3.72, 0.38], [3.68, 0.55]], fx: "", d: 5,
+      c: [["#bfbfff", 0.12, "cœur d'hélium inerte"], ["#ffffff", 0.18, "fusion H en couche"], ["#ffb347", 0.6, "zone radiative"], ["#ff6a00", 1, "enveloppe convective"]], f: "hydrogène → hélium, dans une couche autour du cœur",
+      x: "L'hydrogène du cœur est épuisé. Le cœur d'hélium, sans fusion, se contracte et chauffe; l'hydrogène fusionne désormais dans une <b>couche</b> autour de lui. L'enveloppe commence à gonfler et à se refroidir." },
+    { n: "Géante rouge", dur: 1.0e9, pts: [[3.68, 0.55], [3.66, 1.0], [3.63, 1.8], [3.58, 2.6], [3.53, 3.2], [3.51, 3.4]], fx: "geante", d: 9,
+      c: [["#bfbfff", 0.04, "cœur d'hélium dégénéré"], ["#ffffff", 0.06, "fusion H en couche"], ["#ff6a00", 1, "enveloppe convective géante"]], f: "hydrogène → hélium, en couche",
+      x: "L'enveloppe enfle jusqu'à <b>200 fois</b> le rayon actuel du Soleil: elle engloutira Mercure, Vénus et peut-être la Terre. La surface se refroidit (3 000 K): l'étoile devient rouge, mais sa luminosité est mille fois plus grande. Elle perd une partie de sa masse en vents." },
+    { n: "Flash de l'hélium", dur: 1e3, pts: [[3.51, 3.4], [3.6, 2.4], [3.68, 1.75]], fx: "flash", d: 4,
+      c: [["#ffe600", 0.05, "le cœur s'embrase: He → C"], ["#ffffff", 0.07, "couche H"], ["#ff6a00", 1, "enveloppe"]], f: "allumage explosif de l'hélium",
+      x: "À 100 millions de kelvins, l'hélium du cœur s'allume brutalement (<b>flash de l'hélium</b>): pendant quelques secondes, le cœur produit autant d'énergie qu'une galaxie entière, mais cette énergie sert à dilater le cœur et ne se voit pas de l'extérieur." },
+    { n: "Fusion de l'hélium (amas rouge)", dur: 1.0e8, pts: [[3.68, 1.75], [3.675, 1.8], [3.665, 1.9]], fx: "", d: 6,
+      c: [["#ffe600", 0.08, "cœur: fusion He → C, O"], ["#ffffff", 0.11, "couche H"], ["#ff6a00", 1, "enveloppe convective"]], f: "hélium → carbone et oxygène, au cœur (réaction triple alpha)",
+      x: "L'étoile, plus petite, fusionne calmement l'hélium en carbone au cœur (réaction <b>triple alpha</b>: 3 ⁴He → ¹²C), puis en oxygène. Cette phase dure environ 100 millions d'années." },
+    { n: "Branche asymptotique des géantes", dur: 2e7, pts: [[3.665, 1.9], [3.6, 2.5], [3.53, 3.2], [3.48, 3.6]], fx: "agb", d: 8,
+      c: [["#8a5cff", 0.03, "cœur C/O dégénéré"], ["#ffe600", 0.045, "couche He"], ["#ffffff", 0.06, "couche H"], ["#ff3860", 1, "enveloppe pulsante"]], f: "fusion en deux couches (He et H)",
+      x: "Deuxième phase de géante, encore plus lumineuse: autour d'un cœur de carbone et d'oxygène, l'hélium et l'hydrogène fusionnent dans deux couches, par <b>pulses thermiques</b>. L'étoile pulse et souffle son enveloppe en un vent puissant, chargé de poussières et de carbone." },
+    { n: "Nébuleuse planétaire", dur: 3e4, pts: [[3.48, 3.6], [3.8, 3.62], [4.3, 3.62], [4.8, 3.55], [5.1, 3.2]], fx: "nebuleuse", d: 10,
+      c: [["#8a5cff", 0.6, "cœur C/O mis à nu"], ["#ffffff", 1, "fine couche restante"]], f: "fusion qui s'éteint",
+      x: "L'enveloppe éjectée s'éloigne et le cœur, mis à nu, très chaud (100 000 K), l'illumine de son rayonnement ultraviolet: c'est une <b>nébuleuse planétaire</b> (rien à voir avec les planètes). Elle se dissipe en quelques dizaines de milliers d'années, rendant au milieu interstellaire du carbone et de l'azote." },
+    { n: "Naine blanche", dur: 1e10, pts: [[5.1, 3.2], [5.0, 2.0], [4.7, 0.3], [4.3, -1.5], [4.0, -3.0], [3.8, -4.0]], fx: "naine", d: 9,
+      c: [["#cfe6ff", 1, "carbone et oxygène dégénérés"]], f: "plus aucune fusion: elle se refroidit",
+      x: "Il reste une <b>naine blanche</b>: 0,55 M☉ dans une sphère de la taille de la Terre. Une cuillère à café de sa matière pèse une tonne. Sans fusion, elle est soutenue par la pression de dégénérescence des électrons (principe de Pauli) et se refroidit lentement pendant des milliards d'années." },
+  ] },
+  5: { nom: "5 M☉", phases: [
+    { n: "Proto-étoile", dur: 6e5, pts: [[3.62, 2.7], [3.8, 2.6], [4.05, 2.7], [4.24, 2.8]], fx: "proto", d: 6,
+      c: [["#ff9a3c", 1, "gaz en contraction"]], f: "aucune fusion", x: "Plus massive, la proto-étoile se contracte cent fois plus vite que celle du Soleil." },
+    { n: "Séquence principale", dur: 1.0e8, pts: [[4.24, 2.8], [4.22, 2.95], [4.18, 3.1], [4.16, 3.15]], fx: "sp", d: 8,
+      c: [["#ffffff", 0.2, "cœur convectif: H → He (cycle CNO)"], ["#9fd0ff", 1, "enveloppe radiative"]], f: "hydrogène → hélium (cycle CNO)",
+      x: "Une étoile de 5 M☉ est 600 fois plus lumineuse que le Soleil et bleue (17 000 K). Elle brûle son hydrogène par le cycle CNO, où le carbone sert de catalyseur, et vit <b>100 fois moins longtemps</b>: 100 millions d'années." },
+    { n: "Traversée vers les géantes", dur: 1e6, pts: [[4.16, 3.15], [3.95, 3.05], [3.75, 3.0], [3.62, 3.1]], fx: "", d: 5,
+      c: [["#bfbfff", 0.1, "cœur He en contraction"], ["#ffffff", 0.14, "couche H"], ["#ffb347", 1, "enveloppe qui gonfle"]], f: "hydrogène en couche",
+      x: "L'hydrogène du cœur épuisé, l'étoile traverse très vite le diagramme vers les géantes rouges: si vite qu'on observe peu d'étoiles dans cette région (la « lacune de Hertzsprung »)." },
+    { n: "Boucle bleue", dur: 2e7, pts: [[3.62, 3.1], [3.62, 3.3], [3.75, 3.2], [3.95, 3.25], [4.1, 3.3], [3.85, 3.35], [3.65, 3.4]], fx: "cepheide", d: 9,
+      c: [["#ffe600", 0.1, "cœur: He → C, O"], ["#ffffff", 0.14, "couche H"], ["#ff9a3c", 1, "enveloppe"]], f: "hélium au cœur, hydrogène en couche",
+      x: "L'hélium s'allume au cœur sans flash. L'étoile fait une <b>boucle</b> vers le bleu et traverse la bande d'instabilité: elle devient une <b>céphéide</b>, qui pulse avec une période de quelques jours liée à sa luminosité. Henrietta Leavitt l'a découvert en 1912: les céphéides servent à mesurer la distance des galaxies." },
+    { n: "Branche asymptotique des géantes", dur: 1e6, pts: [[3.65, 3.4], [3.58, 3.7], [3.52, 4.0], [3.5, 4.15]], fx: "agb", d: 7,
+      c: [["#8a5cff", 0.03, "cœur C/O"], ["#ffe600", 0.045, "couche He"], ["#ffffff", 0.06, "couche H"], ["#ff3860", 1, "enveloppe pulsante"]], f: "fusion en couches",
+      x: "Comme pour le Soleil, mais en plus grand: une géante de 10 000 L☉ qui perd l'essentiel de sa masse en vents." },
+    { n: "Nébuleuse planétaire", dur: 2e4, pts: [[3.5, 4.15], [4.0, 4.15], [4.6, 4.1], [5.15, 3.9], [5.25, 3.4]], fx: "nebuleuse", d: 9,
+      c: [["#8a5cff", 0.6, "cœur C/O"], ["#ffffff", 1, "fine couche"]], f: "fusion qui s'éteint", x: "Le cœur mis à nu illumine l'enveloppe éjectée." },
+    { n: "Naine blanche", dur: 1e10, pts: [[5.25, 3.4], [5.1, 2.0], [4.8, 0], [4.4, -1.8], [4.1, -3.2]], fx: "naine", d: 7,
+      c: [["#cfe6ff", 1, "carbone et oxygène dégénérés"]], f: "refroidissement", x: "Il reste une naine blanche d'environ 0,9 M☉, plus petite encore que celle du Soleil: plus une naine blanche est massive, plus elle est petite!" },
+  ] },
+  15: { nom: "15 M☉", phases: [
+    { n: "Proto-étoile", dur: 1e5, pts: [[3.7, 4.2], [4.2, 4.25], [4.48, 4.3]], fx: "proto", d: 5,
+      c: [["#ff9a3c", 1, "gaz en contraction"]], f: "aucune fusion", x: "Une étoile massive naît enfouie dans son nuage: elle commence à fusionner l'hydrogène avant même d'avoir fini d'accréter sa matière." },
+    { n: "Séquence principale", dur: 1.1e7, pts: [[4.48, 4.3], [4.46, 4.45], [4.42, 4.6], [4.4, 4.62]], fx: "sp", d: 8,
+      c: [["#ffffff", 0.3, "cœur convectif: H → He (CNO)"], ["#9fd0ff", 1, "enveloppe radiative"]], f: "hydrogène → hélium (cycle CNO)",
+      x: "Bleue (30 000 K), 20 000 fois plus lumineuse que le Soleil, l'étoile ne vit que <b>11 millions d'années</b>: la durée de vie varie à peu près comme M<sup>−2,5</sup>. Son vent et son rayonnement ultraviolet sculptent le nuage autour d'elle." },
+    { n: "Supergéante rouge", dur: 1.2e6, pts: [[4.4, 4.62], [4.1, 4.72], [3.8, 4.8], [3.6, 4.88], [3.56, 4.95], [3.55, 5.0]], fx: "geante", d: 8,
+      c: [["#ffe600", 0.06, "cœur: He → C, O"], ["#ffffff", 0.08, "couche H"], ["#ff3860", 1, "enveloppe convective"]], f: "hélium au cœur, hydrogène en couche",
+      x: "L'étoile devient une <b>supergéante rouge</b> comme Bételgeuse: un rayon de 700 R☉, plus grand que l'orbite de Mars. Elle fusionne l'hélium au cœur pendant environ un million d'années." },
+    { n: "Pelure d'oignon", dur: 2e4, pts: [[3.55, 5.0], [3.545, 5.05], [3.54, 5.07]], fx: "oignon", d: 9,
+      c: [["#9a9a9a", 0.018, "fer (inerte)"], ["#ff6a00", 0.026, "Si → Fe"], ["#39ff14", 0.034, "O → Si, S"], ["#00f0ff", 0.042, "Ne → O, Mg"], ["#8a5cff", 0.05, "C → Ne, Na"], ["#ffe600", 0.06, "He → C, O"], ["#ffffff", 0.07, "H → He"], ["#ff3860", 1, "enveloppe d'hydrogène"]], f: "C, Ne, O, Si: de plus en plus vite",
+      x: "Les fusions s'enchaînent dans le cœur, de plus en plus vite: carbone (1 000 ans), néon (1 an), oxygène (6 mois), <b>silicium (1 jour)</b>. L'étoile prend une structure en <b>pelure d'oignon</b> autour d'un cœur de fer. La fusion du fer ne libère plus d'énergie: c'est l'impasse." },
+    { n: "Effondrement et supernova", dur: 1, pts: [[3.54, 5.07], [4.2, 6.4], [4.4, 6.5]], fx: "supernova", d: 10,
+      c: [["#ffffff", 1, "explosion"]], f: "effondrement du cœur de fer en 0,1 s",
+      x: "Le cœur de fer, plus massif que 1,4 M☉, ne peut plus résister: il s'effondre en un dixième de seconde, à un quart de la vitesse de la lumière. Les électrons et les protons forment des neutrons; le cœur rebondit et l'énergie emportée par les <b>neutrinos</b> souffle l'étoile: une <b>supernova</b>, aussi brillante qu'une galaxie entière pendant des semaines (hors du cadre du diagramme)." },
+    { n: "Étoile à neutrons et rémanent", dur: 1e5, pts: [[4.4, 6.5]], fx: "pulsar", d: 10,
+      c: [["#cfe6ff", 1, "neutrons"]], f: "aucune fusion",
+      x: "Au centre reste une <b>étoile à neutrons</b>: 1,4 M☉ dans une sphère de 12 km de rayon, aussi dense qu'un noyau atomique. Elle tourne sur elle-même des dizaines de fois par seconde et balaie l'espace de deux faisceaux comme un phare: un <b>pulsar</b>. Autour, les débris de l'explosion, enrichis en éléments lourds, forment un rémanent comme la nébuleuse du Crabe." },
+  ] },
+  30: { nom: "30 M☉", phases: [
+    { n: "Proto-étoile", dur: 6e4, pts: [[3.8, 4.95], [4.3, 4.98], [4.6, 5.0]], fx: "proto", d: 5,
+      c: [["#ff9a3c", 1, "gaz en contraction"]], f: "aucune fusion", x: "Une étoile très massive naît en quelques dizaines de milliers d'années." },
+    { n: "Séquence principale", dur: 6e6, pts: [[4.6, 5.0], [4.57, 5.2], [4.52, 5.32], [4.48, 5.38]], fx: "sp", d: 8,
+      c: [["#ffffff", 0.4, "cœur convectif: H → He (CNO)"], ["#9fd0ff", 1, "enveloppe radiative"]], f: "hydrogène → hélium (cycle CNO)",
+      x: "100 000 fois plus lumineuse que le Soleil, l'étoile perd de la masse par un vent violent, poussé par la pression de son propre rayonnement. Elle vit 6 millions d'années." },
+    { n: "Supergéante", dur: 3e5, pts: [[4.48, 5.38], [4.2, 5.42], [3.9, 5.45], [3.65, 5.48]], fx: "geante", d: 7,
+      c: [["#ffe600", 0.08, "cœur: He → C, O"], ["#ffffff", 0.1, "couche H"], ["#ff3860", 1, "enveloppe qui s'évapore"]], f: "hélium au cœur",
+      x: "Supergéante très instable, l'étoile éjecte son enveloppe d'hydrogène par des vents et des éruptions." },
+    { n: "Étoile de Wolf-Rayet", dur: 3e5, pts: [[3.65, 5.48], [4.2, 5.45], [4.7, 5.4], [4.95, 5.35]], fx: "wr", d: 8,
+      c: [["#9a9a9a", 0.04, "cœur: C, O, Ne... jusqu'au fer"], ["#ffe600", 0.25, "couche He"], ["#00f0ff", 1, "vent violent"]], f: "fusions successives jusqu'au fer",
+      x: "Débarrassée de son hydrogène, l'étoile montre ses couches profondes, d'hélium et de carbone, à plus de 100 000 K: c'est une <b>étoile de Wolf-Rayet</b>, entourée d'une nébuleuse soufflée par son vent (2 000 km/s)." },
+    { n: "Effondrement", dur: 1, pts: [[4.95, 5.35], [5.0, 6.3], [5.0, 6.5]], fx: "supernova", d: 9,
+      c: [["#ffffff", 1, "effondrement"]], f: "effondrement du cœur",
+      x: "Le cœur de fer s'effondre. Pour une étoile aussi massive, l'étoile à neutrons formée continue d'accréter de la matière et s'effondre à son tour: la supernova peut être faible, voire absente, ou au contraire prendre la forme d'un <b>sursaut gamma</b>, le phénomène le plus lumineux de l'Univers." },
+    { n: "Trou noir", dur: 1e5, pts: [[5.0, 6.5]], fx: "trounoir", d: 9,
+      c: [["#000000", 1, "horizon"]], f: "aucune fusion",
+      x: "Il reste un <b>trou noir</b> d'une dizaine de masses solaires, dont l'horizon mesure une soixantaine de kilomètres. Rien, pas même la lumière, ne peut en sortir. C'est la fusion de deux trous noirs de ce type qu'a détectée LIGO en 2015." },
+  ] },
+};
+const P = { M: 1, coupe: true, comparaisons: true, auto: true };
+let iPh = 0, u = 0, tFx = 0;               // phase courante, avancement dans la phase (0..1), temps de l'effet
+function trajet() { return TRAJETS[P.M]; }
+function phase() { return trajet().phases[iPh]; }
+function etatHR() {          // position interpolée (log T, log L)
+  const pts = phase().pts;
+  if (pts.length === 1) return pts[0];
+  // abscisse curviligne
+  const l = [0]; for (let k = 1; k < pts.length; k++) l.push(l[k - 1] + Math.hypot(pts[k][0] - pts[k - 1][0], (pts[k][1] - pts[k - 1][1]) * 0.25));
+  const s = u * l[l.length - 1];
+  let k = 1; while (k < pts.length - 1 && l[k] < s) k++;
+  const f = (s - l[k - 1]) / Math.max(1e-9, l[k] - l[k - 1]);
+  return [pts[k - 1][0] + f * (pts[k][0] - pts[k - 1][0]), pts[k - 1][1] + f * (pts[k][1] - pts[k - 1][1])];
+}
+function age() { let a = 0; const ph = trajet().phases; for (let k = 0; k < iPh; k++) a += ph[k].dur; return a + u * ph[iPh].dur; }
+function rayon(lT, lL) { return Math.sqrt(10 ** lL) / (10 ** lT / TSOL) ** 2; }
+
+// ---------------------------------------------------------------- couleur du corps noir
+function couleurT(T) {
+  const t = T / 100; let r, g, b;
+  if (t <= 66) { r = 255; g = 99.47 * Math.log(t) - 161.12; b = t <= 19 ? 0 : 138.52 * Math.log(t - 10) - 305.04; }
+  else { r = 329.7 * Math.pow(t - 60, -0.1332); g = 288.12 * Math.pow(t - 60, -0.0755); b = 255; }
+  const c = v => Math.max(0, Math.min(255, Math.round(v)));
+  return [c(r), c(g), c(b)];
+}
+const rgb = (c, a) => `rgba(${c[0]},${c[1]},${c[2]},${a == null ? 1 : a})`;
+
+// ---------------------------------------------------------------- population de fond du diagramme HR
+const FOND = [];
+(function () {
+  const SP = [[3.48, -2.9], [3.55, -2.0], [3.6, -1.3], [3.7, -0.55], [3.76, 0], [3.85, 0.7], [4.0, 1.5], [4.2, 2.6], [4.4, 3.7], [4.6, 5.0]];
+  const interp = (x, tab) => { for (let k = 1; k < tab.length; k++) if (x <= tab[k][0]) { const f = (x - tab[k - 1][0]) / (tab[k][0] - tab[k - 1][0]); return tab[k - 1][1] + f * (tab[k][1] - tab[k - 1][1]); } return tab[tab.length - 1][1]; };
+  let graine = 7; const rnd = () => { graine = (graine * 16807) % 2147483647; return graine / 2147483647; };
+  const gau = () => Math.sqrt(-2 * Math.log(rnd() + 1e-12)) * Math.cos(6.2832 * rnd());
+  for (let k = 0; k < 1700; k++) { const x = 3.48 + 1.12 * Math.pow(rnd(), 2.2); FOND.push([x + gau() * 0.012, interp(x, SP) + gau() * 0.18]); }
+  for (let k = 0; k < 380; k++) { const x = 3.52 + rnd() * 0.18; FOND.push([x + gau() * 0.01, 0.6 + (3.72 - x) * 13 * rnd() + gau() * 0.15]); }
+  for (let k = 0; k < 90; k++) FOND.push([3.55 + rnd() * 0.95, 4.3 + rnd() * 1.3]);
+  for (let k = 0; k < 160; k++) { const x = 3.85 + rnd() * 0.7; FOND.push([x + gau() * 0.02, -3.6 + (x - 3.85) * 3.5 + gau() * 0.2]); }
+})();
+
+// ---------------------------------------------------------------- dessin
+let ech = 0;                 // log de l'échelle d'affichage (px par R☉), lissé
+let debris = [], nebu = [], poussieres = [];
+const bruit = document.createElement("canvas");
+(function () {
+  const n = 256; bruit.width = bruit.height = n; const b = bruit.getContext("2d"), im = b.createImageData(n, n);
+  const v = new Float32Array(n * n);
+  for (let o = 0; o < 4; o++) {
+    const p = 8 << o, g = new Float32Array((p + 1) * (p + 1)).map(() => Math.random());
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+      const x = i / n * p, y = j / n * p, x0 = x | 0, y0 = y | 0, fx = x - x0, fy = y - y0, sx = fx * fx * (3 - 2 * fx), sy = fy * fy * (3 - 2 * fy);
+      const a = g[y0 * (p + 1) + x0], bb = g[y0 * (p + 1) + x0 + 1], c = g[(y0 + 1) * (p + 1) + x0], d = g[(y0 + 1) * (p + 1) + x0 + 1];
+      v[j * n + i] += (a + (bb - a) * sx + (c - a) * sy + (a - bb - c + d) * sx * sy) / (1 << o);
+    }
+  }
+  for (let k = 0; k < n * n; k++) { const x = Math.max(0, Math.min(255, (v[k] - 0.55) * 160 + 128)); im.data[4 * k] = im.data[4 * k + 1] = im.data[4 * k + 2] = x; im.data[4 * k + 3] = 255; }
+  b.putImageData(im, 0, 0);
+})();
+
+function zones() {
+  const W = C.W, H = C.H, hT = 86;
+  const wE = Math.round(W * 0.56);
+  return { etoile: [0, 0, wE, H - hT], hr: [wE, 0, W - wE, H - hT], frise: [0, H - hT, W, hT] };
+}
+function dessiner(dt) {
+  C.effacer();
+  const Z = zones();
+  dessinerEtoile(Z.etoile, dt);
+  dessinerHR(Z.hr);
+  dessinerFrise(Z.frise);
+  if (hudC++ % 6 === 0) majHud();
+}
+let hudC = 0;
+
+function dessinerEtoile([x0, y0, w, h], dt) {
+  const ph = phase(), [lT, lL] = etatHR(), T = 10 ** lT;
+  let R = rayon(lT, lL);
+  const fx = ph.fx, cx = x0 + w / 2, cy = y0 + h / 2 + 20;
+  if (fx === "pulsar") R = 1.7e-5; else if (fx === "trounoir") R = 8.5e-5;
+  else if (fx === "naine") R = 0.012 * (P.M === 1 ? 1 : 0.7);
+  // échelle d'affichage : l'étoile occupe à peu près 30 % du cadre, avec un retard pour qu'on la voie grandir
+  const cible = Math.log((fx === "nebuleuse" ? 7 : Math.min(w, h) * 0.27) / R);
+  ech += (cible - ech) * Math.min(1, dt * 0.9);
+  const s = Math.exp(ech), rp = R * s;
+  // fond étoilé discret
+  ctx.save(); ctx.beginPath(); ctx.rect(x0, y0, w, h); ctx.clip();
+  // objets de comparaison
+  if (P.comparaisons && !["supernova", "pulsar", "trounoir", "nebuleuse"].includes(fx)) {
+    const ref = (r, col, lab, plein) => {
+      const px = r * s; if (px < 3 || px > Math.max(w, h) * 1.4) return;
+      ctx.strokeStyle = col; ctx.setLineDash(plein ? [] : [6, 6]); ctx.lineWidth = 1.3;
+      ctx.beginPath(); ctx.arc(cx, cy, px, 0, 6.2832); ctx.stroke(); ctx.setLineDash([]);
+      ctx.fillStyle = col; ctx.font = "12px system-ui"; ctx.textAlign = "left";
+      ctx.fillText(lab, cx + px * 0.71 + 5, cy - px * 0.71 - 4);
+    };
+    ref(1, "rgba(255,230,0,0.8)", "taille du Soleil");
+    ref(215, "rgba(0,200,255,0.75)", "orbite de la Terre");
+    ref(83, "rgba(255,150,80,0.7)", "orbite de Mercure");
+    ref(328, "rgba(255,90,90,0.65)", "orbite de Mars");
+    ref(1118, "rgba(255,180,120,0.55)", "orbite de Jupiter");
+    ref(0.00916, "rgba(60,170,255,0.85)", "taille de la Terre");
+  }
+  tFx += dt;
+  if (fx === "proto") dessinerProto(cx, cy, rp);
+  if (fx === "nebuleuse") dessinerNebuleuse(cx, cy, rp, s);
+  if (fx === "supernova") { dessinerSupernova(cx, cy, rp, w, h); ctx.restore(); return; }
+  if (fx === "pulsar") { dessinerRemnant(cx, cy, w, h); dessinerPulsar(cx, cy); ctx.restore(); return; }
+  if (fx === "trounoir") { dessinerRemnant(cx, cy, w, h, true); dessinerTN(cx, cy, Math.max(rp, 14)); ctx.restore(); return; }
+  if (fx === "wr") dessinerWR(cx, cy, rp);
+  let col = couleurT(T);
+  // pulsations
+  let rAff = rp;
+  if (fx === "cepheide") rAff *= 1 + 0.06 * Math.sin(tFx * 5);
+  if (fx === "agb") rAff *= 1 + 0.04 * Math.sin(tFx * 2.2) + 0.03 * Math.sin(tFx * 5.3);
+  if (fx === "geante" || fx === "agb" || fx === "oignon") rAff *= 1 + 0.01 * Math.sin(tFx * 1.3);
+  rAff = Math.max(rAff, fx === "naine" ? 4 : 3);
+  // halo
+  ctx.globalCompositeOperation = "lighter";
+  C.halo(cx, cy, rAff * (fx === "naine" ? 6 : 1.9), rgb(col, fx === "naine" ? 0.9 : 0.55), 1);
+  ctx.globalCompositeOperation = "source-over";
+  // disque avec assombrissement centre-bord et granulation
+  const g = ctx.createRadialGradient(cx - rAff * 0.15, cy - rAff * 0.15, rAff * 0.05, cx, cy, rAff);
+  const clair = col.map(v => Math.min(255, v + 60)), sombre = col.map(v => v * 0.45);
+  g.addColorStop(0, rgb(clair)); g.addColorStop(0.7, rgb(col)); g.addColorStop(1, rgb(sombre));
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  const irreg = (fx === "geante" || fx === "agb" || fx === "oignon") ? 0.035 : 0;
+  for (let k = 0; k <= 120; k++) {
+    const a = k / 120 * 6.2832, d = rAff * (1 + irreg * (Math.sin(3 * a + tFx * 0.7) * 0.6 + Math.sin(7 * a - tFx * 0.4) * 0.4));
+    if (k) ctx.lineTo(cx + d * Math.cos(a), cy + d * Math.sin(a)); else ctx.moveTo(cx + d * Math.cos(a), cy + d * Math.sin(a));
+  }
+  ctx.closePath(); ctx.fill();
+  if (rAff > 20 && fx !== "naine") {
+    ctx.save(); ctx.clip();
+    ctx.globalCompositeOperation = "multiply"; ctx.globalAlpha = irreg ? 0.7 : 0.45;
+    const tl = rAff * 2 * (irreg ? 1.1 : 2.4);
+    ctx.translate(cx, cy); ctx.rotate(tFx * 0.02);
+    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) ctx.drawImage(bruit, -tl / 2 + i * tl, -tl / 2 + j * tl, tl, tl);
+    ctx.restore();
+  }
+  // coupe
+  if (P.coupe && rAff > 30) dessinerCoupe(cx, cy, rAff, ph);
+  if (fx === "flash") { const a = 0.5 + 0.5 * Math.sin(tFx * 14); C.halo(cx, cy, rAff * 0.25, "rgba(255,255,200," + a + ")", 1); }
+  ctx.restore();
+}
+function dessinerCoupe(cx, cy, r, ph) {
+  const a0 = -Math.PI / 2, a1 = 0;
+  const couches = ph.c;
+  // rayons affichés : on dilate les couches internes pour qu'elles restent visibles
+  const rr = couches.map(c => Math.pow(c[1], 0.45));
+  for (let k = couches.length - 1; k >= 0; k--) {
+    const rk = r * rr[k];
+    ctx.fillStyle = couches[k][0];
+    ctx.globalAlpha = 0.92;
+    ctx.beginPath(); ctx.moveTo(cx, cy); ctx.arc(cx, cy, rk, a0, a1); ctx.closePath(); ctx.fill();
+    // relief de couche
+    const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, rk);
+    g.addColorStop(0, "rgba(255,255,255,0.25)"); g.addColorStop(1, "rgba(0,0,0,0.35)");
+    ctx.fillStyle = g; ctx.beginPath(); ctx.moveTo(cx, cy); ctx.arc(cx, cy, rk, a0, a1); ctx.closePath(); ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+  ctx.strokeStyle = "rgba(0,0,0,0.6)"; ctx.lineWidth = 1;
+  for (let k = 0; k < couches.length; k++) { ctx.beginPath(); ctx.arc(cx, cy, r * rr[k], a0, a1); ctx.stroke(); }
+  // étiquettes
+  ctx.font = "600 12.5px system-ui"; ctx.textAlign = "left";
+  const n = couches.length;
+  for (let k = 0; k < n; k++) {
+    const rIn = k ? r * rr[k - 1] : 0, rk = r * rr[k], rm = (rIn + rk) / 2;
+    const ang = -Math.PI / 4 + (k - (n - 1) / 2) * 0.0;
+    const px = cx + rm * Math.cos(-0.25 - k * 0.12), py = cy + rm * Math.sin(-0.25 - k * 0.12);
+    const lx = cx + r + 18, ly = cy - r * 0.95 + k * 19;
+    ctx.strokeStyle = "rgba(255,255,255,0.55)"; ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(lx - 4, ly - 4); ctx.stroke();
+    ctx.fillStyle = "rgba(5,3,14,0.75)"; const tw = ctx.measureText(couches[k][2]).width;
+    ctx.fillRect(lx - 3, ly - 15, tw + 8, 18);
+    ctx.fillStyle = couches[k][0] === "#000000" ? "#ccc" : couches[k][0]; ctx.fillText(couches[k][2], lx + 1, ly - 1);
+    void ang;
+  }
+}
+function dessinerProto(cx, cy, rp) {
+  // disque d'accrétion vu incliné et jets
+  if (poussieres.length < 700) for (let k = 0; k < 20; k++) poussieres.push({ r: 1.3 + Math.random() * 5, a: Math.random() * 6.28, z: (Math.random() - 0.5) * 0.15 });
+  ctx.globalCompositeOperation = "lighter";
+  const Rd = Math.max(rp, 12);
+  for (const p of poussieres) {
+    p.a += 0.02 / Math.pow(p.r, 1.5) * 3; p.r -= 0.003 * (1 / p.r);
+    if (p.r < 1.05) { p.r = 3 + Math.random() * 3.5; }
+    const x = cx + p.r * Rd * Math.cos(p.a), y = cy + p.r * Rd * 0.28 * Math.sin(p.a) + p.z * Rd;
+    ctx.fillStyle = p.r < 2 ? "rgba(255,200,120,0.55)" : "rgba(255,110,60,0.35)"; ctx.fillRect(x - 1, y - 1, 2.2, 2.2);
+  }
+  for (const sgn of [-1, 1]) {
+    const g = ctx.createLinearGradient(cx, cy, cx, cy + sgn * Rd * 7);
+    g.addColorStop(0, "rgba(0,240,255,0.7)"); g.addColorStop(1, "rgba(138,92,255,0)");
+    ctx.fillStyle = g; ctx.beginPath();
+    const fl = 0.1 * Math.sin(tFx * 3);
+    ctx.moveTo(cx - Rd * 0.15, cy); ctx.lineTo(cx - Rd * (0.7 + fl), cy + sgn * Rd * 7); ctx.lineTo(cx + Rd * (0.7 - fl), cy + sgn * Rd * 7); ctx.lineTo(cx + Rd * 0.15, cy); ctx.fill();
+  }
+  ctx.globalCompositeOperation = "source-over";
+}
+function dessinerNebuleuse(cx, cy, rp, s) {
+  // coquilles en expansion : [OIII] (cyan) à l'intérieur, Hα (rouge) et [NII] à l'extérieur
+  const age = u * 30;
+  if (nebu.length < 6000) for (let k = 0; k < 120; k++) {
+    const a = Math.random() * 6.28, b = Math.acos(2 * Math.random() - 1);
+    const v = 0.85 + 0.15 * Math.random();
+    nebu.push({ a, ct: Math.cos(b), v, c: Math.random() < 0.55 ? 0 : 1, t0: age });
+  }
+  const Rmax = Math.min(C.W * 0.56, C.H) * 0.45;
+  ctx.globalCompositeOperation = "lighter";
+  for (const p of nebu) {
+    const rr = Math.min(1, (age - p.t0) / 30 + 0.12) * Rmax * p.v * (p.c ? 1 : 0.72);
+    const elong = 1 + 0.45 * Math.abs(p.ct);
+    const x = cx + rr * Math.sqrt(1 - p.ct * p.ct) * Math.cos(p.a) * 0.9, y = cy + rr * p.ct * elong * 0.75;
+    ctx.fillStyle = p.c ? "rgba(255,50,90,0.13)" : "rgba(0,240,255,0.12)";
+    ctx.fillRect(x - 2, y - 2, 4, 4);
+  }
+  const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, Rmax * 0.8);
+  g.addColorStop(0, "rgba(0,180,255,0.18)"); g.addColorStop(0.6, "rgba(0,240,200,0.08)"); g.addColorStop(1, "rgba(0,0,0,0)");
+  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx, cy, Rmax, 0, 6.2832); ctx.fill();
+  ctx.globalCompositeOperation = "source-over";
+  void s; void rp;
+}
+function dessinerSupernova(cx, cy, rp, w, h) {
+  const v = u;    // 0..1
+  const Rm = Math.max(w, h) * 0.6;
+  if (v < 0.12) {
+    // l'étoile s'effondre puis explose
+    const k = v / 0.12;
+    const r0 = Math.max(rp, 30) * (1 - 0.15 * k);
+    C.halo(cx, cy, r0 * 2, "rgba(255,90,60,0.6)", 1);
+    ctx.fillStyle = "#ff5a3c"; ctx.beginPath(); ctx.arc(cx, cy, r0, 0, 6.2832); ctx.fill();
+    C.halo(cx, cy, r0 * 0.3 * (1 - k) + 4, "rgba(255,255,255,1)", 1);
+    ctx.fillStyle = "#fff"; ctx.font = "600 14px system-ui"; ctx.textAlign = "center";
+    ctx.fillText("le cœur de fer s'effondre...", cx, cy + r0 + 28);
+    debris = [];
+    return;
+  }
+  if (!debris.length) for (let k = 0; k < 2600; k++) {
+    const a = Math.random() * 6.2832, sp = Math.random() < 0.65 ? 0.82 + 0.18 * Math.random() : 0.2 + 0.6 * Math.random();
+    debris.push({ a, sp: sp * (1 + 0.12 * Math.sin(5 * a) + 0.06 * Math.sin(13 * a)), c: ["#ffffff", "#ffe600", "#ff6a00", "#ff2bd6", "#00f0ff", "#39ff14", "#8a5cff"][Math.floor(Math.random() * 7)] });
+  }
+  const k = (v - 0.12) / 0.88;
+  const R = Rm * (1 - Math.exp(-k * 3.2));
+  // éclair
+  const fl = Math.exp(-k * 9);
+  ctx.fillStyle = "rgba(255,255,255," + 0.9 * fl + ")"; ctx.fillRect(cx - w, cy - h, 2 * w, 2 * h);
+  ctx.globalCompositeOperation = "lighter";
+  C.halo(cx, cy, 40 + R * 0.6, "rgba(255,230,180," + (0.7 * Math.exp(-k * 2) + 0.1) + ")", 1);
+  for (const d of debris) {
+    const r = R * d.sp, x = cx + r * Math.cos(d.a), y = cy + r * Math.sin(d.a);
+    ctx.fillStyle = d.c; ctx.globalAlpha = 0.5 + 0.45 * Math.exp(-k * 2);
+    ctx.fillRect(x - 1.5, y - 1.5, 3, 3);
+  }
+  ctx.globalAlpha = 1;
+  const go = ctx.createRadialGradient(cx, cy, R * 0.8, cx, cy, R * 1.08);
+  go.addColorStop(0, "rgba(0,0,0,0)"); go.addColorStop(0.75, "rgba(0,240,255," + (0.35 * (1 - k) + 0.08) + ")"); go.addColorStop(1, "rgba(0,0,0,0)");
+  ctx.fillStyle = go; ctx.beginPath(); ctx.arc(cx, cy, R * 1.08, 0, 6.2832); ctx.fill();
+  ctx.globalCompositeOperation = "source-over";
+  ctx.fillStyle = "#fff"; ctx.font = "700 20px system-ui"; ctx.textAlign = "center";
+  if (k < 0.5) ctx.fillText("SUPERNOVA", cx, cy - 40 - R * 0.2);
+}
+function dessinerRemnant(cx, cy, w, h, faible) {
+  if (!debris.length) for (let k = 0; k < 2600; k++) {
+    const a = Math.random() * 6.2832, sp = Math.random() < 0.65 ? 0.82 + 0.18 * Math.random() : 0.2 + 0.6 * Math.random();
+    debris.push({ a, sp: sp * (1 + 0.12 * Math.sin(5 * a) + 0.06 * Math.sin(13 * a)), c: ["#ffffff", "#ffe600", "#ff6a00", "#ff2bd6", "#00f0ff", "#39ff14", "#8a5cff"][Math.floor(Math.random() * 7)] });
+  }
+  const R = Math.max(w, h) * 0.6 * (0.96 + 0.04 * u);
+  ctx.globalCompositeOperation = "lighter";
+  for (const d of debris) {
+    const r = R * d.sp, x = cx + r * Math.cos(d.a), y = cy + r * Math.sin(d.a);
+    ctx.fillStyle = d.c; ctx.globalAlpha = faible ? 0.12 : 0.28; ctx.fillRect(x - 1.5, y - 1.5, 3, 3);
+  }
+  ctx.globalAlpha = 1;
+  if (!faible) C.halo(cx, cy, R * 0.35, "rgba(120,90,255,0.25)", 1);
+  ctx.globalCompositeOperation = "source-over";
+}
+function dessinerPulsar(cx, cy) {
+  const a = tFx * 4;
+  ctx.globalCompositeOperation = "lighter";
+  for (const sg of [0, Math.PI]) {
+    const ang = a + sg, L = Math.max(C.W, C.H);
+    const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, L * 0.5);
+    g.addColorStop(0, "rgba(180,230,255,0.85)"); g.addColorStop(1, "rgba(0,240,255,0)");
+    ctx.fillStyle = g; ctx.beginPath(); ctx.moveTo(cx, cy);
+    ctx.arc(cx, cy, L * 0.5, ang - 0.08, ang + 0.08); ctx.closePath(); ctx.fill();
+  }
+  C.halo(cx, cy, 26, "rgba(200,240,255,1)", 1);
+  ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(cx, cy, 4, 0, 6.2832); ctx.fill();
+  ctx.globalCompositeOperation = "source-over";
+}
+function dessinerTN(cx, cy, r) {
+  ctx.globalCompositeOperation = "lighter";
+  const g = ctx.createRadialGradient(cx, cy, r, cx, cy, r * 3.5);
+  g.addColorStop(0, "rgba(255,200,120,0.95)"); g.addColorStop(0.2, "rgba(255,90,40,0.5)"); g.addColorStop(0.6, "rgba(255,43,214,0.15)"); g.addColorStop(1, "rgba(0,0,0,0)");
+  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx, cy, r * 3.5, 0, 6.2832); ctx.fill();
+  // disque d'accrétion vu incliné
+  for (let k = 0; k < 300; k++) {
+    const a = k / 300 * 6.2832 + tFx * 0.8, rr = r * (1.8 + 1.6 * ((k * 0.618) % 1));
+    ctx.fillStyle = "rgba(255,170,80,0.35)"; ctx.fillRect(cx + rr * Math.cos(a) - 1, cy + rr * 0.25 * Math.sin(a) - 1, 2.4, 2.4);
+  }
+  ctx.globalCompositeOperation = "source-over";
+  ctx.fillStyle = "#000"; ctx.beginPath(); ctx.arc(cx, cy, r, 0, 6.2832); ctx.fill();
+  ctx.strokeStyle = "rgba(255,230,190,0.9)"; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(cx, cy, r * 1.04, 0, 6.2832); ctx.stroke();
+}
+function dessinerWR(cx, cy, rp) {
+  ctx.globalCompositeOperation = "lighter";
+  const R = Math.max(rp, 10);
+  for (let k = 0; k < 400; k++) {
+    const a = k * 2.399, rr = R * (2 + ((k * 0.6180339 + tFx * 0.08) % 1) * 9);
+    ctx.fillStyle = k % 3 ? "rgba(0,240,255,0.25)" : "rgba(255,43,214,0.3)";
+    ctx.fillRect(cx + rr * Math.cos(a) - 1.2, cy + rr * Math.sin(a) - 1.2, 2.4, 2.4);
+  }
+  ctx.globalCompositeOperation = "source-over";
+}
+
+// ---------------------------------------------------------------- diagramme HR
+const HRX = [5.35, 3.4], HRY = [-4.5, 6.9];
+function dessinerHR([x0, y0, w, h]) {
+  const ml = 62, mr = 16, mt = 40, mb = 44;
+  const X = lt => x0 + ml + (HRX[0] - lt) / (HRX[0] - HRX[1]) * (w - ml - mr);
+  const Y = ll => y0 + h - mb - (ll - HRY[0]) / (HRY[1] - HRY[0]) * (h - mt - mb);
+  ctx.fillStyle = "rgba(10,6,22,0.9)"; ctx.fillRect(x0 + 4, y0 + 4, w - 8, h - 8);
+  ctx.strokeStyle = "rgba(255,43,214,0.4)"; ctx.strokeRect(x0 + 4.5, y0 + 4.5, w - 9, h - 9);
+  ctx.fillStyle = "#ff8cf0"; ctx.font = "600 14px system-ui"; ctx.textAlign = "left";
+  ctx.fillText("Diagramme de Hertzsprung-Russell", x0 + 14, y0 + 24);
+  // axes
+  ctx.strokeStyle = "rgba(255,255,255,0.25)"; ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.moveTo(X(HRX[0]), Y(HRY[0])); ctx.lineTo(X(HRX[1]), Y(HRY[0])); ctx.moveTo(X(HRX[0]), Y(HRY[0])); ctx.lineTo(X(HRX[0]), Y(HRY[1])); ctx.stroke();
+  ctx.font = "11px system-ui"; ctx.fillStyle = "#b9b0d8"; ctx.textAlign = "center";
+  for (const T of [100000, 40000, 20000, 10000, 6000, 3000]) {
+    const x = X(Math.log10(T)); ctx.fillText(T >= 10000 ? (T / 1000) + " 000" : T, x, Y(HRY[0]) + 15);
+    ctx.strokeStyle = "rgba(255,255,255,0.07)"; ctx.beginPath(); ctx.moveTo(x, Y(HRY[0])); ctx.lineTo(x, Y(HRY[1])); ctx.stroke();
+  }
+  ctx.fillText("température de surface (K)", x0 + ml + (w - ml - mr) / 2, Y(HRY[0]) + 32);
+  ctx.textAlign = "right";
+  for (let e = -4; e <= 6; e += 2) {
+    const y = Y(e); ctx.fillText("10", X(HRX[0]) - 14, y + 4); ctx.font = "9px system-ui"; ctx.fillText(e, X(HRX[0]) - 4, y - 2); ctx.font = "11px system-ui";
+    ctx.strokeStyle = "rgba(255,255,255,0.07)"; ctx.beginPath(); ctx.moveTo(X(HRX[0]), y); ctx.lineTo(X(HRX[1]), y); ctx.stroke();
+  }
+  ctx.save(); ctx.translate(x0 + 16, Y(1)); ctx.rotate(-Math.PI / 2); ctx.textAlign = "center"; ctx.fillText("luminosité (L☉)", 0, 0); ctx.restore();
+  // population
+  ctx.globalCompositeOperation = "lighter";
+  for (const [lt, ll] of FOND) {
+    if (lt > HRX[0] || lt < HRX[1]) continue;
+    ctx.fillStyle = rgb(couleurT(10 ** lt), 0.55); ctx.fillRect(X(lt) - 1, Y(ll) - 1, 2, 2);
+  }
+  ctx.globalCompositeOperation = "source-over";
+  ctx.font = "italic 12px system-ui"; ctx.fillStyle = "rgba(220,210,255,0.55)"; ctx.textAlign = "center";
+  ctx.save(); ctx.translate(X(4.05), Y(2.2)); ctx.rotate(0.62); ctx.fillText("séquence principale", 0, 0); ctx.restore();
+  ctx.fillText("géantes", X(3.62), Y(2.6)); ctx.fillText("supergéantes", X(3.95), Y(5.8));
+  ctx.fillText("naines blanches", X(4.25), Y(-3.1));
+  // rayons constants
+  ctx.setLineDash([2, 5]); ctx.strokeStyle = "rgba(255,255,255,0.13)";
+  ctx.font = "10px system-ui"; ctx.fillStyle = "rgba(255,255,255,0.3)";
+  for (const Rr of [0.01, 1, 100, 1000]) {
+    ctx.beginPath();
+    for (let lt = HRX[1]; lt <= HRX[0]; lt += 0.05) { const ll = 2 * Math.log10(Rr) + 4 * (lt - Math.log10(TSOL)); const y = Y(ll); if (lt === HRX[1]) ctx.moveTo(X(lt), y); else ctx.lineTo(X(lt), y); }
+    ctx.stroke();
+    const lt = 3.5, ll = 2 * Math.log10(Rr) + 4 * (lt - Math.log10(TSOL));
+    if (ll > HRY[0] && ll < HRY[1]) { ctx.textAlign = "left"; ctx.fillText("R = " + (Rr >= 1 ? Rr : fr(Rr, 2)) + " R☉", X(lt) + 3, Y(ll) - 3); }
+  }
+  ctx.setLineDash([]);
+  // Soleil
+  ctx.strokeStyle = "#ffe600"; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.arc(X(Math.log10(TSOL)), Y(0), 5, 0, 6.2832); ctx.stroke();
+  ctx.fillStyle = "#ffe600"; ctx.beginPath(); ctx.arc(X(Math.log10(TSOL)), Y(0), 1.3, 0, 6.2832); ctx.fill();
+  // trajet parcouru
+  ctx.save(); ctx.beginPath(); ctx.rect(x0 + 5, y0 + 30, w - 10, h - 35); ctx.clip();
+  const ph = trajet().phases;
+  ctx.lineWidth = 2.5; ctx.shadowBlur = 10;
+  for (let k = 0; k <= iPh; k++) {
+    const pts = ph[k].pts;
+    const col = ["#ff9a3c", "#39ff14", "#ffe600", "#ff3860", "#ffffff", "#ffe600", "#ff2bd6", "#00f0ff", "#cfe6ff"][k % 9];
+    ctx.strokeStyle = col; ctx.shadowColor = col; ctx.beginPath();
+    let fin = pts.length;
+    if (k === iPh) {
+      // jusqu'à la position actuelle
+      const cur = etatHR(); ctx.moveTo(X(pts[0][0]), Y(pts[0][1]));
+      const l = [0]; for (let j = 1; j < pts.length; j++) l.push(l[j - 1] + Math.hypot(pts[j][0] - pts[j - 1][0], (pts[j][1] - pts[j - 1][1]) * 0.25));
+      const s = u * l[l.length - 1];
+      for (let j = 1; j < pts.length && l[j] <= s; j++) ctx.lineTo(X(pts[j][0]), Y(pts[j][1]));
+      ctx.lineTo(X(cur[0]), Y(cur[1])); ctx.stroke(); fin = 0;
+    }
+    if (fin) { pts.forEach((p, j) => j ? ctx.lineTo(X(p[0]), Y(p[1])) : ctx.moveTo(X(p[0]), Y(p[1]))); ctx.stroke(); }
+  }
+  ctx.shadowBlur = 0; ctx.restore();
+  const [lt, ll] = etatHR();
+  const fx = phase().fx;
+  if (fx === "pulsar" || fx === "trounoir" || (fx === "supernova" && u > 0.15)) {
+    ctx.fillStyle = "#fff"; ctx.font = "600 12px system-ui"; ctx.textAlign = "center";
+    ctx.fillText(fx === "supernova" ? "↑ pic à ≈ 10⁹ L☉ (hors du cadre)" : fx === "pulsar" ? "étoile à neutrons: hors du diagramme" : "trou noir: hors du diagramme", X(4.3), y0 + 46);
+  } else {
+    const xx = X(lt), yy = Y(ll), p = 1 + 0.25 * Math.sin(tFx * 6);
+    C.halo(xx, yy, 16 * p, rgb(couleurT(10 ** lt), 1), 1);
+    ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(xx, yy, 3.5, 0, 6.2832); ctx.fill();
+  }
+}
+
+// ---------------------------------------------------------------- frise des phases
+let zonesFrise = [];
+function dessinerFrise([x0, y0, w, h]) {
+  const ph = trajet().phases, n = ph.length, m = 10, lw = (w - 2 * m) / n;
+  zonesFrise = [];
+  for (let k = 0; k < n; k++) {
+    const x = x0 + m + k * lw, y = y0 + 10, hh = h - 22;
+    const actif = k === iPh, fait = k < iPh;
+    ctx.fillStyle = actif ? "rgba(255,43,214,0.28)" : fait ? "rgba(0,240,255,0.1)" : "rgba(255,255,255,0.04)";
+    ctx.strokeStyle = actif ? "#ff2bd6" : "rgba(255,255,255,0.18)"; ctx.lineWidth = actif ? 2 : 1;
+    ctx.beginPath(); ctx.roundRect(x + 2, y, lw - 4, hh, 6); ctx.fill(); ctx.stroke();
+    if (actif) { ctx.fillStyle = "rgba(255,43,214,0.55)"; ctx.fillRect(x + 4, y + hh - 6, (lw - 8) * u, 4); }
+    ctx.fillStyle = actif ? "#fff" : "#cfc8e8"; ctx.font = (actif ? "700 " : "") + "12.5px system-ui"; ctx.textAlign = "center";
+    ligneCoupee(ph[k].n, x + lw / 2, y + 22, lw - 10);
+    ctx.fillStyle = actif ? "#7ff9ff" : "#8f88aa"; ctx.font = "11.5px system-ui";
+    ctx.fillText(duree(ph[k].dur), x + lw / 2, y + hh - 12);
+    zonesFrise.push([x, y, lw, hh, k]);
+  }
+}
+function ligneCoupee(txt, x, y, lmax) {
+  const mots = txt.split(" "); let l = "", ys = y;
+  const lignes = [];
+  for (const m of mots) { const e = l ? l + " " + m : m; if (ctx.measureText(e).width > lmax && l) { lignes.push(l); l = m; } else l = e; }
+  lignes.push(l);
+  lignes.slice(0, 2).forEach((s, k) => ctx.fillText(s, x, ys + k * 15));
+}
+function duree(a) {
+  if (a < 10) return "≈ 1 s";
+  if (a < 1e4) return fr(a, 0) + " ans";
+  if (a < 1e6) return fr(a / 1e3, 0) + " 000 ans";
+  if (a < 1e9) return fr(a / 1e6, a < 1e7 ? 1 : 0) + " millions d'années";
+  return fr(a / 1e9, a < 1e10 ? 1 : 0) + " milliards d'années";
+}
+function majHud() {
+  const ph = phase(), [lT, lL] = etatHR(), T = 10 ** lT, R = rayon(lT, lL), a = age();
+  let ag = a < 1e6 ? fr(a / 1e3, 0) + " 000 ans" : a < 1e9 ? fr(a / 1e6, 1) + " millions d'années" : fr(a / 1e9, 2) + " milliards d'années";
+  let lignes;
+  if (ph.fx === "pulsar") lignes = [`rayon: <span class="v">12</span> km · masse <span class="v">1,4</span> M☉ · masse volumique ≈ <span class="v">4·10<sup>17</sup></span> kg/m³ · rotation: des dizaines de tours par seconde`];
+  else if (ph.fx === "trounoir") lignes = [`masse ≈ <span class="v">10</span> M☉ · rayon de Schwarzschild 2GM/c² ≈ <span class="v">30</span> km`];
+  else if (ph.fx === "supernova") lignes = [`énergie libérée ≈ <span class="v">10<sup>46</sup></span> J, emportée à 99 % par les neutrinos · éjecta à ≈ <span class="v">10 000</span> km/s`];
+  else {
+    const Rkm = R * 696000;
+    lignes = [`T = <span class="v">${fr(T, 0)}</span> K · L = <span class="v">${lL > 2 ? fr(10 ** lL, 0) : fr(10 ** lL, lL > 0 ? 1 : 4)}</span> L☉ · R = <span class="v">${R > 10 ? fr(R, 0) : fr(R, R > 0.1 ? 2 : 4)}</span> R☉` + (R > 100 ? ` (${fr(R / 215, 1)} ua)` : R < 0.05 ? ` (${fr(Rkm, 0)} km)` : "")];
+  }
+  C.hud.innerHTML = `<span class="grand">${trajet().nom}: ${ph.n}</span><br>âge: <span class="v">${ag}</span><br>${lignes.join("<br>")}<br>énergie: <span style="color:#ffe600">${ph.f}</span>`;
+  majTexte();
+}
+let texteCourant = "";
+function majTexte() { const k = P.M + "-" + iPh; if (k !== texteCourant) { texteCourant = k; txt.innerHTML = "<b>" + phase().n + ".</b> " + phase().x; } }
+
+// ---------------------------------------------------------------- temps
+function pas(dt) {
+  V.avancer(dt);
+  const ph = phase();
+  u += dt / ph.d;
+  if (u >= 1) {
+    if (iPh < trajet().phases.length - 1 && P.auto) { iPh++; u = 0; tFx = 0; nebu = []; if (phase().fx === "supernova") debris = []; }
+    else u = 1;
+  }
+}
+function aller(k) { iPh = k; u = 0; tFx = 0; nebu = []; poussieres = []; if (phase().fx === "supernova") debris = []; }
+function recommencer() { aller(0); ech = Math.log(Math.min(C.W, C.H) * 0.15 / rayon(...etatHR())); }
+C.pointeur({ bas: (X, Y) => { for (const [x, y, w, h, k] of zonesFrise) if (X >= x && X <= x + w && Y >= y && Y <= y + h) aller(k); } });
+
+// ---------------------------------------------------------------- panneau
+C.note(C.pan, "Le destin d'une étoile est fixé par sa masse. Choisir une masse, puis suivre sa vie: aspect de l'étoile et coupe de sa structure interne (à gauche), trajet dans le diagramme de Hertzsprung-Russell (à droite). Cliquer sur une phase de la frise pour y aller.").style.fontStyle = "normal";
+const ETAPES = [
+  { t: "Une étoile comme le Soleil", M: 1, ph: 0, d: 7, x: "Une étoile naît de l'effondrement d'un nuage de gaz. Suivons une étoile de la masse du Soleil, à gauche son aspect (couleur réelle du corps noir à sa température), à droite sa position dans le <b>diagramme de Hertzsprung-Russell</b>: luminosité en fonction de la température de surface (les étoiles chaudes à gauche)." },
+  { t: "La séquence principale", M: 1, ph: 1, d: 9, x: "Pendant 90 % de leur vie, les étoiles fusionnent l'hydrogène au cœur: elles se placent sur la <b>séquence principale</b>, la diagonale du diagramme où se trouvent la plupart des étoiles. La coupe montre la structure interne: cœur, zone radiative, zone convective." },
+  { t: "Géante rouge", M: 1, ph: 3, d: 9, x: "L'hydrogène du cœur épuisé, l'étoile enfle en <b>géante rouge</b>: son rayon dépasse l'orbite de Vénus (cercles de comparaison). Elle est plus froide, donc plus rouge, mais beaucoup plus lumineuse car beaucoup plus grande (L = 4πR²σT⁴)." },
+  { t: "Fin de vie: nébuleuse planétaire", M: 1, ph: 7, d: 10, x: "Après une seconde phase de géante, l'étoile souffle son enveloppe: une <b>nébuleuse planétaire</b> illuminée par le cœur mis à nu, très chaud. Les couleurs: bleu-vert de l'oxygène ionisé, rouge de l'hydrogène." },
+  { t: "Naine blanche", M: 1, ph: 8, d: 8, x: "Il reste une <b>naine blanche</b> de la taille de la Terre, qui descend lentement en bas du diagramme en se refroidissant. Ce sera le destin du Soleil, dans environ 7 milliards d'années." },
+  { t: "Une étoile massive", M: 15, ph: 1, d: 8, x: "Une étoile de 15 M☉ est bleue, 20 000 fois plus lumineuse que le Soleil, et vit mille fois moins longtemps: plus une étoile est massive, plus elle brûle vite son combustible." },
+  { t: "Supergéante rouge", M: 15, ph: 2, d: 8, x: "Devenue <b>supergéante rouge</b> (comme Bételgeuse, dans Orion), elle déborderait de l'orbite de Mars." },
+  { t: "La pelure d'oignon", M: 15, ph: 3, d: 10, x: "Au cœur, les fusions s'enchaînent: hélium, carbone, néon, oxygène, silicium, de plus en plus vite, jusqu'au <b>fer</b>, le noyau le plus stable, dont la fusion ne libère plus d'énergie. La coupe montre la structure en couches (dilatée: le cœur ne fait que quelques milliers de kilomètres)." },
+  { t: "Supernova!", M: 15, ph: 4, d: 10, x: "Le cœur de fer s'effondre en une fraction de seconde et l'étoile explose: une <b>supernova</b>. L'explosion fabrique et disperse les éléments lourds: le calcium de nos os et le fer de notre sang ont été fabriqués dans des étoiles." },
+  { t: "Pulsar", M: 15, ph: 5, d: 9, x: "Au centre reste une <b>étoile à neutrons</b>, de la taille d'une ville, qui tourne très vite: un pulsar. Avec une étoile encore plus massive (choisir 30 M☉), le reste s'effondre en <b>trou noir</b>." },
+];
+function appliquer(e) { choisirM(e.M, false); aller(e.ph); C.lecture = true; C.majLecture(); P.auto = true; cAuto.checked = true; }
+const V = Visite(C, ETAPES, appliquer);
+V.bouton();
+const s1 = C.section("Masse initiale de l'étoile");
+const rM = C.radios(s1, [[1, "1 M☉ (comme le Soleil)"], [5, "5 M☉"], [15, "15 M☉"], [30, "30 M☉"]], P, "M", () => choisirM(P.M, true));
+function choisirM(M, relancer) { P.M = M; rM.fixer(M); if (relancer !== false) recommencer(); else recommencer(); }
+const sPh = C.section("Phase en cours");
+const txt = C.texte(sPh, "");
+const bP = C.boutons(sPh);
+C.bouton(bP, "◀ Phase précédente", () => aller(Math.max(0, iPh - 1))).classList.add("petit");
+C.bouton(bP, "Phase suivante ▶", () => aller(Math.min(trajet().phases.length - 1, iPh + 1))).classList.add("petit");
+const cAuto = C.caseC(sPh, "Enchaîner automatiquement les phases", P, "auto");
+const s2 = C.section("Affichage");
+C.caseC(s2, "Vue en coupe (structure interne)", P, "coupe");
+C.caseC(s2, "Tailles de comparaison (Soleil, orbites, Terre)", P, "comparaisons");
+C.note(s2, "La durée d'affichage de chaque phase ne reflète pas sa durée réelle (indiquée dans la frise). Dans la coupe, les couches internes sont dilatées pour rester visibles.");
+C.temps(recommencer, { vmax: 4 });
+const q = Comprendre(C);
+q("Le diagramme de Hertzsprung-Russell",
+  "En abscisse, la température de surface T, <b>croissante vers la gauche</b> (convention historique: l'abscisse était le type spectral). En ordonnée, la luminosité L (puissance rayonnée), en échelle logarithmique. Une étoile rayonne à peu près comme un corps noir:" +
+  "<span class='fbloc'>L = 4π R² σ T⁴</span>" +
+  "donc les étoiles de même rayon sont sur des droites de pente 4 (pointillés). La couleur de l'étoile suit la loi de Wien, <span class='f'>λ<sub>max</sub> T = 2,9·10<sup>−3</sup> m·K</span>: rouge vers 3 000 K, blanche vers 6 000 K, bleue au-delà de 10 000 K.");
+q("D'où vient l'énergie?",
+  "Fusionner 4 noyaux d'hydrogène en un noyau d'hélium libère l'énergie de masse correspondant au défaut de masse, environ 0,7 % de la masse: <span class='f'>4 ¹H → ⁴He + 2 e⁺ + 2 ν + 26,7 MeV</span>. " +
+  "Le Soleil convertit ainsi 4 millions de tonnes de matière en énergie chaque seconde (L☉ = 3,8·10<sup>26</sup> W). La fusion n'est possible qu'à très haute température (15 millions de kelvins), pour que les noyaux franchissent la répulsion coulombienne, par effet tunnel.");
+q("Pourquoi les étoiles massives vivent-elles moins longtemps?",
+  "La réserve d'énergie est proportionnelle à la masse M, mais sur la séquence principale la luminosité croît beaucoup plus vite, à peu près comme L ∝ M<sup>3,5</sup>. La durée de vie varie donc comme" +
+  "<span class='fbloc'>τ ∝ M/L ∝ M<sup>−2,5</sup> ,&nbsp; soit τ ≈ 10<sup>10</sup> ans × (M/M☉)<sup>−2,5</sup></span>" +
+  "10 milliards d'années pour le Soleil, une dizaine de millions d'années pour 15 M☉, mille milliards d'années pour une naine rouge de 0,2 M☉ (aucune n'est encore morte).");
+q("Équilibre et dégénérescence",
+  "Une étoile est en équilibre hydrostatique: en chaque point, le gradient de pression compense le poids, <span class='f'>dP/dr = −ρ G m(r)/r²</span>. Quand la fusion s'arrête, le cœur se contracte et chauffe, ce qui peut allumer la fusion suivante." +
+  "<br>Dans une naine blanche, la matière est si dense que les électrons, qui obéissent au principe d'exclusion de Pauli, occupent des états de grande quantité de mouvement même à température nulle: cette <b>pression de dégénérescence</b> soutient l'étoile. Elle ne suffit plus au-delà de 1,4 M☉ (<b>limite de Chandrasekhar</b>): le cœur de fer d'une étoile massive s'effondre alors en étoile à neutrons, soutenue par la dégénérescence des neutrons, ou en trou noir.");
+q("Nous sommes des poussières d'étoiles",
+  "Le Big Bang n'a produit que de l'hydrogène, de l'hélium et un peu de lithium. Le carbone, l'azote et l'oxygène sont fabriqués dans les étoiles et dispersés par les vents des géantes et les nébuleuses planétaires; le silicium, le calcium et le fer par les étoiles massives et les supernovae; une grande partie des éléments plus lourds que le fer (or, platine, uranium) par les fusions d'étoiles à neutrons et les supernovae. Le Soleil et la Terre se sont formés à partir de gaz enrichi par des générations d'étoiles disparues.");
+C.ajuster();
+recommencer();
+C.demarrer(pas, dessiner);
+</script>
+<script src="mobile.js"></script>
+</body>
+</html>

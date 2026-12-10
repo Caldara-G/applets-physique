@@ -1,0 +1,256 @@
+<!doctype html>
+<html lang="fr" data-domaine="complements">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rayonnement d'une charge accélérée — MP* Malherbe</title>
+<link rel="stylesheet" href="complements.css">
+<link rel="stylesheet" href="domaines.css">
+<style>
+#hud { max-width: 55%; }
+</style>
+</head>
+<body>
+<script src="complements.js"></script>
+<script src="visite.js"></script>
+<script>
+"use strict";
+/* Lignes de champ électrique d'une charge ponctuelle en mouvement quelconque (construction de Purcell généralisée) :
+   la ligne repérée par l'angle θ' (dans le référentiel propre de la charge) passe, à l'instant t, par les points
+     r(t') + c (t − t') n(t'),  pour tous les instants d'émission t' < t,
+   où n(t') se déduit de θ' par l'aberration relativiste avec la vitesse v(t'). Une accélération brève crée un « pli »
+   transverse qui s'éloigne à la vitesse c : c'est l'onde rayonnée.
+   Couleurs du fond : champ de rayonnement (formule de Liénard-Wiechert), multiplié par la distance R au point d'émission :
+     E_rad = q/(4πε₀c²) · n ∧ ((n − β) ∧ dβ/dt) / ((1 − n·β)³ R).
+   Unités : c = 1. */
+const C = Cadre("Rayonnement d'une charge accélérée", "Charge accélérée");
+const ctx = C.ctx, el = C.el, fr = C.fr;
+const P = { sc: "arret", beta: 0.5, nl: 36, fond: true, compense: true, gain: 1, fleches: true, vitesse: 1 };
+const DT = 0.01, HMAX = 46, LV = 11;           // pas d'échantillonnage, durée d'historique, demi-hauteur de la vue
+let H, t, souris = { x: 0, y: 0, actif: false }, etatS = null;
+
+// ---------------------------------------------------------------- mouvements
+const lisse = u => u <= 0 ? 0 : u >= 1 ? 1 : u * u * (3 - 2 * u);
+function primLisse(u) { u = Math.max(0, Math.min(1, u)); return u * u * u - u * u * u * u / 2; }      // ∫₀ᵘ lisse
+const SCENARIOS = {
+  arret: { nom: "Arrêt brusque (freinage)", pos: t => {
+    const b = P.beta, tau = 0.5, t0 = 3, xf = 0;
+    // v = b pour t < t0, puis décroît en douceur jusqu'à 0 en τ
+    const xa = xf - b * tau / 2;           // position quand le freinage commence
+    if (t < t0) return [xa + b * (t - t0), 0];
+    return [xa + b * tau * ((Math.min(t - t0, tau) / tau) - primLisse((t - t0) / tau)) + 0, 0];
+  }, duree: 40 },
+  demarrage: { nom: "Démarrage brusque", pos: t => {
+    const b = P.beta, tau = 0.5, t0 = 3, x0 = -6;
+    if (t < t0) return [x0, 0];
+    return [x0 + b * tau * primLisse((t - t0) / tau) + b * Math.max(0, t - t0 - tau) * 1, 0];
+  }, duree: () => 3.5 + 17 / P.beta },
+  allerRetour: { nom: "Coup de raquette (aller et retour)", pos: t => {
+    const b = P.beta, tau = 0.6, t0 = 3;
+    // vitesse : 0 → +b → −b → 0 sous forme de deux impulsions
+    const v = u => b * (lisse(u / tau) - 2 * lisse((u - 2.2) / tau) + lisse((u - 4.4) / tau));
+    let x = 0; const n = 200, du = Math.max(0, t - t0) / n; for (let k = 0; k < n; k++) x += v((k + 0.5) * du) * du;
+    return [x - 1.0, 0];
+  }, duree: 40 },
+  oscillation: { nom: "Oscillation (antenne)", pos: t => { const A = 0.7, w = P.beta / A; return [0, A * Math.sin(w * t)]; }, duree: 1e9 },
+  circulaire: { nom: "Mouvement circulaire (synchrotron)", pos: t => { const R = 1.6, w = P.beta / R; return [R * Math.cos(w * t), R * Math.sin(w * t)]; }, duree: 1e9 },
+  uniforme: { nom: "Mouvement rectiligne uniforme", pos: t => [-10 + P.beta * (t + 6), 0], duree: () => 24 / P.beta - 6 },
+  souris: { nom: "Charge guidée par la souris", pos: null, duree: 1e9 },
+};
+function etatAnalytique(sc, tt) {
+  const f = SCENARIOS[sc].pos, h = 1e-3;
+  const p0 = f(tt), pm = f(tt - h), pp = f(tt + h);
+  return [p0[0], p0[1], (pp[0] - pm[0]) / (2 * h), (pp[1] - pm[1]) / (2 * h), (pp[0] - 2 * p0[0] + pm[0]) / (h * h), (pp[1] - 2 * p0[1] + pm[1]) / (h * h)];
+}
+// ---------------------------------------------------------------- historique
+function recommencer() {
+  const n = Math.round(HMAX / DT);
+  H = { n, i0: 0, len: 0, t: new Float64Array(n), x: new Float64Array(n), y: new Float64Array(n), vx: new Float64Array(n), vy: new Float64Array(n), ax: new Float64Array(n), ay: new Float64Array(n) };
+  t = 0;
+  if (P.sc === "souris") etatS = { x: 0, y: 0, vx: 0, vy: 0, ax: 0, ay: 0 };
+  // passé : la charge suivait déjà son mouvement (ou était au repos)
+  for (let k = n - 1; k >= 0; k--) ajouter(-k * DT);
+  effacer = true;
+}
+let effacer = true;
+function ajouter(tt) {
+  let e;
+  if (P.sc === "souris") {
+    if (tt <= 0 || !etatS) e = [0, 0, 0, 0, 0, 0];
+    else {
+      // la charge est attirée vers la souris, avec une vitesse limitée à βmax c
+      const s = etatS, k = 9, amort = 5.5;
+      let ax = souris.actif ? k * (souris.x - s.x) - amort * s.vx : -amort * s.vx, ay = souris.actif ? k * (souris.y - s.y) - amort * s.vy : -amort * s.vy;
+      let vx = s.vx + ax * DT, vy = s.vy + ay * DT;
+      const v = Math.hypot(vx, vy), vm = P.beta;
+      if (v > vm) { vx *= vm / v; vy *= vm / v; ax = (vx - s.vx) / DT; ay = (vy - s.vy) / DT; }
+      s.x += vx * DT; s.y += vy * DT; s.vx = vx; s.vy = vy; s.ax = ax; s.ay = ay;
+      e = [s.x, s.y, vx, vy, ax, ay];
+    }
+  } else e = etatAnalytique(P.sc, tt);
+  const i = (H.i0 + H.len) % H.n;
+  if (H.len < H.n) H.len++; else H.i0 = (H.i0 + 1) % H.n;
+  H.t[i] = tt; H.x[i] = e[0]; H.y[i] = e[1]; H.vx[i] = e[2]; H.vy[i] = e[3]; H.ax[i] = e[4]; H.ay[i] = e[5];
+}
+const idx = k => (H.i0 + k) % H.n;        // k = 0 : le plus ancien ; k = len − 1 : le plus récent
+// instant retardé pour un point (x, y) : t − t_r = |x − r(t_r)|  (dichotomie sur l'historique)
+function retarde(x, y) {
+  let lo = 0, hi = H.len - 1;
+  const f = k => { const j = idx(k); return (t - H.t[j]) - Math.hypot(x - H.x[j], y - H.y[j]); };
+  if (f(lo) < 0) return -1;
+  while (hi - lo > 1) { const m = (lo + hi) >> 1; if (f(m) > 0) lo = m; else hi = m; }
+  return idx(hi);
+}
+
+// ---------------------------------------------------------------- rendu
+function geom() { const s = C.H / 2 / LV; return { s, X: x => C.W / 2 + x * s, Y: y => C.H / 2 - y * s, x: X => (X - C.W / 2) / s, y: Y => -(Y - C.H / 2) / s }; }
+const off = document.createElement("canvas"), oc = off.getContext("2d");
+let img = null, RES = 4;
+C.surRedim(() => { RES = C.W > 1100 ? 4 : 3; off.width = Math.ceil(C.W / RES); off.height = Math.ceil(C.H / RES); img = oc.createImageData(off.width, off.height); });
+function dessinerFond(G) {
+  const w = off.width, h = off.height, d = img.data, g = P.gain * 0.9;
+  for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
+    const x = G.x((i + 0.5) * RES), y = G.y((j + 0.5) * RES), p = (j * w + i) * 4;
+    const k = retarde(x, y);
+    let v = 0;
+    if (k >= 0) {
+      const dx = x - H.x[k], dy = y - H.y[k], R = Math.hypot(dx, dy) + 1e-9, nx = dx / R, ny = dy / R;
+      const bx = H.vx[k], by = H.vy[k], ux = nx - bx, uy = ny - by;
+      const w3 = ux * H.ay[k] - uy * H.ax[k], den = 1 - nx * bx - ny * by;
+      v = Math.abs(w3) / (den * den * den);
+      if (!P.compense) v /= Math.max(R, 0.5) / 3;
+      // près de la charge, le champ de rayonnement n'est pas séparé du champ coulombien : on estompe
+      v *= lisse(R / 0.8);
+    }
+    const u = 1 - Math.exp(-v * g * 0.6);
+    // palette : noir → violet → magenta → orange → jaune
+    d[p] = 255 * Math.min(1, u * 1.6); d[p + 1] = 255 * Math.max(0, u * 1.4 - 0.55) + 30 * u; d[p + 2] = 255 * Math.min(1, u * 2.2) * (1 - u * 0.7) + 40 * u * u;
+    d[p + 3] = 255;
+  }
+  oc.putImageData(img, 0, 0);
+  ctx.imageSmoothingEnabled = true; ctx.drawImage(off, 0, 0, w * RES, h * RES);
+}
+function dessinerLignes(G) {
+  const diag = Math.hypot(C.W, C.H) / G.s * 0.62, pasL = 4;
+  ctx.lineWidth = 1.4; ctx.strokeStyle = "rgba(0,240,255,0.85)"; ctx.shadowColor = "#00f0ff"; ctx.shadowBlur = 6;
+  const N = P.nl;
+  for (let l = 0; l < N; l++) {
+    const thp = (l + 0.5) / N * 2 * Math.PI;
+    ctx.beginPath();
+    let premier = true;
+    for (let k = H.len - 1; k >= 0; k -= (k === H.len - 1 ? 1 : pasL)) {
+      const j = idx(k), b = Math.hypot(H.vx[j], H.vy[j]), r = t - H.t[j];
+      let ang = thp;
+      if (b > 1e-6) {
+        const psi = Math.atan2(H.vy[j], H.vx[j]), tp = thp - psi, g = 1 / Math.sqrt(1 - b * b);
+        const c = Math.cos(tp), cs = (c + b) / (1 + b * c), sn = Math.sin(tp) / (g * (1 + b * c));
+        ang = psi + Math.atan2(sn, cs);
+      }
+      const x = H.x[j] + r * Math.cos(ang), y = H.y[j] + r * Math.sin(ang);
+      if (premier) { ctx.moveTo(G.X(x), G.Y(y)); premier = false; } else ctx.lineTo(G.X(x), G.Y(y));
+      if (r > diag) break;
+    }
+    ctx.stroke();
+  }
+  ctx.shadowBlur = 0;
+}
+let hudC = 0;
+function dessiner() {
+  const G = geom();
+  if (P.fond) dessinerFond(G); else C.effacer();
+  dessinerLignes(G);
+  // la charge
+  const j = idx(H.len - 1), X = G.X(H.x[j]), Y = G.Y(H.y[j]);
+  C.halo(X, Y, 22, "rgba(255,60,90,1)", 1);
+  ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(X, Y, 6, 0, 6.2832); ctx.fill();
+  ctx.fillStyle = "#ff3860"; ctx.font = "700 11px system-ui"; ctx.textAlign = "center"; ctx.fillText("+", X, Y + 4);
+  if (P.fleches) {
+    const fl = (vx, vy, k, col, lab) => {
+      const L = Math.hypot(vx, vy) * k; if (L < 4) return;
+      const ux = vx / Math.hypot(vx, vy), uy = vy / Math.hypot(vx, vy), X2 = X + ux * L, Y2 = Y - uy * L;
+      ctx.strokeStyle = col; ctx.fillStyle = col; ctx.lineWidth = 2.5;
+      ctx.beginPath(); ctx.moveTo(X, Y); ctx.lineTo(X2, Y2); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(X2, Y2); ctx.lineTo(X2 - 9 * ux - 5 * uy, Y2 + 9 * uy - 5 * ux); ctx.lineTo(X2 - 9 * ux + 5 * uy, Y2 + 9 * uy + 5 * ux); ctx.fill();
+      ctx.font = "600 13px system-ui"; ctx.fillText(lab, X2 + 12 * ux, Y2 - 12 * uy);
+    };
+    fl(H.vx[j], H.vy[j], 120, "#39ff14", "v");
+    const a = Math.hypot(H.ax[j], H.ay[j]);
+    if (a > 1e-3) fl(H.ax[j] / a * Math.min(1.2, 0.25 + Math.log10(1 + a) * 0.6), H.ay[j] / a * Math.min(1.2, 0.25 + Math.log10(1 + a) * 0.6), 80, "#ffe600", "a");
+  }
+  if (P.sc === "souris" && souris.actif) { const G2 = geom(); ctx.strokeStyle = "rgba(255,255,255,0.4)"; ctx.setLineDash([3, 4]); ctx.beginPath(); ctx.arc(G2.X(souris.x), G2.Y(souris.y), 9, 0, 6.2832); ctx.stroke(); ctx.setLineDash([]); }
+  if (hudC++ % 6 === 0) majHud();
+}
+function majHud() {
+  const j = idx(H.len - 1), b = Math.hypot(H.vx[j], H.vy[j]), g = 1 / Math.sqrt(1 - Math.min(0.9999, b * b)), a = Math.hypot(H.ax[j], H.ay[j]);
+  // puissance de Liénard (unités q²/(6πε₀c³) = 1, c = 1) : γ⁶ (a² − |β ∧ a|²)
+  const bxa = H.vx[j] * H.ay[j] - H.vy[j] * H.ax[j], Pl = g ** 6 * (a * a - bxa * bxa);
+  const etat = a > 0.02 ? "<span style='color:#ffe600'>la charge accélère: elle rayonne</span>" : b > 0.01 ? "vitesse constante: pas de rayonnement" : "au repos: champ coulombien";
+  C.hud.innerHTML = `<span class="grand">${SCENARIOS[P.sc].nom}</span><br>${etat}<br>β = v/c = <span class="v">${fr(b, 2)}</span> · γ = <span class="v">${fr(g, 2)}</span> · puissance rayonnée (Liénard) ∝ <span class="v">${fr(Pl, 2)}</span>`;
+}
+// ---------------------------------------------------------------- temps
+function pas(dt) {
+  V.avancer(dt);
+  const T = dt * 2.2 * P.vitesse, n = Math.max(1, Math.round(T / DT));
+  for (let k = 0; k < n; k++) { t += DT; ajouter(t); }
+  const D = SCENARIOS[P.sc].duree; if (t > (typeof D === "function" ? D() : D)) recommencer();
+}
+C.pointeur({
+  bas: (X, Y) => { const G = geom(); souris = { x: G.x(X), y: G.y(Y), actif: true }; if (P.sc !== "souris") { rSc.fixer("souris"); recommencer(); } },
+  glisse: (X, Y) => { const G = geom(); souris.x = G.x(X); souris.y = G.y(Y); },
+  survol: (X, Y) => { if (P.sc === "souris") { const G = geom(); souris.x = G.x(X); souris.y = G.y(Y); souris.actif = true; } },
+});
+
+// ---------------------------------------------------------------- panneau
+C.note(C.pan, "Les lignes de champ électrique d'une charge en mouvement. Quand la charge accélère, un pli se forme sur les lignes et s'éloigne à la vitesse de la lumière: c'est une onde électromagnétique. Le fond coloré montre l'intensité du champ rayonné. Cliquer dans la vue pour guider la charge avec la souris.").style.fontStyle = "normal";
+const ETAPES = [
+  { t: "Une charge au repos, puis en mouvement uniforme", sc: "uniforme", beta: 0.6, d: 10,
+    x: "Au repos, les lignes de champ d'une charge sont des droites qui partent radialement (champ coulombien). En mouvement uniforme, elles restent droites et pointent vers la position <b>actuelle</b> de la charge, mais elles se resserrent dans la direction perpendiculaire au mouvement (effet relativiste, d'autant plus marqué que v est proche de c). Pas de fond coloré: une charge à vitesse constante <b>ne rayonne pas</b>." },
+  { t: "Un arrêt brusque", sc: "arret", beta: 0.5, d: 12,
+    x: "La charge roule à v = 0,5c puis s'arrête en un court instant. L'information « la charge s'est arrêtée » se propage à la vitesse c: à l'intérieur d'un cercle de rayon c(t − t<sub>arrêt</sub>), les lignes partent de la charge immobile; à l'extérieur, elles pointent encore vers l'endroit où elle serait si elle avait continué. Pour raccorder les deux, chaque ligne fait un <b>pli</b>, presque perpendiculaire à la direction de propagation: c'est le <b>champ rayonné</b>." },
+  { t: "Un rayonnement en sin²θ", sc: "arret", beta: 0.3, d: 12,
+    x: "Le pli est le plus marqué perpendiculairement à l'accélération et disparaît dans sa direction: le champ rayonné est proportionnel à <b>a sin θ</b>, et la puissance rayonnée par unité d'angle solide à a² sin²θ (formule de Larmor). Il décroît en 1/r, alors que le champ coulombien décroît en 1/r²: loin de la charge, le rayonnement l'emporte. C'est le <b>rayonnement de freinage</b> (Bremsstrahlung), utilisé dans les tubes à rayons X." },
+  { t: "Une antenne", sc: "oscillation", beta: 0.35, d: 12,
+    x: "Une charge qui oscille, comme les électrons d'une antenne: les lignes de champ ondulent et une onde sinusoïdale s'éloigne. On retrouve l'indicatrice du <b>dipôle rayonnant</b>: rien dans l'axe de l'oscillation (verticale), un maximum dans le plan perpendiculaire. La longueur d'onde est c fois la période." },
+  { t: "Mouvement circulaire lent", sc: "circulaire", beta: 0.2, d: 10,
+    x: "Une charge en mouvement circulaire est accélérée en permanence (accélération centripète): elle rayonne continuellement, en spirale. C'est le <b>rayonnement cyclotron</b>, à la fréquence de rotation. C'est pour cela que le modèle planétaire de l'atome est instable: l'électron devrait perdre son énergie en 10<sup>−11</sup> s." },
+  { t: "Rayonnement synchrotron", sc: "circulaire", beta: 0.85, d: 14,
+    x: "À vitesse relativiste, le rayonnement se concentre dans un <b>pinceau étroit</b> dirigé vers l'avant (angle de l'ordre de 1/γ), comme le faisceau d'un phare qui balaie l'espace: un observateur reçoit de brefs éclairs, riches en hautes fréquences. Les <b>synchrotrons</b> (le SOLEIL, à Saclay) utilisent des électrons de quelques GeV pour produire des rayons X intenses. Les pulsars et les jets des quasars rayonnent ainsi." },
+  { t: "À vous de jouer", sc: "souris", beta: 0.7, d: 10,
+    x: "La charge suit maintenant la souris (sa vitesse reste inférieure à 0,7c). Faites-la secouer: chaque accélération envoie une impulsion lumineuse. Immobile, elle ne rayonne plus." },
+];
+function appliquer(e) { if (e.beta) cB.fixer(e.beta); rSc.fixer(e.sc); recommencer(); C.lecture = true; C.majLecture(); }
+const V = Visite(C, ETAPES, appliquer);
+V.bouton();
+const s1 = C.section("Mouvement de la charge");
+const rSc = C.radios(s1, Object.entries(SCENARIOS).map(([k, v]) => [k, v.nom]), P, "sc", recommencer);
+const cB = C.curseur(s1, "Vitesse maximale β = v/c", P, "beta", 0.05, 0.95, 0.01, v => fr(v, 2), recommencer);
+const s2 = C.section("Affichage");
+C.curseur(s2, "Nombre de lignes de champ", P, "nl", 8, 72, 2, v => v);
+C.caseC(s2, "Fond: champ rayonné", P, "fond");
+C.caseC(s2, "Compenser la décroissance en 1/R", P, "compense");
+C.curseur(s2, "Intensité du fond", P, "gain", 0.1, 5, 0.1, v => "×" + fr(v, 1));
+C.caseC(s2, "Vecteurs vitesse et accélération", P, "fleches");
+C.curseur(s2, "Vitesse de la simulation", P, "vitesse", 0.1, 3, 0.05, v => "×" + fr(v, 2));
+C.temps(recommencer, { vitesse: false });
+const q = Comprendre(C);
+q("Le pli des lignes de champ (Purcell)",
+  "Une charge q roule à la vitesse v, puis s'arrête pendant la courte durée τ, à l'instant t = 0. À l'instant t, un observateur situé à plus de ct de la charge ne peut pas encore « savoir » qu'elle s'est arrêtée: il voit le champ d'une charge en mouvement uniforme. À moins de c(t − τ), il voit le champ coulombien de la charge immobile. Les lignes de champ, continues (div E = 0 dans le vide), se raccordent dans une coquille d'épaisseur cτ." +
+  "<br>Dans cette coquille, le champ a une composante <b>transverse</b> E<sub>θ</sub>, et le rapport E<sub>θ</sub>/E<sub>r</sub> est le rapport des longueurs (vt sin θ)/(cτ). Avec E<sub>r</sub> = q/(4πε₀(ct)²) et a = v/τ:" +
+  "<span class='fbloc'>E<sub>θ</sub> = q a sin θ / (4πε₀ c² r)</span>" +
+  "C'est le champ de rayonnement: en 1/r, perpendiculaire à la direction de propagation, proportionnel à l'accélération.");
+q("La formule de Larmor",
+  "Le champ rayonné s'accompagne d'un champ magnétique B = E/c, et le vecteur de Poynting vaut <span class='f'>Π = E²/(μ₀c)</span>, en q²a²sin²θ/r². Intégré sur une sphère, il donne la puissance rayonnée:" +
+  "<span class='fbloc'>𝒫 = q² a² / (6π ε₀ c³)</span>" +
+  "indépendante de r: l'énergie part vraiment à l'infini. Pour un dipôle oscillant p = qa₀cos ωt, on retrouve la puissance moyenne <span class='f'>⟨𝒫⟩ = p₀² ω⁴/(12π ε₀ c³)</span> du dipôle rayonnant du cours.");
+q("Le cas relativiste",
+  "Pour une vitesse proche de c, la formule de Liénard généralise celle de Larmor: <span class='f'>𝒫 = q²γ⁶(a² − |β⃗ ∧ a⃗|²)/(6πε₀c³)</span>. Le facteur 1/(1 − n⃗·β⃗)³ du champ de Liénard-Wiechert concentre le rayonnement vers l'avant: c'est le <b>pinceau synchrotron</b>, d'ouverture angulaire 1/γ. " +
+  "Les lignes de champ dessinées ici sont construites exactement: chaque ligne est l'ensemble des points r(t') + c(t − t')n(t'), la direction n se déduisant, par l'aberration relativiste, de la direction de la ligne dans le référentiel où la charge est momentanément au repos.");
+q("Pourquoi l'atome de Bohr pose problème",
+  "Un électron en orbite circulaire autour d'un proton a une accélération v²/r: d'après la formule de Larmor, il devrait rayonner et perdre son énergie, spiralant vers le noyau en une dizaine de picosecondes. La stabilité des atomes est l'un des faits qui ont imposé la mécanique quantique: dans un état stationnaire, la densité de probabilité de l'électron ne dépend pas du temps, et l'atome ne rayonne pas (voir l'applet sur les orbitales de l'atome d'hydrogène).");
+C.ajuster();
+recommencer();
+C.demarrer(pas, dessiner);
+</script>
+<script src="mobile.js"></script>
+</body>
+</html>
