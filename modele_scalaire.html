@@ -390,10 +390,10 @@ const ETAPES = [
     "<b>Théorème de Malus</b>: après un nombre quelconque de réflexions et de réfractions, les rayons issus d'une source ponctuelle sont <b>orthogonaux aux surfaces d'onde</b>.<br>" +
     "D'où l'importance d'une source <b>ponctuelle</b>." },
   { titre: "Foyer d'une lentille: onde plane", texte:
-    "S est au <b>foyer objet</b> d'une lentille convergente: après la lentille, les rayons sont parallèles à l'axe et, d'après Malus, les surfaces d'onde sont des <b>plans</b> orthogonaux à l'axe.<br>" +
-    "Pour deux points A et B d'un même plan: <b>(SA) = (SB)</b>. Le rayon incliné parcourt une longueur géométrique plus grande (≈ h²/2f'), compensée par une plus faible épaisseur de verre traversée: (n − 1) e(h) diminue de h²/2f'." },
+    "S est au <b>foyer objet</b> d'une lentille convergente: les rayons sont réfractés à l'entrée puis à la sortie de la lentille (lois de Descartes) et ressortent parallèles à l'axe; d'après Malus, les surfaces d'onde sont des <b>plans</b> orthogonaux à l'axe.<br>" +
+    "Pour deux points A et B d'un même plan: <b>(SA) = (SB)</b>. Le rayon incliné parcourt une longueur géométrique plus grande (≈ h²/2f'), compensée par une plus faible épaisseur de verre traversée.<br><i>Lentille du schéma: face d'entrée sphérique, face de sortie calculée pour que le stigmatisme soit rigoureux.</i>" },
   { titre: "Points conjugués", texte:
-    "S a pour image S' à travers la lentille: après la lentille, l'onde est <b>sphérique convergente</b> vers S', puis <b>sphérique divergente</b> à partir de S' (avec un déphasage supplémentaire de π au passage par le point de convergence).<br>" +
+    "S a pour image S' à travers la lentille: les rayons, réfractés sur les deux faces, convergent vers S': après la lentille, l'onde est <b>sphérique convergente</b> vers S', puis <b>sphérique divergente</b> à partir de S' (avec un déphasage supplémentaire de π au passage par le point de convergence).<br>" +
     "<b>Stigmatisme</b>: le chemin optique <b>(SS') est le même pour tous les rayons</b> allant de S à S'." },
 ];
 
@@ -450,11 +450,22 @@ function verre(ctx, X, poly) { ctx.save(); ctx.fillStyle = nc("rgba(144,202,249,
   poly.forEach((P, i) => { const Q = X(P); i ? ctx.lineTo(Q[0], Q[1]) : ctx.moveTo(Q[0], Q[1]); }); ctx.closePath(); ctx.fill(); ctx.stroke(); ctx.restore(); }
 function etiquette(ctx, X, P, t, coul, dx, dy) { const Q = X(P); point(ctx, Q, "", coul, 0, 0, 4); txt(ctx, Q[0] + (dx || 0), Q[1] + (dy || 0), t, coul, "bold 15px system-ui"); }
 
-/** épaisseur de lentille e(h) telle que le chemin optique de S (à dS devant) à S' (dS' derrière, Infinity: plan) soit constant */
-function profilLentille(dS, dSp, hmax, emin) {
-  const g = (e, h) => Math.hypot(dS - e / 2, h) + p.n * e + (isFinite(dSp) ? Math.hypot(dSp - e / 2, h) : -e / 2);
-  const C = g(emin, hmax);
-  return (h) => { let a = 0, b = 4; for (let k = 0; k < 50; k++) { const m = (a + b) / 2; if (g(m, h) > C) b = m; else a = m; } return (a + b) / 2; };
+/** Lentille à vraies réfractions: face d'entrée sphérique (rayon Rf, sommet en x = −e0/2), loi de Descartes à l'entrée;
+    face de sortie construite point par point pour que le chemin optique de S à S' (ou au plan d'onde si S' à l'infini) soit le même
+    pour tous les rayons (principe de Fermat). Renvoie, pour chaque hauteur h sur la face d'entrée: P1, P2 et la direction de sortie. */
+function lentilleRefractante(Sx, Spx, hs, e0, Rf) {
+  const n = p.n, cx = -e0 / 2 + Rf, S = [Sx, 0], X = 30;
+  const entree = (h) => { const P1 = [cx - Math.sqrt(Rf * Rf - h * h), h]; let d = [P1[0] - S[0], P1[1]]; const L = Math.hypot(d[0], d[1]); d = [d[0] / L, d[1] / L];
+    const nn = [(P1[0] - cx) / Rf, P1[1] / Rf], ci = -(nn[0] * d[0] + nn[1] * d[1]), eta = 1 / n, k = 1 - eta * eta * (1 - ci * ci);
+    return { P1, L, d1: [eta * d[0] + (eta * ci - Math.sqrt(k)) * nn[0], eta * d[1] + (eta * ci - Math.sqrt(k)) * nn[1]] }; };
+  const chemin = (E, t) => { const P2 = [E.P1[0] + t * E.d1[0], E.P1[1] + t * E.d1[1]];
+    return E.L + n * t + (isFinite(Spx) ? Math.hypot(Spx - P2[0], P2[1]) : X - P2[0]); };
+  const C = chemin(entree(0), e0);
+  return hs.map((h) => { const E = entree(h); let a = 0, b = 10;
+    for (let k = 0; k < 60; k++) { const m = (a + b) / 2; if (chemin(E, m) > C) b = m; else a = m; }
+    const t = (a + b) / 2, P2 = [E.P1[0] + t * E.d1[0], E.P1[1] + t * E.d1[1]];
+    let dsort; if (isFinite(Spx)) { const v = [Spx - P2[0], -P2[1]], nv = Math.hypot(v[0], v[1]); dsort = [v[0] / nv, v[1] / nv]; } else dsort = [1, 0];
+    return { h, P1: E.P1, P2, dsort }; });
 }
 
 // ---------------------------------------------------------------- dessin
@@ -525,13 +536,12 @@ function dessiner() {
       txt(ctx, X(P)[0] + 14, X(P)[1] + 26, "90°", COUL.acc, "bold 14px system-ui", "g"); }
     txt(ctx, 16, 26, "Malus: les rayons restent orthogonaux aux surfaces d'onde (SM) = cte, qui ne sont plus des sphères dans le verre", COUL.txt, "bold 13px system-ui", "g");
   } else {
-    const f = e === 4 ? 5 : 4, dS = e === 4 ? f : 7, dSp = e === 4 ? Infinity : 1 / (1 / f - 1 / dS), hmax = 3.4, emin = 0.12;
-    const prof = profilLentille(dS, dSp, hmax, emin), S = [-dS, 0], rayons = [];
-    for (let i = 0; i <= 80; i++) { const h = -hmax + 2 * hmax * i / 80, ep = prof(h), E = [-ep / 2, h], O = [ep / 2, h];
-      let fin; if (!isFinite(dSp)) fin = [12, h]; else { const d = [dSp - O[0], -h], nd = Math.hypot(d[0], d[1]); fin = [O[0] + d[0] / nd * 22, O[1] + d[1] / nd * 22]; }
-      rayons.push(cumul({ pts: [S, E, O, fin], n: [1, n, 1] })); }
-    const bord = []; for (let i = 0; i <= 60; i++) { const h = -hmax - 0.2 + (2 * hmax + 0.4) * i / 60; bord.push([-prof(Math.max(-hmax, Math.min(hmax, h))) / 2, h]); }
-    for (let i = 60; i >= 0; i--) { const h = -hmax - 0.2 + (2 * hmax + 0.4) * i / 60; bord.push([prof(Math.max(-hmax, Math.min(hmax, h))) / 2, h]); }
+    const dS = e === 4 ? 5 : 7.5, dSp = e === 4 ? Infinity : 9.5, hmax = 3.5, e0 = 2.6, Rf = 8, S = [-dS, 0], rayons = [];
+    const hs = Array.from({ length: 81 }, (_, i) => -hmax + 2 * hmax * i / 80);
+    lentilleRefractante(-dS, dSp, hs, e0, Rf).forEach(({ P1, P2, dsort }) =>
+      rayons.push(cumul({ pts: [S, P1, P2, [P2[0] + 24 * dsort[0], P2[1] + 24 * dsort[1]]], n: [1, n, 1] })));
+    const hb = Array.from({ length: 61 }, (_, i) => -3.9 + 7.8 * i / 60), contour = lentilleRefractante(-dS, dSp, hb, e0, Rf);
+    const bord = contour.map((c) => c.P1).concat(contour.slice().reverse().map((c) => c.P2));
     verre(ctx, X, bord);
     seg(ctx, X([-11, 0]), X([11, 0]), "#999", 1, [6, 4]);
     if (montrerS) surfaces(ctx, X, rayons, 30 * u + 1, COUL.onde, 0.8);
