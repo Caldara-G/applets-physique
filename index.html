@@ -11,12 +11,26 @@ main { max-width: 1150px; margin: 0 auto; padding: 28px 20px 40px; }
 h1 { font-size: 24px; margin: 0 0 4px; }
 .sous { color: #555; margin: 0 0 24px; }
 h2 { font-size: 15px; text-transform: uppercase; letter-spacing: 0.06em; color: #4a6fa5; margin: 26px 0 10px; }
+h3 { scroll-margin-top: 12px; font-size: 14.5px; margin: 18px 0 8px; color: #333; }
+h3 .num { display: inline-block; min-width: 3.2em; font-weight: 700; color: var(--dom, #4a6fa5); }
 .grille { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr)); gap: 14px; }
-a.carte { display: block; background: #fff; border: 1px solid #d5d9df; border-radius: 8px; padding: 14px 16px;
+a.carte, div.carte { display: block; background: #fff; border: 1px solid #d5d9df; border-radius: 8px; padding: 14px 16px;
   text-decoration: none; color: inherit; transition: box-shadow 0.15s, border-color 0.15s; }
 a.carte:hover { border-color: #7f9fcf; box-shadow: 0 3px 14px rgba(40, 70, 120, 0.15); }
+div.carte.vide { border-style: dashed; background: transparent; }
+div.carte.vide span { font-style: italic; }
 .carte b { display: block; font-size: 15.5px; margin-bottom: 5px; color: #1f3f73; }
 .carte span { font-size: 13px; color: #555; line-height: 1.45; }
+.carte em.badge { font-style: normal; font-weight: 600; font-size: 10.5px; letter-spacing: 0.04em; text-transform: uppercase;
+  margin-left: 8px; padding: 1px 6px; border-radius: 4px; vertical-align: 2px; color: #fff; background: var(--dom-vif, #64748b); }
+.retour { margin: 0 0 10px; } .retour a { color: #3b5f96; text-decoration: none; font-size: 14px; }
+.grandes { grid-template-columns: repeat(auto-fill, minmax(min(330px, 100%), 1fr)); }
+.grandes a.carte { padding: 20px 22px; }
+.grandes .carte b { font-size: 19px; margin-bottom: 8px; }
+.grandes .carte span { font-size: 14px; }
+a.carte.qcm { padding: 24px 26px; }
+a.carte.qcm b { font-size: 22px; }
+a.carte.qcm span { font-size: 14.5px; }
 footer { margin-top: 32px; font-size: 12px; color: #777; line-height: 1.5; }
 </style>
 <link rel="stylesheet" href="domaines.css">
@@ -25,144 +39,24 @@ footer { margin-top: 32px; font-size: 12px; color: #777; line-height: 1.5; }
 <main>
   <h1>Applets de physique <span style="color:#3b5f96">— MP* Malherbe</span></h1>
   <p class="sous">Simulations interactives: elles s'ouvrent dans le navigateur, sans installation ni connexion internet.</p>
-  <nav class="legende"><a data-domaine="mesures" href="#mesures">Mesures</a><a data-domaine="signal" href="#signal">Signal</a><a data-domaine="meca" href="#meca">Mécanique</a><a data-domaine="em" href="#em">Électromagnétisme</a><a data-domaine="ondes" href="#ondes">Ondes</a><a data-domaine="thermo" href="#thermo">Thermodynamique</a><a data-domaine="chimie" href="#chimie">Chimie</a><a data-domaine="optique" href="#optique">Optique</a><a data-domaine="quantique" href="#quantique">Quantique</a><a data-domaine="stat" href="#stat">Physique statistique</a><a data-domaine="complements" href="#complements">Compléments</a></nav>
-
-  <h2 data-domaine="outils" id="outils">Animations pas à pas</h2>
-  <div class="grille" data-domaine="outils">
-    <a class="carte" href="animations.html"><b>Animations pas à pas du cours</b>
-      <span>Des raisonnements délicats du cours construits étape par étape: référentiel tournant, symétries et invariances, induction et loi de Lenz, onde stationnaire, système ouvert, cycle (P, h), Michelson, cohérence…</span></a>
-  </div>
 
   <h2 data-domaine="outils">Révision du cours</h2>
   <div class="grille" data-domaine="outils">
-    <a class="carte" href="qcm.html"><b>QCM de révision du cours de physique-chimie MP</b>
+    <a class="carte qcm" href="qcm.html"><b>QCM de révision du cours de physique-chimie MP</b>
       <span>Plus de 640 questions de cours de physique et de chimie (MP et révisions de première année), tirées au hasard chapitre par chapitre, avec correction expliquée et suivi des questions ratées.</span></a>
   </div>
 
-  <h2 data-domaine="outils">Traitement de données expérimentales</h2>
-  <div class="grille" data-domaine="outils">
-    <a class="carte" href="latispresque.html"><b>LaboAnalyse (latispresque)</b>
-      <span>Le traitement de Latis-Pro sans la carte d'acquisition: import CSV, Excel ou Regressi, générateur de courbes, feuille de calcul, modélisation, Fourier (amplitude et phase), filtres numériques, échantillonnage, diagramme de Bode; pointage vidéo à la main ou automatique, repère incliné, vecteurs vitesse et accélération.</span></a>
-  </div>
-
-  <h2 data-domaine="outils">Programmation</h2>
-  <div class="grille" data-domaine="outils">
-    <a class="carte" href="python.html"><b>Python en ligne</b>
-      <span>Un éditeur et une console comme Spyder, dans le navigateur: numpy, scipy, matplotlib, sympy, pandas; figures dans des fenêtres séparées, fichiers de données, exemples du programme (solve_ivp, Euler, FFT, régression et incertitudes…). Connexion internet nécessaire.</span></a>
-  </div>
-
-  <h2 data-domaine="mesures" id="mesures">Mesures et incertitudes</h2>
-  <div class="grille" data-domaine="mesures">
-    <a class="carte" href="incertitudes.html"><b>Calcul d'incertitudes</b>
-      <span>Types A et B, somme ou produit, formule quelconque par Monte-Carlo, régression linéaire avec validation; écart normalisé et code Python.</span></a>
-  </div>
-
-  <h2 data-domaine="signal" id="signal">Signal et électronique</h2>
-  <div class="grille" data-domaine="signal">
-    <a class="carte" href="oscilloscope.html"><b>Oscilloscope et GBF</b>
-      <span>Oscilloscope type Keysight DSO-X 2002A (avec son générateur Wave Gen) et GBF Rigol DG1022, reliés par un filtre RC, RL ou RLC: déclenchement complet (holdoff, Ext, impulsion), mesures et statistiques, curseurs, XY, FFT, export CSV, BIN, PNG.</span></a>
-    <a class="carte" href="echantillonnage.html"><b>Échantillonnage et repliement</b>
-      <span>Signal échantillonné, spectre et images, critère de Shannon, fréquence apparente, reconstruction.</span></a>
-    <a class="carte" href="filtres.html"><b>Filtrage d'un signal périodique</b>
-      <span>Diagramme de Bode, harmoniques de l'entrée, sortie en régime permanent; intégrateur, dérivateur, passe-bande.</span></a>
-    <a class="carte" href="fourier.html"><b>Synthèse de Fourier</b>
-      <span>Sommes partielles de signaux usuels, spectre, phénomène de Gibbs, moyenne de Fejér.</span></a>
-  </div>
-
-  <h2 data-domaine="meca" id="meca">Mécanique</h2>
-  <div class="grille" data-domaine="meca">
-    <a class="carte" href="pendule.html"><b>Pendule simple non linéaire</b>
-      <span>Portrait de phase et séparatrice, comparaison au pendule linéarisé, période en fonction de l'amplitude.</span></a>
-    <a class="carte" href="oscillateur.html"><b>Oscillateur amorti et forcé</b>
-      <span>Régimes libres, résonance en élongation et en vitesse, déphasage, facteur de qualité.</span></a>
-    <a class="carte" href="force_centrale.html"><b>Mouvement à force centrale</b>
-      <span>Orbites képlériennes, énergie potentielle effective, loi des aires, 3e loi de Kepler, diffusion de Rutherford.</span></a>
-    <a class="carte" href="foucault.html"><b>Pendule de Foucault</b>
-      <span>Globe 3D, pendule placé n'importe où sur la Terre, référentiel terrestre ou sol tournant, force de Coriolis, période 2π/(Ω sin λ) mesurée.</span></a>
-    <a class="carte" href="oscillateurs_couples.html"><b>Oscillateurs couplés</b>
-      <span>Modes propres, battements, transfert d'énergie entre deux oscillateurs.</span></a>
-    <a class="carte" href="assistance_gravitationnelle.html"><b>Assistance gravitationnelle</b>
-      <span>Survol d'une planète vu dans le référentiel héliocentrique et dans celui de la planète, composition des vitesses, sphère d'influence, énergie, coniques raccordées; missions réelles (Voyager 2, Cassini, Rosetta, New Horizons, BepiColombo, Parker); visite guidée.</span></a>
-  </div>
-
-  <h2 data-domaine="em" id="em">Électromagnétisme</h2>
-  <div class="grille" data-domaine="em">
-    <a class="carte" href="carte_champ.html"><b>Carte de champ électrostatique</b>
-      <span>Charges placées à la souris: lignes de champ, équipotentielles, potentiel, sonde.</span></a>
-    <a class="carte" href="champ_magnetique.html"><b>Carte de champ magnétique</b>
-      <span>Fils rectilignes ou spires coaxiales: lignes de champ, Helmholtz, solénoïde, sonde.</span></a>
-    <a class="carte" href="particule_chargee.html"><b>Particule chargée dans E et B</b>
-      <span>Mouvement cyclotron, hélice, dérive E ∧ B, filtre de Wien, vue 3D.</span></a>
-    <a class="carte" href="charge_elastiquement_liee.html"><b>Charge élastiquement liée</b>
-      <span>Dipôle induit dans une molécule par une onde: amplitude et déphasage, résonance, puissance diffusée, domaine de Rayleigh et bleu du ciel.</span></a>
-  </div>
-
-  <h2 data-domaine="ondes" id="ondes">Ondes</h2>
-  <div class="grille" data-domaine="ondes">
-    <a class="carte" href="paquet_onde.html"><b>Propagation d'un paquet d'ondes</b>
-      <span>Dispersion et étalement dans le vide, un plasma, un conducteur ohmique, une chaîne d'atomes et pour une particule libre; impulsion émise par une source ou paquet initial localisé.</span></a>
-    <a class="carte" href="cuve_ondes.html"><b>Cuve à ondes</b>
-      <span>Interférences de plusieurs sources, figure d'intensité, effet Doppler et cône de Mach.</span></a>
-    <a class="carte" href="interface_ondes.html"><b>Réflexion et transmission</b>
-      <span>Onde sur deux cordes d'impédances différentes, extrémité fixe ou libre, bilan de puissance, ondes stationnaires.</span></a>
-    <a class="carte" href="onde_em_polarisee.html"><b>Onde électromagnétique polarisée</b>
-      <span>Champs E et B en 3D (vue orientable), polarisation rectiligne, circulaire ou elliptique.</span></a>
-    <a class="carte" href="polariseur_lames.html"><b>Polariseur et lames à retard</b>
-      <span>Lumière polarisée ou naturelle, polariseur puis lame λ/2 ou λ/4, loi de Malus.</span></a>
-    <a class="carte" href="ciel_rayleigh.html"><b>Couleurs et polarisation du ciel</b>
-      <span>Diffusion Rayleigh calculée longueur d'onde par longueur d'onde: ciel vu du sol (mer, nuages, coucher de Soleil), Terre vue de l'espace, dipôle induit dans une molécule, spectres, carte de polarisation et polariseur; visite guidée.</span></a>
-  </div>
-
-  <h2 data-domaine="thermo" id="thermo">Thermodynamique</h2>
-  <div class="grille" data-domaine="thermo">
-    <a class="carte" href="diffusion.html"><b>Diffusion thermique 1D</b>
-      <span>Crank-Nicolson, conditions aux limites (température, flux nul, Biot), ailette, carte espace-temps.</span></a>
-    <a class="carte" href="resistances_thermiques.html"><b>Résistances thermiques</b>
-      <span>Paroi multicouche en régime stationnaire: profil de température, loi de Newton aux interfaces, schéma électrique équivalent, mur et fenêtre en parallèle.</span></a>
-    <a class="carte" href="diagramme_ph.html"><b>Diagramme (P, h) interactif</b>
-      <span>Diagrammes enthalpiques de fluides réels (R134a, R600a, R290, R22, NH<sub>3</sub>, R1234yf, CO<sub>2</sub>, eau): isothermes, isotitres, isentropes, isochores; exemples de cycles (frigo, pompe à chaleur, CO<sub>2</sub> transcritique, Rankine, Hirn), cycle dessiné à la souris, travaux, transferts thermiques et efficacité.</span></a>
-    <a class="carte" href="tuyere_laval.html"><b>Tuyère de Laval</b>
-      <span>Écoulement isentropique d'un gaz parfait dans une tuyère convergente-divergente: profil calculé pour une détente ψ = P/P<sub>0</sub> donnée, débit S α f(ψ), col sonique en ψ*, Mach, pression, température et vitesse le long de la tuyère.</span></a>
-  </div>
-
-  <h2 data-domaine="chimie" id="chimie">Chimie</h2>
-  <div class="grille" data-domaine="chimie">
-    <a class="carte" href="titrage.html"><b>Titrage pH-métrique</b>
-      <span>Acides et bases forts ou faibles, polyacides, distribution des espèces, indicateurs colorés.</span></a>
-    <a class="carte" href="electrochimie.html"><b>Électrochimie →</b>
-      <span>Page dédiée: une applet par séance (thermodynamique de l'oxydoréduction, courbes intensité-potentiel, corrosion et protection, piles et électrolyseurs), avec pas à pas, simulation et questions auto-corrigées.</span></a>
-  </div>
-
-  <h2 data-domaine="optique" id="optique">Optique ondulatoire</h2>
-  <div class="grille" data-domaine="optique">
-    <a class="carte" href="michelson.html"><b>Interféromètre de Michelson</b>
-      <span>Lame d'air et coin d'air, lumière blanche ou doublet du sodium, chariotage motorisé et enregistrement.</span></a>
-    <a class="carte" href="young_trous_fentes.html"><b>Fentes et trous d'Young</b>
-      <span>Interférences et diffraction, lumière blanche, cohérence spatiale, anneaux d'Airy.</span></a>
-    <a class="carte" href="reseau.html"><b>Réseau de diffraction</b>
-      <span>Ordres, spectres de lampes, pouvoir de résolution (doublet du sodium), incidence oblique.</span></a>
-  </div>
-
-  <h2 data-domaine="quantique" id="quantique">Physique quantique</h2>
-  <div class="grille" data-domaine="quantique">
-    <a class="carte" href="effet_tunnel.html"><b>Effet tunnel et paquets d'ondes</b>
-      <span>Marche, barrière, double barrière; onde plane ou paquet, coefficients R et T, mesure quantique.</span></a>
-    <a class="carte" href="etats_lies.html"><b>États quantiques liés</b>
-      <span>Puits carré, harmonique, Coulomb; deux puits et bandes; superpositions et évolution temporelle.</span></a>
-  </div>
-
-  <h2 data-domaine="stat" id="stat">Physique statistique</h2>
-  <div class="grille" data-domaine="stat">
-    <a class="carte" href="fluctuations.html"><b>Fluctuations et taille du système</b>
-      <span>N particules à deux niveaux au contact d'un thermostat: tirages, histogramme de l'énergie, fluctuations relatives en 1/√N.</span></a>
-    <a class="carte" href="second_principe.html"><b>Billes dans deux cases: aspect probabiliste du second principe</b>
-      <span>N billes qui changent de case au hasard: N<sub>1</sub>(t), N<sub>2</sub>(t), entropie S = k ln Ω, loi binomiale, récurrence en 2<sup>N</sup>, renversement du temps, détente de Joule, niveaux ±ε et thermostat, moyenne sur plusieurs réalisations.</span></a>
-  </div>
-
-  <h2 data-domaine="complements" id="complements">Compléments</h2>
-  <div class="grille" data-domaine="complements">
-    <a class="carte" href="complements.html"><b>Compléments</b>
-      <span>Des simulations pour aller plus loin: formation d'une galaxie, trou noir, ondes gravitationnelles, vie et mort d'une étoile, Univers en expansion, marées, points de Lagrange, système solaire, problème à trois corps, limite de Roche, lentille gravitationnelle, attracteur de Lorenz, pendule double, billards chaotiques, feu de forêt et percolation, synchronisation, tourbillons, modèle d'Ising, éclairs fractals, gaz de sphères dures, arc-en-ciel, bulles de savon, orbitales de l'atome d'hydrogène, rayonnement d'une charge accélérée, holographie, caustiques, cône de Mach, aurores polaires, fentes d'Young particule par particule, voyage relativiste…</span></a>
+  <h2 data-domaine="outils">Les applets</h2>
+  <div class="grille grandes">
+    <div class="grille" data-domaine="mesures" style="display:block">
+    <a class="carte" href="outils.html"><b>Outils →</b>
+      <span>Calcul d'incertitudes et méthode de Monte-Carlo, oscilloscope et GBF, titrage pH-métrique, traitement de données (LaboAnalyse), Python en ligne.</span></a></div>
+    <div class="grille" data-domaine="em" style="display:block">
+    <a class="carte" href="cours.html"><b>Cours →</b>
+      <span>55 simulations et animations pas à pas, rangées chapitre par chapitre dans l'ordre du cours: électrocinétique, mécanique, électromagnétisme, thermodynamique, optique, physique quantique, physique statistique, chimie.</span></a></div>
+    <div class="grille" data-domaine="complements" style="display:block">
+    <a class="carte" href="complements.html"><b>Compléments →</b>
+      <span>Des simulations pour aller plus loin: formation d'une galaxie, trou noir, ondes gravitationnelles, vie et mort d'une étoile, Univers en expansion, marées, points de Lagrange, système solaire, problème à trois corps, limite de Roche, lentille gravitationnelle, attracteur de Lorenz, pendule double, billards chaotiques, feu de forêt et percolation, synchronisation, tourbillons, modèle d'Ising, éclairs fractals, gaz de sphères dures, arc-en-ciel, bulles de savon, orbitales de l'atome d'hydrogène, rayonnement d'une charge accélérée, holographie, caustiques, cône de Mach, aurores polaires, fentes d'Young particule par particule, voyage relativiste…</span></a></div>
   </div>
 
   <footer>Testé avec Chrome. Utiliser le bouton « retour » du navigateur pour revenir à cette page.</footer>

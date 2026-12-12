@@ -1,0 +1,278 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Applets du cours — MP* Malherbe</title>
+<style>
+* { box-sizing: border-box; }
+body { margin: 0; font-family: system-ui, "Segoe UI", Roboto, Arial, sans-serif; color: #222; background: #eef0f3; }
+main { max-width: 1150px; margin: 0 auto; padding: 28px 20px 40px; }
+h1 { font-size: 24px; margin: 0 0 4px; }
+.sous { color: #555; margin: 0 0 24px; }
+h2 { font-size: 15px; text-transform: uppercase; letter-spacing: 0.06em; color: #4a6fa5; margin: 26px 0 10px; }
+h3 { scroll-margin-top: 12px; font-size: 14.5px; margin: 18px 0 8px; color: #333; }
+h3 .num { display: inline-block; min-width: 3.2em; font-weight: 700; color: var(--dom, #4a6fa5); }
+.grille { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr)); gap: 14px; }
+a.carte, div.carte { display: block; background: #fff; border: 1px solid #d5d9df; border-radius: 8px; padding: 14px 16px;
+  text-decoration: none; color: inherit; transition: box-shadow 0.15s, border-color 0.15s; }
+a.carte:hover { border-color: #7f9fcf; box-shadow: 0 3px 14px rgba(40, 70, 120, 0.15); }
+div.carte.vide { border-style: dashed; background: transparent; }
+div.carte.vide span { font-style: italic; }
+.carte b { display: block; font-size: 15.5px; margin-bottom: 5px; color: #1f3f73; }
+.carte span { font-size: 13px; color: #555; line-height: 1.45; }
+.carte em.badge { font-style: normal; font-weight: 600; font-size: 10.5px; letter-spacing: 0.04em; text-transform: uppercase;
+  margin-left: 8px; padding: 1px 6px; border-radius: 4px; vertical-align: 2px; color: #fff; background: var(--dom-vif, #64748b); }
+.retour { margin: 0 0 10px; } .retour a { color: #3b5f96; text-decoration: none; font-size: 14px; }
+.grandes { grid-template-columns: repeat(auto-fill, minmax(min(330px, 100%), 1fr)); }
+.grandes a.carte { padding: 20px 22px; }
+.grandes .carte b { font-size: 19px; margin-bottom: 8px; }
+.grandes .carte span { font-size: 14px; }
+a.carte.qcm { padding: 24px 26px; }
+a.carte.qcm b { font-size: 22px; }
+a.carte.qcm span { font-size: 14.5px; }
+footer { margin-top: 32px; font-size: 12px; color: #777; line-height: 1.5; }
+</style>
+<link rel="stylesheet" href="domaines.css">
+</head>
+<body>
+<main>
+  <p class="retour"><a href="index.html">← Accueil</a></p>
+  <h1>Applets du cours <span style="color:#3b5f96">— MP* Malherbe</span></h1>
+  <p class="sous">Simulations et animations pas à pas, rangées par chapitre du cours. Elles s'ouvrent dans le navigateur, sans installation.</p>
+  <nav class="legende"><a data-domaine="signal" href="#signal">Électrocinétique</a><a data-domaine="meca" href="#meca">Mécanique</a><a data-domaine="em" href="#em">Électromagnétisme</a><a data-domaine="thermo" href="#thermo">Thermodynamique</a><a data-domaine="optique" href="#optique">Optique</a><a data-domaine="quantique" href="#quantique">Physique quantique</a><a data-domaine="stat" href="#stat">Physique statistique</a><a data-domaine="chimie" href="#chimie">Chimie</a></nav>
+
+  <h2 data-domaine="signal" id="signal">Électrocinétique</h2>
+  <h3 data-domaine="signal" id="e1"><span class="num">E1</span> Révisions d'électrocinétique et compléments</h3>
+  <div class="grille" data-domaine="signal">
+    <a class="carte" href="oscillateur.html"><b>Oscillateur amorti et forcé</b>
+      <span>Régimes libres, résonance en élongation et en vitesse, déphasage, facteur de qualité.</span></a>
+    <a class="carte" href="filtres.html"><b>Filtrage d'un signal périodique</b>
+      <span>Diagramme de Bode, harmoniques de l'entrée, sortie en régime permanent; intégrateur, dérivateur, passe-bande.</span></a>
+  </div>
+  <h3 data-domaine="signal" id="e2"><span class="num">E2</span> Filtrage d'un signal périodique — Électronique numérique</h3>
+  <div class="grille" data-domaine="signal">
+    <a class="carte" href="fourier.html"><b>Synthèse de Fourier</b>
+      <span>Sommes partielles de signaux usuels, spectre, phénomène de Gibbs, moyenne de Fejér.</span></a>
+    <a class="carte" href="echantillonnage.html"><b>Échantillonnage et repliement</b>
+      <span>Signal échantillonné, spectre et images, critère de Shannon, fréquence apparente, reconstruction.</span></a>
+    <a class="carte" href="filtres.html"><b>Filtrage d'un signal périodique</b>
+      <span>Diagramme de Bode, harmoniques de l'entrée, sortie en régime permanent; intégrateur, dérivateur, passe-bande.</span></a>
+  </div>
+
+  <h2 data-domaine="meca" id="meca">Mécanique</h2>
+  <h3 data-domaine="meca" id="m1"><span class="num">M1</span> Rappels de mécanique — Mécanique du point, systèmes de points matériels</h3>
+  <div class="grille" data-domaine="meca">
+    <a class="carte" href="pendule.html"><b>Pendule simple non linéaire</b>
+      <span>Portrait de phase et séparatrice, comparaison au pendule linéarisé, période en fonction de l'amplitude.</span></a>
+    <a class="carte" href="force_centrale.html"><b>Mouvement à force centrale</b>
+      <span>Orbites képlériennes, énergie potentielle effective, loi des aires, 3e loi de Kepler, diffusion de Rutherford.</span></a>
+    <a class="carte" href="oscillateurs_couples.html"><b>Oscillateurs couplés</b>
+      <span>Modes propres, battements, transfert d'énergie entre deux oscillateurs.</span></a>
+    <a class="carte" href="assistance_gravitationnelle.html"><b>Assistance gravitationnelle</b>
+      <span>Survol d'une planète vu dans le référentiel héliocentrique et dans celui de la planète, composition des vitesses, sphère d'influence, énergie, coniques raccordées; missions réelles (Voyager 2, Cassini, Rosetta, New Horizons, BepiColombo, Parker); visite guidée.</span></a>
+  </div>
+  <h3 data-domaine="meca" id="m2"><span class="num">M2</span> Changements de référentiel</h3>
+  <div class="grille" data-domaine="meca">
+    <a class="carte" href="composition_referentiels.html"><b>Changement de référentiel<em class="badge">pas à pas</em></b>
+      <span>Point coïncident, composition des vitesses et des accélérations (entraînement, Coriolis), mêmes mouvements vus dans R et dans R'; cas d'une translation.</span></a>
+    <a class="carte" href="referentiel_tournant.html"><b>Référentiel tournant: le manège<em class="badge">pas à pas</em></b>
+      <span>Une bille lancée sur un manège, vue simultanément du sol et du manège; forces d'inertie d'entraînement et de Coriolis; cas de la bille immobile dans le référentiel du sol.</span></a>
+    <a class="carte" href="foucault.html"><b>Pendule de Foucault</b>
+      <span>Globe 3D, pendule placé n'importe où sur la Terre, référentiel terrestre ou sol tournant, force de Coriolis, période 2π/(Ω sin λ) mesurée.</span></a>
+  </div>
+  <h3 data-domaine="meca" id="m3"><span class="num">M3</span> Contact entre solides. Dynamique</h3>
+  <div class="grille" data-domaine="meca">
+    <a class="carte" href="frottement_solide.html"><b>Frottement solide<em class="badge">pas à pas</em></b>
+      <span>Lois de Coulomb et cône de frottement, équilibre puis mise en mouvement, plan incliné, freinage et bilan énergétique, stick-slip simulé.</span></a>
+  </div>
+
+  <h2 data-domaine="em" id="em">Électromagnétisme</h2>
+  <h3 data-domaine="em" id="em1"><span class="num">EM1</span> Le champ électrostatique</h3>
+  <div class="grille" data-domaine="em">
+    <a class="carte" href="carte_champ.html"><b>Carte de champ électrostatique</b>
+      <span>Charges placées à la souris: lignes de champ, équipotentielles, potentiel, sonde.</span></a>
+    <a class="carte" href="symetries_invariances.html"><b>Symétries et invariances<em class="badge">pas à pas</em></b>
+      <span>Fil, spire, plan, solénoïde: invariances de la distribution, plans de symétrie et d'antisymétrie, direction du champ E ou B; vue 3D orientable.</span></a>
+  </div>
+  <h3 data-domaine="em" id="em2"><span class="num">EM2</span> Le potentiel électrostatique</h3>
+  <div class="grille" data-domaine="em">
+    <a class="carte" href="carte_champ.html"><b>Carte de champ électrostatique</b>
+      <span>Charges placées à la souris: lignes de champ, équipotentielles, potentiel, sonde.</span></a>
+  </div>
+  <h3 data-domaine="em" id="em3"><span class="num">EM3</span> Le théorème de Gauss</h3>
+  <div class="grille" data-domaine="em">
+    <a class="carte" href="theoreme_gauss.html"><b>Théorème de Gauss<em class="badge">pas à pas</em></b>
+      <span>Flux sortant et charge intérieure, méthode (symétries, invariances, surface de Gauss), sphère, cylindre infini, plan infini, condensateur plan.</span></a>
+  </div>
+  <h3 data-domaine="em" id="em4"><span class="num">EM4</span> Dipôle électrostatique</h3>
+  <div class="grille" data-domaine="em">
+    <a class="carte" href="dipole_electrostatique.html"><b>Dipôle électrostatique<em class="badge">pas à pas</em></b>
+      <span>Doublet de charges, potentiel exact puis approximation dipolaire en s'éloignant, champ en 1/r³, lignes de champ et équipotentielles, dipôle dans un champ uniforme.</span></a>
+  </div>
+  <h3 data-domaine="em" id="em5"><span class="num">EM5</span> Le champ magnétostatique</h3>
+  <div class="grille" data-domaine="em">
+    <a class="carte" href="champ_magnetique.html"><b>Carte de champ magnétique</b>
+      <span>Fils rectilignes ou spires coaxiales: lignes de champ, Helmholtz, solénoïde, sonde.</span></a>
+    <a class="carte" href="particule_chargee.html"><b>Particule chargée dans E et B</b>
+      <span>Mouvement cyclotron, hélice, dérive E ∧ B, filtre de Wien, vue 3D.</span></a>
+  </div>
+  <h3 data-domaine="em" id="em6"><span class="num">EM6</span> Le dipôle magnétique</h3>
+  <div class="grille" data-domaine="em">
+    <div class="carte vide"><b>En préparation</b>
+      <span>Une applet pour ce chapitre arrive bientôt.</span></div>
+  </div>
+  <h3 data-domaine="em" id="em7"><span class="num">EM7</span> Équations de Maxwell</h3>
+  <div class="grille" data-domaine="em">
+    <a class="carte" href="induction_lenz.html"><b>Induction et loi de Lenz<em class="badge">pas à pas</em></b>
+      <span>Aimant qui approche ou s'éloigne d'une spire, rail de Laplace: variation du flux, orientation, f.é.m., courant induit, champ induit et force qui s'opposent à la cause.</span></a>
+  </div>
+  <h3 data-domaine="em" id="em8"><span class="num">EM8</span> Propagation des ondes électromagnétiques: fondements</h3>
+  <div class="grille" data-domaine="em">
+    <a class="carte" href="onde_progressive.html"><b>Ondes progressives unidimensionnelles<em class="badge">pas à pas</em></b>
+      <span>Équation de d'Alembert, s = f(x − ct) translation du profil, retard, pourquoi c'est solution, vitesse ∝ −pente, accélération ∝ courbure, onde régressive et superposition, OPPH et ω = kc.</span></a>
+    <a class="carte" href="onde_stationnaire.html"><b>Onde stationnaire<em class="badge">pas à pas</em></b>
+      <span>Onde incidente et onde réfléchie sur une extrémité fixe, superposition, nœuds et ventres, modes propres d'une corde fixée à ses deux extrémités.</span></a>
+    <a class="carte" href="interface_ondes.html"><b>Réflexion et transmission</b>
+      <span>Onde sur deux cordes d'impédances différentes, extrémité fixe ou libre, bilan de puissance, ondes stationnaires.</span></a>
+    <a class="carte" href="cuve_ondes.html"><b>Cuve à ondes</b>
+      <span>Interférences de plusieurs sources, figure d'intensité, effet Doppler et cône de Mach.</span></a>
+    <a class="carte" href="hertz.html"><b>Les expériences de Hertz<em class="badge">pas à pas</em></b>
+      <span>Le dispositif en photos d'époque, oscillateur LC ouvert, lignes de champ du dipôle, résonateur, ondes stationnaires, après Hertz, spectre électromagnétique et modes d'émission.</span></a>
+    <a class="carte" href="onde_em_polarisee.html"><b>Onde électromagnétique polarisée</b>
+      <span>Champs E et B en 3D (vue orientable), polarisation rectiligne, circulaire ou elliptique.</span></a>
+    <a class="carte" href="polariseur_lames.html"><b>Polariseur et lames à retard</b>
+      <span>Lumière polarisée ou naturelle, polariseur puis lame λ/2 ou λ/4, loi de Malus.</span></a>
+  </div>
+  <h3 data-domaine="em" id="em9"><span class="num">EM9</span> Propagation des ondes électromagnétiques: applications</h3>
+  <div class="grille" data-domaine="em">
+    <a class="carte" href="onde_plasma.html"><b>Onde dans un plasma<em class="badge">pas à pas</em></b>
+      <span>Conductivité imaginaire, relation de dispersion k² = (ω² − ωp²)/c², vitesses de phase et de groupe, onde évanescente sous ωp, ionosphère.</span></a>
+    <a class="carte" href="paquet_onde.html"><b>Propagation d'un paquet d'ondes</b>
+      <span>Dispersion et étalement dans le vide, un plasma, un conducteur ohmique, une chaîne d'atomes et pour une particule libre; impulsion émise par une source ou paquet initial localisé.</span></a>
+    <a class="carte" href="effet_peau.html"><b>Effet de peau<em class="badge">pas à pas</em></b>
+      <span>Onde dans un conducteur ohmique: équation de diffusion, k = (1 − i)/δ, onde amortie sur l'épaisseur de peau δ, influence de ω, limite du conducteur parfait.</span></a>
+    <a class="carte" href="reflexion_conducteur.html"><b>Réflexion sur un conducteur parfait<em class="badge">pas à pas</em></b>
+      <span>Condition aux limites, onde réfléchie, onde stationnaire (nœuds de E, ventres de B), courant surfacique, vecteur de Poynting de moyenne nulle.</span></a>
+    <a class="carte" href="rayonnement_dipolaire.html"><b>Rayonnement dipolaire<em class="badge">pas à pas</em></b>
+      <span>Dipôle oscillant, hypothèses a ≪ λ ≪ r, carte du champ rayonné, structure d'onde plane locale, indicatrice en sin²θ, puissance en ω⁴ et bleu du ciel.</span></a>
+    <a class="carte" href="charge_elastiquement_liee.html"><b>Charge élastiquement liée</b>
+      <span>Dipôle induit dans une molécule par une onde: amplitude et déphasage, résonance, puissance diffusée, domaine de Rayleigh et bleu du ciel.</span></a>
+    <a class="carte" href="ciel_rayleigh.html"><b>Couleurs et polarisation du ciel</b>
+      <span>Diffusion Rayleigh calculée longueur d'onde par longueur d'onde: ciel vu du sol (mer, nuages, coucher de Soleil), Terre vue de l'espace, dipôle induit dans une molécule, spectres, carte de polarisation et polariseur; visite guidée.</span></a>
+  </div>
+
+  <h2 data-domaine="thermo" id="thermo">Thermodynamique</h2>
+  <h3 data-domaine="thermo" id="t1"><span class="num">T1</span> Rappels de thermodynamique</h3>
+  <div class="grille" data-domaine="thermo">
+    <a class="carte" href="second_principe.html"><b>Billes dans deux cases: aspect probabiliste du second principe</b>
+      <span>N billes qui changent de case au hasard: N<sub>1</sub>(t), N<sub>2</sub>(t), entropie S = k ln Ω, loi binomiale, récurrence en 2<sup>N</sup>, renversement du temps, détente de Joule, niveaux ±ε et thermostat, moyenne sur plusieurs réalisations.</span></a>
+  </div>
+  <h3 data-domaine="thermo" id="t2"><span class="num">T2</span> Potentiels thermodynamiques</h3>
+  <div class="grille" data-domaine="thermo">
+    <div class="carte vide"><b>En préparation</b>
+      <span>Une applet pour ce chapitre arrive bientôt.</span></div>
+  </div>
+  <h3 data-domaine="thermo" id="t3"><span class="num">T3</span> Thermodynamique des systèmes ouverts</h3>
+  <div class="grille" data-domaine="thermo">
+    <a class="carte" href="systeme_ouvert.html"><b>Premier principe pour un système ouvert<em class="badge">pas à pas</em></b>
+      <span>Volume de contrôle, système fermé Σ* construit entre t et t + dt, régime stationnaire, travaux de poussée, bilan Δh + Δe<sub>c</sub> + Δe<sub>p</sub> = w<sub>u</sub> + q.</span></a>
+    <a class="carte" href="diagramme_ph.html"><b>Diagramme (P, h) interactif</b>
+      <span>Diagrammes enthalpiques de fluides réels (R134a, R600a, R290, R22, NH<sub>3</sub>, R1234yf, CO<sub>2</sub>, eau): isothermes, isotitres, isentropes, isochores; exemples de cycles (frigo, pompe à chaleur, CO<sub>2</sub> transcritique, Rankine, Hirn), cycle dessiné à la souris, travaux, transferts thermiques et efficacité.</span></a>
+    <a class="carte" href="cycle_frigorifique.html"><b>Cycle frigorifique dans le diagramme (P, h)<em class="badge">pas à pas</em></b>
+      <span>Lecture du diagramme (cloche, isothermes, titre), puis compression, condenseur, détendeur isenthalpique, évaporateur ; efficacité lue sur l'axe des h.</span></a>
+    <a class="carte" href="tuyere_laval.html"><b>Tuyère de Laval</b>
+      <span>Écoulement isentropique d'un gaz parfait dans une tuyère convergente-divergente: profil calculé pour une détente ψ = P/P<sub>0</sub> donnée, débit S α f(ψ), col sonique en ψ*, Mach, pression, température et vitesse le long de la tuyère.</span></a>
+  </div>
+  <h3 data-domaine="thermo" id="d"><span class="num">D</span> Diffusion thermique</h3>
+  <div class="grille" data-domaine="thermo">
+    <a class="carte" href="diffusion_thermique.html"><b>Diffusion thermique<em class="badge">pas à pas</em></b>
+      <span>Bilan sur une tranche, loi de Fourier, équation de la chaleur, étalement en √(Dt) et temps L²/D, régime permanent et résistance thermique.</span></a>
+    <a class="carte" href="diffusion.html"><b>Diffusion thermique 1D</b>
+      <span>Crank-Nicolson, conditions aux limites (température, flux nul, Biot), ailette, carte espace-temps.</span></a>
+    <a class="carte" href="resistances_thermiques.html"><b>Résistances thermiques</b>
+      <span>Paroi multicouche en régime stationnaire: profil de température, loi de Newton aux interfaces, schéma électrique équivalent, mur et fenêtre en parallèle.</span></a>
+  </div>
+
+  <h2 data-domaine="optique" id="optique">Optique</h2>
+  <h3 data-domaine="optique" id="o1"><span class="num">O1</span> Rappels d'optique géométrique de première année</h3>
+  <div class="grille" data-domaine="optique">
+    <div class="carte vide"><b>En préparation</b>
+      <span>Une applet pour ce chapitre arrive bientôt.</span></div>
+  </div>
+  <h3 data-domaine="optique" id="o2"><span class="num">O2</span> Modèle scalaire de la lumière</h3>
+  <div class="grille" data-domaine="optique">
+    <div class="carte vide"><b>En préparation</b>
+      <span>Une applet pour ce chapitre arrive bientôt.</span></div>
+  </div>
+  <h3 data-domaine="optique" id="o3"><span class="num">O3</span> Interférences lumineuses à deux ondes</h3>
+  <div class="grille" data-domaine="optique">
+    <a class="carte" href="young_trous_fentes.html"><b>Fentes et trous d'Young</b>
+      <span>Interférences et diffraction, lumière blanche, cohérence spatiale, anneaux d'Airy.</span></a>
+    <a class="carte" href="coherence.html"><b>Cohérence spatiale et temporelle<em class="badge">pas à pas</em></b>
+      <span>Addition des éclairements de sources incohérentes, brouillage par une source étendue (a b / d ≳ λ), doublet et battements, raie de largeur Δλ et longueur de cohérence.</span></a>
+  </div>
+  <h3 data-domaine="optique" id="o4"><span class="num">O4</span> Interféromètre de Michelson</h3>
+  <div class="grille" data-domaine="optique">
+    <a class="carte" href="michelson_construction.html"><b>Michelson: construction du schéma équivalent<em class="badge">pas à pas</em></b>
+      <span>Les deux chemins, la source fictive S′ et le miroir fictif M′₂ par symétrie, puis le schéma équivalent en lame ou coin d'air; S, A et les miroirs sont déplaçables.</span></a>
+    <a class="carte" href="michelson.html"><b>Interféromètre de Michelson</b>
+      <span>Lame d'air et coin d'air, lumière blanche ou doublet du sodium, chariotage motorisé et enregistrement.</span></a>
+    <a class="carte" href="lame_air.html"><b>Michelson en lame d'air<em class="badge">pas à pas</em></b>
+      <span>Dédoublement d'un rayon, localisation à l'infini, calcul de δ = 2e cos i, anneaux d'égale inclinaison qui rentrent quand e diminue.</span></a>
+    <a class="carte" href="coin_air.html"><b>Michelson en coin d'air<em class="badge">pas à pas</em></b>
+      <span>Coin d'air équivalent, δ ≈ 2e(x), localisation au voisinage des miroirs, franges d'égale épaisseur, lumière blanche, défaut de planéité.</span></a>
+  </div>
+  <h3 data-domaine="optique" id="o5"><span class="num">O5</span> Interférences à N ondes — Réseaux</h3>
+  <div class="grille" data-domaine="optique">
+    <a class="carte" href="reseau.html"><b>Réseau de diffraction</b>
+      <span>Ordres, spectres de lampes, pouvoir de résolution (doublet du sodium), incidence oblique.</span></a>
+  </div>
+
+  <h2 data-domaine="quantique" id="quantique">Physique quantique</h2>
+  <h3 data-domaine="quantique" id="mq1"><span class="num">MQ1</span> Équation de Schrödinger</h3>
+  <div class="grille" data-domaine="quantique">
+    <a class="carte" href="heisenberg.html"><b>Inégalité de Heisenberg<em class="badge">pas à pas</em></b>
+      <span>Onde plane, battements, paquet d'ondes gaussien et relation Δx Δk ≥ 1/2, inégalité Δx Δp ≥ ħ/2, étalement du paquet libre.</span></a>
+  </div>
+  <h3 data-domaine="quantique" id="mq2"><span class="num">MQ2</span> Exemples de résolution de l'équation de Schrödinger</h3>
+  <div class="grille" data-domaine="quantique">
+    <a class="carte" href="effet_tunnel.html"><b>Effet tunnel et paquets d'ondes</b>
+      <span>Marche, barrière, double barrière; onde plane ou paquet, coefficients R et T, mesure quantique.</span></a>
+    <a class="carte" href="etats_lies.html"><b>États quantiques liés</b>
+      <span>Puits carré, harmonique, Coulomb; deux puits et bandes; superpositions et évolution temporelle.</span></a>
+  </div>
+
+  <h2 data-domaine="stat" id="stat">Physique statistique</h2>
+  <h3 data-domaine="stat" id="ts"><span class="num">TS</span> Éléments de thermodynamique statistique</h3>
+  <div class="grille" data-domaine="stat">
+    <a class="carte" href="fluctuations.html"><b>Fluctuations et taille du système</b>
+      <span>N particules à deux niveaux au contact d'un thermostat: tirages, histogramme de l'énergie, fluctuations relatives en 1/√N.</span></a>
+    <a class="carte" href="systeme_deux_niveaux.html"><b>Système à deux niveaux<em class="badge">pas à pas</em></b>
+      <span>Particules qui changent de niveau au contact d'un thermostat, facteur de Boltzmann, populations à basse et haute température, énergie moyenne, capacité thermique (anomalie de Schottky).</span></a>
+    <a class="carte" href="equipartition.html"><b>Équipartition de l'énergie<em class="badge">pas à pas</em></b>
+      <span>Termes quadratiques et kT/2, gaz monoatomique et diatomique, degrés de liberté gelés, solide et loi de Dulong et Petit.</span></a>
+  </div>
+
+  <h2 data-domaine="chimie" id="chimie">Chimie</h2>
+  <h3 data-domaine="chimie" id="tch1"><span class="num">TCh1</span> Grandeurs standard de réaction</h3>
+  <div class="grille" data-domaine="chimie">
+    <div class="carte vide"><b>En préparation</b>
+      <span>Une applet pour ce chapitre arrive bientôt.</span></div>
+  </div>
+  <h3 data-domaine="chimie" id="tch2"><span class="num">TCh2</span> Évolution d'un système. Équilibre chimique</h3>
+  <div class="grille" data-domaine="chimie">
+    <div class="carte vide"><b>En préparation</b>
+      <span>Une applet pour ce chapitre arrive bientôt.</span></div>
+  </div>
+  <h3 data-domaine="chimie" id="tch3"><span class="num">TCh3</span> Électrochimie: aspects thermodynamiques et cinétiques</h3>
+  <div class="grille" data-domaine="chimie">
+    <a class="carte" href="electrochimie.html"><b>Électrochimie →</b>
+      <span>Page dédiée: une applet par séance de la classe inversée (thermodynamique de l'oxydoréduction, courbes intensité-potentiel, corrosion et protection, piles et électrolyseurs) et l'animation pas à pas des courbes intensité-potentiel.</span></a>
+  </div>
+
+  <footer>Testé avec Chrome. Utiliser le bouton « retour » du navigateur pour revenir à cette page.</footer>
+</main>
+<script src="neon.js" data-mode="sommaire"></script>
+</body>
+</html>
