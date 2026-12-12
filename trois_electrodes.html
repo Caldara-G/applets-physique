@@ -1,0 +1,535 @@
+<!doctype html>
+<html lang="fr" data-domaine="chimie">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Montage à trois électrodes — MP* Malherbe</title>
+<link rel="stylesheet" href="outils.css">
+<link rel="stylesheet" href="domaines.css">
+<style>
+#z_mont { flex: 0 0 min(470px, 40%); background: linear-gradient(180deg, #f6f8fb 0%, #e9eef4 100%); }
+table.couples { border-collapse: collapse; width: 100%; font-size: 12px; }
+table.couples td { padding: 2px 3px; border-bottom: 1px solid #eef1f5; }
+table.couples td.nom { white-space: nowrap; }
+table.couples input[type=text] { width: 52px; font: inherit; font-size: 11.5px; padding: 1px 3px; border: 1px solid #c9cfd8; border-radius: 3px; text-align: right; }
+table.couples tr.off td:not(:first-child) { opacity: 0.45; }
+table.couples .pastille { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 4px; vertical-align: 0; }
+.grp { font-size: 11px; font-weight: 700; color: #6b7684; text-transform: uppercase; letter-spacing: 0.05em; padding-top: 6px !important; }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="principal"></div>
+  <div id="panneau"></div>
+</div>
+<script src="outils.js"></script>
+<script>
+"use strict";
+// =================================================================== données
+const F = 96485, f = F / (8.314 * 298.15), AIRE = 1e-4, D = 7e-10, GAMMA1 = 2e-9;
+const REFS = { ECS: { E: 0.244, nom: "ECS" }, AgCl: { E: 0.197, nom: "Ag/AgCl" }, ESH: { E: 0, nom: "ESH" } };
+// type: sol (deux espèces dissoutes), met (réducteur métal solide), gaz (oxydant gazeux qui s'échappe)
+// eta: surpotentiel seuil sur électrode inerte (0 = système rapide); m: nombre de H⁺ (ox + m H⁺ + n e⁻ = red)
+const COUPLES = [
+  { k: "fe3", ox: "Fe³⁺", red: "Fe²⁺", E0: 0.77, n: 1, m: 0, type: "sol", eta: 0, coul: [214, 140, 30], grp: "Couples en solution" },
+  { k: "fecn", ox: "Fe(CN)₆³⁻", red: "Fe(CN)₆⁴⁻", E0: 0.36, n: 1, m: 0, type: "sol", eta: 0, coul: [222, 190, 40] },
+  { k: "i2", ox: "I₂", red: "I⁻", E0: 0.54, n: 2, m: 0, type: "sol", eta: 0.03, coul: [150, 75, 20] },
+  { k: "br", ox: "Br₂", red: "Br⁻", E0: 1.09, n: 2, m: 0, type: "sol", eta: 0.08, coul: [190, 90, 30] },
+  { k: "hq", ox: "quinone", red: "hydroquinone", E0: 0.70, n: 2, m: 2, type: "sol", eta: 0.08, coul: [200, 170, 90] },
+  { k: "ce", ox: "Ce⁴⁺", red: "Ce³⁺", E0: 1.44, n: 1, m: 0, type: "sol", eta: 0.28, coul: [235, 200, 30] },
+  { k: "mno4", ox: "MnO₄⁻", red: "Mn²⁺", E0: 1.51, n: 5, m: 8, type: "sol", eta: 0.45, coul: [130, 30, 150] },
+  { k: "cr", ox: "Cr₂O₇²⁻", red: "Cr³⁺", E0: 1.33, n: 6, m: 14, type: "sol", eta: 0.5, coul: [230, 120, 20] },
+  { k: "cl", ox: "Cl₂", red: "Cl⁻", E0: 1.36, n: 2, m: 0, type: "gaz", eta: 0.12, coul: [200, 230, 120] },
+  { k: "cu", ox: "Cu²⁺", red: "Cu", E0: 0.34, n: 2, m: 0, type: "met", eta: 0, coul: [40, 120, 220], depot: "#b8693a", grp: "Ions métalliques / métal" },
+  { k: "ag", ox: "Ag⁺", red: "Ag", E0: 0.80, n: 1, m: 0, type: "met", eta: 0, coul: [230, 230, 230], depot: "#d9dde3" },
+  { k: "pb", ox: "Pb²⁺", red: "Pb", E0: -0.13, n: 2, m: 0, type: "met", eta: 0.02, coul: [235, 235, 235], depot: "#6e7480" },
+  { k: "sn", ox: "Sn²⁺", red: "Sn", E0: -0.14, n: 2, m: 0, type: "met", eta: 0.03, coul: [235, 235, 235], depot: "#a9b0b8" },
+  { k: "ni", ox: "Ni²⁺", red: "Ni", E0: -0.25, n: 2, m: 0, type: "met", eta: 0.22, coul: [60, 170, 90], depot: "#9aa09a" },
+  { k: "fe", ox: "Fe²⁺", red: "Fe", E0: -0.44, n: 2, m: 0, type: "met", eta: 0.12, coul: [150, 200, 140], depot: "#5f656c" },
+  { k: "zn", ox: "Zn²⁺", red: "Zn", E0: -0.76, n: 2, m: 0, type: "met", eta: 0.03, coul: [235, 235, 235], depot: "#8f9cab" }
+];
+const CPL = {}; COUPLES.forEach(c => CPL[c.k] = c);
+// électrodes de travail: surpotentiels seuils de l'eau (réduction, oxydation), du dioxygène dissous, métal éventuel
+const METAUX = {
+  Pt: { nom: "platine", hRed: -0.05, oOx: 0.50, o2: -0.30, met: null, coul: ["#f4f6f9", "#b9c0ca"] },
+  Au: { nom: "or", hRed: -0.22, oOx: 0.55, o2: -0.45, met: null, coul: ["#ffe58a", "#c9a227"] },
+  C: { nom: "graphite", hRed: -0.55, oOx: 0.60, o2: -0.60, met: null, coul: ["#6a6f77", "#2b2e33"] },
+  Cu: { nom: "cuivre", hRed: -0.45, oOx: 0.5, o2: -0.55, met: "cu", coul: ["#f0a070", "#9a4a22"] },
+  Ag: { nom: "argent", hRed: -0.45, oOx: 0.5, o2: -0.50, met: "ag", coul: ["#f7f8fa", "#a8aeb6"] },
+  Ni: { nom: "nickel", hRed: -0.30, oOx: 0.5, o2: -0.55, met: "ni", coul: ["#d9dcd6", "#8b918a"] },
+  Fe: { nom: "fer", hRed: -0.35, oOx: 0.5, o2: -0.55, met: "fe", coul: ["#b7bcc2", "#5b6168"] },
+  Sn: { nom: "étain", hRed: -0.60, oOx: 0.5, o2: -0.60, met: "sn", coul: ["#dfe3e7", "#8e959d"] },
+  Pb: { nom: "plomb", hRed: -0.85, oOx: 0.5, o2: -0.65, met: "pb", coul: ["#9aa1ab", "#4b515a"] },
+  Zn: { nom: "zinc", hRed: -0.75, oOx: 0.5, o2: -0.65, met: "zn", coul: ["#c5cfdb", "#6d7a8a"] }
+};
+
+const PRESETS = [
+  { nom: "Fe³⁺/Fe²⁺ sur platine (système rapide)", et: "Pt", pH: 0, aere: false, c: { fe3: [0.05, 0.05] }, E: [-0.2, 1.4] },
+  { nom: "Ferri/ferrocyanure sur platine", et: "Pt", pH: 7, aere: false, c: { fecn: [0.01, 0.01] }, E: [-0.6, 1.0] },
+  { nom: "Domaine d'électroactivité de l'eau (Pt, acide sulfurique)", et: "Pt", pH: 0, aere: false, c: {}, E: [-0.6, 1.8] },
+  { nom: "Influence du matériau: H₂SO₄ sur graphite", et: "C", pH: 0, aere: false, c: {}, E: [-1.2, 1.8] },
+  { nom: "Influence du matériau: H₂SO₄ sur plomb", et: "Pb", pH: 0, aere: false, c: {}, E: [-1.4, 0.3] },
+  { nom: "Dépôt et redissolution du cuivre (Cu²⁺ sur platine)", et: "Pt", pH: 1, aere: false, c: { cu: [0.02, 0] }, E: [-0.5, 1.0], balayage: true },
+  { nom: "Électrode de cuivre dans CuSO₄", et: "Cu", pH: 1, aere: false, c: { cu: [0.05, 0] }, E: [-0.4, 0.9] },
+  { nom: "Dépôt de zinc malgré H⁺ (Zn²⁺ en milieu acide sur zinc)", et: "Zn", pH: 4, aere: false, c: { zn: [0.5, 0] }, E: [-1.6, -0.4] },
+  { nom: "Électrolyse d'une solution de NaCl sur graphite", et: "C", pH: 7, aere: false, c: { cl: [0, 1] }, E: [-1.8, 2.0] },
+  { nom: "Ce⁴⁺/Ce³⁺ en milieu sulfurique: système lent", et: "Pt", pH: 0, aere: false, c: { ce: [0.02, 0.02] }, E: [0.4, 2.3] },
+  { nom: "Iode/iodure", et: "Pt", pH: 3, aere: false, c: { i2: [0.005, 0.05] }, E: [-0.4, 1.3] },
+  { nom: "Dioxygène dissous (solution aérée, pH 7)", et: "Pt", pH: 7, aere: true, c: {}, E: [-1.2, 1.4] },
+  { nom: "Permanganate en milieu acide", et: "Pt", pH: 0, aere: false, c: { mno4: [0.002, 0.002] }, E: [0.2, 2.0] },
+  { nom: "Mélange Fe³⁺ et Cu²⁺ (vagues successives)", et: "Pt", pH: 1, aere: false, c: { fe3: [0.02, 0], cu: [0.02, 0] }, E: [-0.5, 1.2] }
+];
+
+// =================================================================== état
+const S = {
+  et: "Pt", ref: "ECS", pH: 0, aere: false, agit: true, Ru: 20,
+  conc: {}, actif: {}, gamma: {},
+  mode: "auto", Eman: 0.3, Emin: -0.2, Emax: 1.4, v: 0.1, sens: 1, enCours: false, allerRetour: true,
+  Eapp: 0.3, Ei: 0.3, I: 0, axe: "ref", theo: true, decomp: true, pts: [], dernierE: null, tours: 0
+};
+COUPLES.forEach(c => { S.conc[c.k] = [0, 0]; S.actif[c.k] = false; S.gamma[c.k] = 0; });
+
+// =================================================================== électrochimie
+const km = () => D / (S.agit ? 2e-5 : 1.2e-4);
+const E0p = c => c.E0 - 0.059 * c.m / c.n * S.pH;
+const ex = x => Math.exp(Math.max(-600, Math.min(600, x)));
+const k0Lent = (n, eta, Cref) => 1 / (n * F * Cref * ex(0.5 * n * f * Math.abs(eta)));
+
+/** Courants (A) à l'interface au potentiel Ei (V/ESH). Renvoie {tot, parts}. */
+function courants(Ei, sansDepot) {
+  const M = METAUX[S.et], kmv = km(), parts = [];
+  // couples choisis + métal de l'électrode
+  const liste = COUPLES.filter(c => S.actif[c.k] || M.met === c.k);
+  for (const c of liste) {
+    const Cox = (S.actif[c.k] ? S.conc[c.k][0] : 0) * 1000;
+    const Cred = (S.actif[c.k] ? S.conc[c.k][1] : 0) * 1000;
+    const k0 = c.eta ? k0Lent(c.n, c.eta, 10) : 1e-2;
+    const ea = ex(0.5 * c.n * f * (Ei - E0p(c))), ec = ex(-0.5 * c.n * f * (Ei - E0p(c)));
+    let i;
+    if (c.type === "met") {
+      i = M.met === c.k ? iMetalAct(c, Ei, 1) : iMetal(c, Ei, sansDepot ? 0 : S.gamma[c.k]);
+    } else {
+      const cox = c.type === "gaz" ? 0 : Cox;
+      i = AIRE * c.n * F * k0 * (Cred * ea - cox * ec) / (1 + k0 * (ea + ec) / kmv);
+    }
+    parts.push({ c, i, nom: c.ox + "/" + c.red });
+  }
+  // eau: réduction (H⁺ ou H₂O) et oxydation
+  const Eh = -0.059 * S.pH, Eo = 1.23 - 0.059 * S.pH;
+  const kh = k0Lent(2, M.hRed, 1000), ko = k0Lent(2, M.oOx, 1000);
+  parts.push({ eau: "red", i: -AIRE * 2 * F * kh * 1000 * ex(-f * (Ei - Eh)), nom: (S.pH < 7 ? "H⁺/H₂" : "H₂O/H₂") });
+  parts.push({ eau: "ox", i: AIRE * 2 * F * ko * 1000 * ex(f * (Ei - Eo)), nom: "O₂/H₂O" });
+  if (S.aere) {
+    const ko2 = k0Lent(4, M.o2, 0.25), C = 0.25, ec = ex(-2 * f * (Ei - Eo));
+    parts.push({ eau: "o2", i: -AIRE * 4 * F * ko2 * C * ec / (1 + ko2 * ec / kmv), nom: "O₂ dissous" });
+  }
+  return { tot: parts.reduce((s, p) => s + p.i, 0), parts };
+}
+/** Courant du couple métallique c (réducteur déposé en quantité gam) au potentiel Ei. */
+function iMetalAct(c, Ei, a) {
+  const Cox = (S.actif[c.k] ? S.conc[c.k][0] : 0) * 1000, k0 = c.eta ? k0Lent(c.n, c.eta, 10) : 1e-2;
+  const ea = ex(0.5 * c.n * f * (Ei - E0p(c))), ec = ex(-0.5 * c.n * f * (Ei - E0p(c)));
+  return AIRE * c.n * F * k0 * (1000 * a * ea - Cox * ec) / (1 + k0 * ec / km());
+}
+// sur un support étranger: le dépôt ne commence qu'en dessous du potentiel d'équilibre du métal massif,
+// et la réoxydation est limitée par la quantité déposée
+function iMetal(c, Ei, gam) {
+  const i1 = iMetalAct(c, Ei, 1);
+  if (i1 < 0) return i1;
+  return Math.max(0, iMetalAct(c, Ei, gam / (gam + GAMMA1)));
+}
+/** Évolution implicite de la quantité déposée (stable même quand la redissolution est très rapide). */
+function majDepot(c, Ei, dt) {
+  const g0 = S.gamma[c.k], q = c.n * F;
+  const G = g => g - g0 + dt * iMetal(c, Ei, g) / q;   // croissante en g
+  let a = 0, b = g0 + dt * Math.abs(iMetal(c, Ei, 0)) / q + 1e-15;
+  if (G(a) >= 0) { S.gamma[c.k] = 0; return; }
+  for (let k = 0; k < 50; k++) { const m = (a + b) / 2; if (G(m) > 0) b = m; else a = m; }
+  S.gamma[c.k] = (a + b) / 2;
+}
+/** Potentiel d'interface tel que Ei + I·Ru = Eapp (chute ohmique non compensée). */
+function potInterface(Eapp, sansDepot) {
+  let a = Eapp - 4, b = Eapp + 4;
+  for (let k = 0; k < 60; k++) { const m = (a + b) / 2; if (m + courants(m, sansDepot).tot * S.Ru - Eapp > 0) b = m; else a = m; }
+  return (a + b) / 2;
+}
+function potentielAbandon() {
+  let a = -3, b = 3;
+  for (let k = 0; k < 60; k++) { const m = (a + b) / 2; if (courants(m).tot > 0) b = m; else a = m; }
+  return (a + b) / 2;
+}
+const Eref = () => REFS[S.ref].E;
+const versAxe = E => S.axe === "ref" ? E - Eref() : E;   // E/ESH -> axe
+
+// =================================================================== interface
+const principal = document.getElementById("principal");
+const panneau = document.getElementById("panneau");
+const ligne = el("div", { class: "ligne-zones" }, principal);
+const zMont = zone(ligne, "Montage"); zMont.id = "z_mont";
+const zCourbe = zone(ligne, "Courbe intensité-potentiel");
+entete(panneau, "Montage à trois électrodes", "Un potentiostat impose la tension entre l'électrode de travail et l'électrode de référence, et mesure le courant qui traverse l'électrode de travail.");
+
+let s = section(panneau, "Expérience");
+const lPreset = liste(s, [["", "— Choisir une expérience type —"]].concat(PRESETS.map((p, i) => [String(i), p.nom])), "", v => { if (v !== "") appliquerPreset(+v); });
+
+s = section(panneau, "Électrodes");
+el("div", { class: "note", text: "Électrode de travail (ET):", style: "font-style:normal" }, s);
+const lEt = liste(s, Object.keys(METAUX).map(k => [k, METAUX[k].nom.charAt(0).toUpperCase() + METAUX[k].nom.slice(1) + (METAUX[k].met ? " (s'oxyde)" : " (inerte)")]), "Pt", v => { S.et = v; reinit(); });
+el("div", { class: "note", text: "Électrode de référence (ER):", style: "font-style:normal;margin-top:5px" }, s);
+const lRef = liste(s, [["ECS", "Électrode au calomel saturée (ECS, +0,244 V)"], ["AgCl", "Ag/AgCl, KCl saturé (+0,197 V)"], ["ESH", "Électrode standard à hydrogène (ESH)"]], "ECS", v => { S.ref = v; tout(); });
+el("div", { class: "note", html: "Contre-électrode (CE): grille de platine." }, s);
+
+s = section(panneau, "Solution");
+const cPH = curseur(s, { nom: "pH", min: 0, max: 14, pas: 0.1, val: 0, change: v => { S.pH = v; tout(); } });
+const cbAere = caseACocher(s, "Solution aérée (dioxygène dissous)", false, v => { S.aere = v; tout(); });
+const cbAgit = caseACocher(s, "Agitation (barreau aimanté)", true, v => { S.agit = v; tout(); });
+const tab = el("table", { class: "couples" }, s);
+const ligneCpl = {};
+(function () {
+  const tr0 = el("tr", {}, tab);
+  el("td", {}, tr0); el("td", { html: "<b>Couple</b>" }, tr0); el("td", { html: "<b>[ox]</b>" }, tr0); el("td", { html: "<b>[red]</b>" }, tr0);
+  COUPLES.forEach(c => {
+    if (c.grp) { const tg = el("tr", {}, tab); el("td", { class: "grp", colspan: 4, text: c.grp }, tg); }
+    const tr = el("tr", { class: "off" }, tab);
+    const td0 = el("td", {}, tr);
+    const cb = el("input", { type: "checkbox" }, td0);
+    el("td", { class: "nom", html: "<span class='pastille' style='background:rgb(" + c.coul + ")'></span>" + c.ox + "/" + c.red + " <span style='color:#8a95a3'>" + fmt(c.E0, 3) + " V</span>" }, tr);
+    const t1 = el("td", {}, tr), t2 = el("td", {}, tr);
+    const iox = c.type === "gaz" ? el("span", { class: "note", text: "gaz" }, t1) : el("input", { type: "text", value: "0,01" }, t1);
+    const ired = c.type === "met" ? el("span", { class: "note", text: "solide" }, t2) : el("input", { type: "text", value: c.type === "gaz" ? "0,1" : "0,01" }, t2);
+    const lire = () => {
+      S.actif[c.k] = cb.checked; tr.classList.toggle("off", !cb.checked);
+      S.conc[c.k] = [c.type === "gaz" ? 0 : Math.max(0, lireNombre(iox.value) || 0), c.type === "met" ? 0 : Math.max(0, lireNombre(ired.value) || 0)];
+      tout();
+    };
+    cb.addEventListener("change", lire);
+    if (iox.tagName === "INPUT") iox.addEventListener("change", lire);
+    if (ired.tagName === "INPUT") ired.addEventListener("change", lire);
+    ligneCpl[c.k] = { cb, iox, ired, tr, lire };
+  });
+})();
+el("div", { class: "note", text: "Concentrations en mol/L. E° par rapport à l'ESH (pour Ce⁴⁺/Ce³⁺: potentiel en milieu sulfurique)." }, s);
+
+s = section(panneau, "Potentiostat");
+const rMode = radios(s, "mode", [["auto", "Balayage automatique"], ["man", "Réglage manuel, point par point"], ["abandon", "Circuit ouvert (potentiel d'abandon)"]], "auto", v => { S.mode = v; S.enCours = false; majMode(); tout(); });
+const boxAuto = el("div", {}, s), boxMan = el("div", {}, s);
+const cEmin = curseur(boxAuto, { nom: "<i>E</i><sub>min</sub> (/ESH)", min: -2.5, max: 2.5, pas: 0.05, val: -0.2, unite: "V", change: v => { S.Emin = v; tout(); } });
+const cEmax = curseur(boxAuto, { nom: "<i>E</i><sub>max</sub> (/ESH)", min: -2.5, max: 2.5, pas: 0.05, val: 1.4, unite: "V", change: v => { S.Emax = v; tout(); } });
+curseur(boxAuto, { nom: "Vitesse de balayage", min: 0.01, max: 1, log: true, val: 0.1, unite: "V/s", change: v => { S.v = v; } });
+caseACocher(boxAuto, "Aller et retour", true, v => { S.allerRetour = v; });
+const bAuto = el("div", { class: "boutons" }, boxAuto);
+const bGo = bouton(bAuto, "▶ Lancer le balayage", () => { if (!S.enCours) { if (S.dernierE === null || S.tours > 0) { S.Eapp = S.Emin; S.sens = 1; S.tours = 0; } S.enCours = true; } else S.enCours = false; majMode(); }, "pri");
+const cEman = curseur(boxMan, { nom: "Tension imposée <i>E</i><sub>ET/ER</sub>", min: -2.5, max: 2.5, pas: 0.005, val: 0.06, unite: "V", change: v => { S.Eman = v + Eref(); } });
+const bMan = el("div", { class: "boutons" }, boxMan);
+bouton(bMan, "Relever le point (E, i)", () => { S.pts.push([S.Eapp, S.I]); tout(); }, "pri");
+
+s = section(panneau, "Affichage");
+radios(s, "axe", [["ref", "Potentiel par rapport à l'électrode de référence"], ["ESH", "Potentiel par rapport à l'ESH"]], "ref", v => { S.axe = v; tout(); });
+caseACocher(s, "Courbe quasi-stationnaire théorique", true, v => { S.theo = v; tout(); });
+caseACocher(s, "Contribution de chaque couple", true, v => { S.decomp = v; tout(); });
+curseur(s, { nom: "Résistance non compensée <i>R</i><sub>u</sub>", min: 0, max: 200, pas: 1, val: 20, unite: "Ω", change: v => { S.Ru = v; tout(); } });
+const bAff = el("div", { class: "boutons" }, s);
+bouton(bAff, "Effacer les mesures", () => { S.pts = []; tout(); });
+bouton(bAff, "Nettoyer l'électrode", () => { for (const k in S.gamma) S.gamma[k] = 0; tout(); });
+bouton(bAff, "Exporter (CSV)", exporter);
+
+s = section(panneau, "Potentiels d'équilibre (Nernst)");
+const infoEq = el("div", { class: "info" }, s);
+
+s = section(panneau, "Comprendre");
+comprendre(s, "Pourquoi trois électrodes?", "Le courant passe entre l'<b>électrode de travail</b> et la <b>contre-électrode</b>. L'<b>électrode de référence</b> ne débite (presque) aucun courant: son potentiel reste connu et fixe, ce qui permet de mesurer le potentiel de l'électrode de travail. Avec deux électrodes seulement, la tension mesurée inclurait le surpotentiel de la contre-électrode et la chute ohmique dans toute la solution.");
+comprendre(s, "Système rapide, système lent", "Pour un système <b>rapide</b>, le courant devient notable dès que <i>E</i> s'écarte de <i>E</i><sub>eq</sub>: la courbe coupe l'axe verticalement. Pour un système <b>lent</b>, il faut un <b>surpotentiel</b> (anodique η<sub>a</sub> &gt; 0 ou cathodique η<sub>c</sub> &lt; 0) pour obtenir un courant notable. Comparer Fe³⁺/Fe²⁺ et Ce⁴⁺/Ce³⁺ sur platine.");
+comprendre(s, "Paliers de diffusion", "Quand la réaction est très rapide à l'électrode, le courant est limité par l'arrivée des espèces: palier de diffusion, proportionnel à la concentration de l'espèce qui réagit. L'agitation amincit la couche de diffusion et augmente le palier. Il n'y a pas de palier pour le solvant ni pour le métal de l'électrode.");
+comprendre(s, "Murs du solvant et matériau", "Aux potentiels extrêmes on réduit l'eau en H₂ et on l'oxyde en O₂: ce sont les <b>murs du solvant</b>. Le surpotentiel de H⁺/H₂ dépend beaucoup du matériau: faible sur le platine, grand sur le plomb ou le zinc. C'est ce qui permet de déposer du zinc en milieu acide.");
+comprendre(s, "Dépôt et redissolution", "Lors d'un balayage vers les potentiels bas, Cu²⁺ se réduit en cuivre qui se dépose sur le platine. Au retour, ce cuivre se réoxyde: on observe un <b>pic</b> de redissolution, qui s'arrête quand tout le dépôt est consommé (l'aire du pic est la charge déposée).");
+comprendre(s, "Chute ohmique", "La résistance de la solution entre l'électrode de travail et la pointe de la référence n'est pas compensée: le potentiel vrai de l'interface vaut <i>E</i> − <i>R</i><sub>u</sub><i>i</i>. Aux forts courants, les murs du solvant deviennent des droites de pente 1/<i>R</i><sub>u</sub>.");
+comprendre(s, "Modèle utilisé", "Loi de Butler-Volmer (α = 0,5) avec limitation par la diffusion (D = 7×10⁻¹⁰ m²/s, couche de diffusion de 20 µm avec agitation, 120 µm sans), aire de l'électrode 1 cm², surpotentiels seuils typiques (courant de 0,1 mA). Les valeurs sont réalistes mais indicatives.");
+
+function majMode() {
+  boxAuto.style.display = S.mode === "auto" ? "" : "none";
+  boxMan.style.display = S.mode === "man" ? "" : "none";
+  bGo.innerHTML = S.enCours ? "⏸ Arrêter" : "▶ Lancer le balayage";
+}
+function reinit() { for (const k in S.gamma) S.gamma[k] = 0; S.pts = []; S.dernierE = null; tout(); }
+function appliquerPreset(i) {
+  const p = PRESETS[i];
+  S.et = p.et; lEt.value = p.et; S.pH = p.pH; cPH.fixer(p.pH, true); S.aere = p.aere; cbAere.checked = p.aere;
+  COUPLES.forEach(c => {
+    const L = ligneCpl[c.k], v = p.c[c.k];
+    L.cb.checked = !!v;
+    if (v) { if (L.iox.tagName === "INPUT") L.iox.value = String(v[0]).replace(".", ","); if (L.ired.tagName === "INPUT") L.ired.value = String(v[1]).replace(".", ","); }
+    S.actif[c.k] = !!v; L.tr.classList.toggle("off", !v);
+    S.conc[c.k] = v ? [c.type === "gaz" ? 0 : v[0], c.type === "met" ? 0 : v[1]] : [0, 0];
+  });
+  S.Emin = p.E[0]; S.Emax = p.E[1]; cEmin.fixer(p.E[0], true); cEmax.fixer(p.E[1], true);
+  S.mode = "auto"; rMode.fixer("auto"); S.enCours = false; majMode();
+  reinit();
+  S.Eapp = S.Emin; S.sens = 1; S.tours = 0; S.enCours = true; majMode();
+}
+function exporter() {
+  const lignes = ["E_" + (S.axe === "ref" ? REFS[S.ref].nom : "ESH") + " (V);i (mA)"].concat(S.pts.map(p => (versAxe(p[0])).toFixed(4).replace(".", ",") + ";" + (p[1] * 1000).toFixed(5).replace(".", ",")));
+  const a = el("a", { href: URL.createObjectURL(new Blob([lignes.join("\n")], { type: "text/csv" })), download: "courbe_i_E.csv" });
+  a.click();
+}
+
+// =================================================================== dessin du montage
+const bulles = [];
+let angleBarreau = 0;
+const mont = canevas(zMont, dessinerMontage);
+function couleurSolution() {
+  let r = 236, g = 244, b = 252, poids = 0;
+  COUPLES.forEach(c => {
+    if (!S.actif[c.k]) return;
+    const cc = c.k === "cu" || c.k === "ni" || c.k === "fe3" || c.k === "ce" || c.k === "fecn" ? S.conc[c.k][0] : c.k === "fe" ? S.conc[c.k][0] * 0.5 : S.conc[c.k][0];
+    if (c.type === "met" && (c.k === "ag" || c.k === "pb" || c.k === "zn" || c.k === "sn")) return;
+    const fort = { mno4: 300, i2: 120, br: 60, cr: 40, ce: 20, fe3: 12, cu: 8, ni: 8, fecn: 15, hq: 6, fe: 3 }[c.k] || 0;
+    const a = Math.min(0.85, fort * cc);
+    if (a <= 0) return;
+    r = r * (1 - a) + c.coul[0] * a; g = g * (1 - a) + c.coul[1] * a; b = b * (1 - a) + c.coul[2] * a;
+  });
+  return [r, g, b];
+}
+function dessinerMontage(ctx, w, h) {
+  const cx = w / 2;
+  // ---- potentiostat
+  const pw = Math.min(w - 40, 360), ph = 128, px = cx - pw / 2, py = 34;
+  ctx.save(); ctx.shadowColor = "rgba(20,30,50,0.25)"; ctx.shadowBlur = 14; ctx.shadowOffsetY = 5;
+  let g = ctx.createLinearGradient(0, py, 0, py + ph); g.addColorStop(0, "#47505c"); g.addColorStop(1, "#2a3038");
+  ctx.fillStyle = g; rectArrondi(ctx, px, py, pw, ph, 12); ctx.fill(); ctx.restore();
+  ctx.fillStyle = "#e9edf2"; ctx.font = "700 12px system-ui"; ctx.textAlign = "left"; ctx.textBaseline = "top"; ctx.fillText("POTENTIOSTAT", px + 14, py + 10);
+  // écran
+  g = ctx.createLinearGradient(0, py + 28, 0, py + 92); g.addColorStop(0, "#0d2030"); g.addColorStop(1, "#06121c");
+  ctx.fillStyle = g; rectArrondi(ctx, px + 14, py + 28, pw * 0.62, 64, 6); ctx.fill();
+  ctx.font = "600 16px ui-monospace, Consolas, monospace"; ctx.fillStyle = "#53f3ff"; ctx.textAlign = "left";
+  const Eaff = S.Eapp - Eref();
+  ctx.fillText("E = " + (Eaff >= 0 ? "+" : "−") + Math.abs(Eaff).toFixed(3).replace(".", ",") + " V", px + 24, py + 36);
+  ctx.fillStyle = "#ffd36b";
+  const ima = S.I * 1000;
+  ctx.fillText("i = " + (ima >= 0 ? "+" : "−") + (Math.abs(ima) < 10 ? Math.abs(ima).toFixed(3) : Math.abs(ima).toFixed(1)).replace(".", ",") + " mA", px + 24, py + 60);
+  ctx.font = "10px system-ui"; ctx.fillStyle = "#7fa9c2"; ctx.textAlign = "right";
+  ctx.fillText("vs " + REFS[S.ref].nom, px + 14 + pw * 0.62 - 8, py + 40);
+  ctx.fillText(S.mode === "abandon" ? "circuit ouvert" : S.mode === "auto" ? (S.enCours ? "balayage…" : "balayage arrêté") : "manuel", px + 14 + pw * 0.62 - 8, py + 64);
+  // bouton
+  const bx = px + pw * 0.62 + 50 + (pw - pw * 0.62 - 64) / 2 - 18, by = py + 60;
+  g = ctx.createRadialGradient(bx - 6, by - 6, 3, bx, by, 24); g.addColorStop(0, "#7c8591"); g.addColorStop(1, "#1d2127");
+  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(bx, by, 22, 0, 7); ctx.fill();
+  const ang = -Math.PI * 0.75 + 1.5 * Math.PI * (Eaff + 2.5) / 5;
+  ctx.strokeStyle = "#ffd36b"; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(bx, by); ctx.lineTo(bx + 17 * Math.cos(ang - Math.PI / 2), by + 17 * Math.sin(ang - Math.PI / 2)); ctx.stroke();
+  // bornes
+  const bornes = [["CE", "#222"], ["ER", "#1e88e5"], ["ET", "#d32f2f"]];
+  const yb = py + ph - 20;
+  bornes.forEach(([n, c], k) => {
+    const x = px + 34 + k * 62;
+    ctx.fillStyle = c; ctx.beginPath(); ctx.arc(x, yb, 8, 0, 7); ctx.fill();
+    ctx.fillStyle = "#111"; ctx.beginPath(); ctx.arc(x, yb, 3, 0, 7); ctx.fill();
+    ctx.fillStyle = "#e9edf2"; ctx.font = "700 11px system-ui"; ctx.textAlign = "left"; ctx.textBaseline = "middle"; ctx.fillText(n, x + 12, yb);
+  });
+  // ---- bécher
+  const bw = Math.min(w * 0.78, 330), bh = Math.min(h * 0.42, 290), bx0 = cx - bw / 2, by0 = h - bh - 70;
+  const niveau = by0 + bh * 0.22;
+  // agitateur
+  g = ctx.createLinearGradient(0, h - 70, 0, h - 20); g.addColorStop(0, "#e9edf2"); g.addColorStop(1, "#aab3bf");
+  ctx.fillStyle = g; rectArrondi(ctx, cx - bw / 2 - 30, h - 68, bw + 60, 44, 8); ctx.fill();
+  ctx.strokeStyle = "#8a96a6"; ctx.lineWidth = 1; ctx.stroke();
+  ctx.fillStyle = S.agit ? "#43a047" : "#b0b7c1"; ctx.beginPath(); ctx.arc(cx + bw / 2 + 8, h - 46, 5, 0, 7); ctx.fill();
+  ctx.fillStyle = "#4b5563"; ctx.font = "10px system-ui"; ctx.textAlign = "right"; ctx.fillText("agitation", cx + bw / 2 - 2, h - 46);
+  // solution
+  const [r, gg, b] = couleurSolution();
+  g = ctx.createLinearGradient(0, niveau, 0, by0 + bh);
+  g.addColorStop(0, "rgba(" + r + "," + gg + "," + b + ",0.75)"); g.addColorStop(1, "rgba(" + (r * 0.85) + "," + (gg * 0.85) + "," + (b * 0.9) + ",0.95)");
+  ctx.fillStyle = g; ctx.beginPath(); ctx.moveTo(bx0 + 4, niveau); ctx.lineTo(bx0 + bw - 4, niveau); ctx.lineTo(bx0 + bw - 4, by0 + bh - 14);
+  ctx.quadraticCurveTo(bx0 + bw - 4, by0 + bh - 2, bx0 + bw - 16, by0 + bh - 2); ctx.lineTo(bx0 + 16, by0 + bh - 2); ctx.quadraticCurveTo(bx0 + 4, by0 + bh - 2, bx0 + 4, by0 + bh - 14); ctx.closePath(); ctx.fill();
+  ctx.strokeStyle = "rgba(255,255,255,0.7)"; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.ellipse(cx, niveau, bw / 2 - 4, 6, 0, 0, 7); ctx.stroke();
+  // barreau aimanté
+  const lb = 46 * Math.abs(Math.cos(angleBarreau)) + 10;
+  ctx.fillStyle = "#f5f5f5"; ctx.strokeStyle = "#999"; rectArrondi(ctx, cx - lb / 2, by0 + bh - 16, lb, 9, 4.5); ctx.fill(); ctx.stroke();
+  // ---- électrodes
+  const xs = { CE: bx0 + bw * 0.2, ER: cx, ET: bx0 + bw * 0.8 }, yh = by0 - 40, ybas = by0 + bh * 0.78;
+  const M = METAUX[S.et];
+  // fils
+  const filE = (x, xB, c) => { ctx.strokeStyle = c; ctx.lineWidth = 3; ctx.lineCap = "round"; ctx.beginPath(); ctx.moveTo(xB, yb + 8); ctx.bezierCurveTo(xB, yb + 60, x, yh - 70, x, yh - 8); ctx.stroke(); };
+  filE(xs.CE, px + 34, "#222"); filE(xs.ER, px + 96, "#1e88e5"); filE(xs.ET, px + 158, "#d32f2f");
+  // contre-électrode: grille de Pt
+  ctx.fillStyle = "#3b3f46"; ctx.fillRect(xs.CE - 6, yh - 10, 12, 30);
+  ctx.strokeStyle = "#c0c6cf"; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(xs.CE, yh + 20); ctx.lineTo(xs.CE, ybas - 70); ctx.stroke();
+  ctx.strokeStyle = "#d8dde4"; ctx.lineWidth = 1;
+  for (let k = 0; k <= 8; k++) { ctx.beginPath(); ctx.moveTo(xs.CE - 18 + 4.5 * k, ybas - 70); ctx.lineTo(xs.CE - 18 + 4.5 * k, ybas); ctx.stroke(); }
+  for (let k = 0; k <= 14; k++) { ctx.beginPath(); ctx.moveTo(xs.CE - 18, ybas - 70 + 5 * k); ctx.lineTo(xs.CE + 18, ybas - 70 + 5 * k); ctx.stroke(); }
+  // référence: tube de verre avec fritté
+  g = ctx.createLinearGradient(xs.ER - 12, 0, xs.ER + 12, 0); g.addColorStop(0, "rgba(200,215,230,0.9)"); g.addColorStop(0.5, "rgba(250,252,255,0.9)"); g.addColorStop(1, "rgba(190,205,222,0.9)");
+  ctx.fillStyle = "#1e3a5f"; ctx.fillRect(xs.ER - 9, yh - 10, 18, 18);
+  ctx.fillStyle = g; rectArrondi(ctx, xs.ER - 11, yh + 6, 22, ybas - yh - 6, 8); ctx.fill();
+  ctx.strokeStyle = "rgba(90,110,140,0.7)"; ctx.lineWidth = 1; ctx.stroke();
+  ctx.fillStyle = S.ref === "ECS" ? "#c9c9c9" : S.ref === "AgCl" ? "#8d8d8d" : "#f0f0f0";
+  ctx.fillRect(xs.ER - 2, yh + 10, 4, (ybas - yh) * 0.5);
+  if (S.ref === "ECS") { ctx.fillStyle = "#555"; ctx.fillRect(xs.ER - 6, yh + 10 + (ybas - yh) * 0.42, 12, 14); ctx.fillStyle = "rgba(255,255,255,0.8)"; for (let k = 0; k < 6; k++) { ctx.beginPath(); ctx.arc(xs.ER - 5 + 2 * k, ybas - 30 - (k % 3) * 6, 2, 0, 7); ctx.fill(); } }
+  if (S.ref === "ESH") { for (let k = 0; k < 4; k++) { ctx.strokeStyle = "rgba(120,150,180,0.8)"; ctx.beginPath(); ctx.arc(xs.ER + (k % 2 ? 3 : -3), ybas - 40 - k * 10, 2.5, 0, 7); ctx.stroke(); } }
+  ctx.fillStyle = "#c8b48a"; ctx.fillRect(xs.ER - 10, ybas - 7, 20, 7);
+  // électrode de travail
+  ctx.fillStyle = "#3b3f46"; ctx.fillRect(xs.ET - 7, yh - 10, 14, 24);
+  g = ctx.createLinearGradient(xs.ET - 9, 0, xs.ET + 9, 0); g.addColorStop(0, M.coul[1]); g.addColorStop(0.45, M.coul[0]); g.addColorStop(1, M.coul[1]);
+  ctx.fillStyle = "rgba(230,235,240,0.75)"; ctx.fillRect(xs.ET - 9, yh + 14, 18, (ybas - yh) * 0.45);
+  ctx.fillStyle = g; ctx.fillRect(xs.ET - 7, yh + 14 + (ybas - yh) * 0.45, 14, ybas - (yh + 14 + (ybas - yh) * 0.45));
+  // dépôt
+  let depot = null, gd = 0;
+  for (const k in S.gamma) if (S.gamma[k] > gd) { gd = S.gamma[k]; depot = CPL[k].depot; }
+  if (depot && gd > 0) {
+    ctx.globalAlpha = Math.min(1, gd / (25 * GAMMA1));
+    const y0 = Math.max(niveau, yh + 14 + (ybas - yh) * 0.45);
+    ctx.fillStyle = depot; ctx.fillRect(xs.ET - 8.5, y0, 17, ybas - y0 + 1.5);
+    ctx.fillStyle = "rgba(0,0,0,0.12)"; for (let k = 0; k < 18; k++) ctx.fillRect(xs.ET - 8 + (k * 7) % 16, y0 + (k * 13) % (ybas - y0), 2, 2);
+    ctx.globalAlpha = 1;
+  }
+  // étiquettes
+  ctx.font = "700 12px system-ui"; ctx.textAlign = "center"; ctx.textBaseline = "top";
+  [["CE", "#222", "contre-électrode"], ["ER", "#1e88e5", REFS[S.ref].nom], ["ET", "#d32f2f", M.nom]].forEach(([k, c, t]) => {
+    ctx.fillStyle = c; ctx.fillText(k, xs[k], by0 + bh + 4 > h - 70 ? ybas + 6 : ybas + 6);
+    ctx.font = "11px system-ui"; ctx.fillStyle = "#4b5563"; ctx.fillText(t, xs[k], ybas + 20); ctx.font = "700 12px system-ui";
+  });
+  // verre du bécher
+  ctx.strokeStyle = "rgba(120,140,165,0.9)"; ctx.lineWidth = 2.5;
+  ctx.beginPath(); ctx.moveTo(bx0 - 6, by0 - 4); ctx.lineTo(bx0, by0); ctx.lineTo(bx0, by0 + bh - 14); ctx.quadraticCurveTo(bx0, by0 + bh, bx0 + 14, by0 + bh); ctx.lineTo(bx0 + bw - 14, by0 + bh); ctx.quadraticCurveTo(bx0 + bw, by0 + bh, bx0 + bw, by0 + bh - 14); ctx.lineTo(bx0 + bw, by0); ctx.stroke();
+  ctx.strokeStyle = "rgba(255,255,255,0.7)"; ctx.lineWidth = 5; ctx.beginPath(); ctx.moveTo(bx0 + 10, by0 + 20); ctx.lineTo(bx0 + 10, by0 + bh - 30); ctx.stroke();
+  // bulles
+  for (const p of bulles) {
+    if (p.y < niveau) continue;
+    ctx.strokeStyle = p.c; ctx.lineWidth = 1.2; ctx.fillStyle = "rgba(255,255,255,0.35)";
+    ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, 7); ctx.fill(); ctx.stroke();
+  }
+  mont.geo = { xs, ybas, niveau };
+}
+
+// =================================================================== courbe
+const gr = Graphe({ xmin: -1, xmax: 1, ymin: -1, ymax: 1, xlabel: "", ylabel: "i (mA)" });
+const COUL_EAU = { red: "#1565c0", ox: "#c62828", o2: "#00897b" };
+const courbe = canevas(zCourbe, dessinerCourbe);
+let cacheTheo = null;
+function courbeTheo() {
+  const N = 360, xs = [], tot = [], parts = {};
+  const a = Math.min(S.Emin, S.Emax), b = Math.max(S.Emin, S.Emax), m = 0.1 * (b - a);
+  for (let k = 0; k <= N; k++) {
+    const Eapp = a - m + (b - a + 2 * m) * k / N;
+    const Ei = potInterface(Eapp, true), c = courants(Ei, true);
+    xs.push(Eapp); tot.push(c.tot * 1000);
+    c.parts.forEach(p => { const key = p.c ? p.c.k : p.eau; (parts[key] = parts[key] || { nom: p.nom, ys: [], coul: p.c ? "rgb(" + p.c.coul.map(v => Math.round(v * 0.75)).join(",") + ")" : COUL_EAU[p.eau] }).ys.push(p.i * 1000); });
+  }
+  return { xs, tot, parts };
+}
+function dessinerCourbe(ctx, w, h) {
+  const a = Math.min(S.Emin, S.Emax), b = Math.max(S.Emin, S.Emax), m = 0.1 * (b - a);
+  gr.xmin = versAxe(a - m); gr.xmax = versAxe(b + m);
+  gr.xlabel = "E (V/" + (S.axe === "ref" ? REFS[S.ref].nom : "ESH") + ")";
+  // échelle verticale
+  if (!cacheTheo) cacheTheo = courbeTheo();
+  let imax = 0.05;
+  const T = cacheTheo;
+  T.tot.forEach(v => { if (isFinite(v)) imax = Math.max(imax, Math.abs(v)); });
+  S.pts.forEach(p => imax = Math.max(imax, Math.abs(p[1] * 1000)));
+  imax = Math.min(imax, 200);
+  gr.ymin = -imax * 1.1; gr.ymax = imax * 1.1;
+  gr.cadre(ctx, w, h);
+  const xa = T.xs.map(versAxe);
+  if (S.decomp) {
+    for (const k in T.parts) {
+      const P = T.parts[k];
+      if (Math.max(...P.ys.map(Math.abs)) < imax * 0.01) continue;
+      gr.courbe(ctx, xa, P.ys, P.coul, 1.4, [5, 4]);
+    }
+  }
+  if (S.theo) gr.courbe(ctx, xa, T.tot, "rgba(30,40,60,0.35)", 3);
+  // mesures
+  if (S.pts.length) {
+    if (S.mode === "man") gr.points(ctx, S.pts.map(p => versAxe(p[0])), S.pts.map(p => p[1] * 1000), "#1e2733", 3.5, "croix");
+    else gr.courbe(ctx, S.pts.map(p => versAxe(p[0])), S.pts.map(p => p[1] * 1000), "#d81b60", 2.4);
+  }
+  // point courant
+  gr.points(ctx, [versAxe(S.Eapp)], [S.I * 1000], "#d81b60", 6);
+  // potentiels d'équilibre
+  ctx.save(); gr.clip(ctx);
+  ctx.font = "11px system-ui"; ctx.textAlign = "center";
+  equilibres().forEach(q => {
+    const x = gr.X(versAxe(q.E)); ctx.strokeStyle = "rgba(90,100,120,0.35)"; ctx.setLineDash([2, 3]); ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(x, gr.y1 + 18); ctx.lineTo(x, gr.y0); ctx.stroke(); ctx.setLineDash([]);
+    ctx.fillStyle = "#5b6675"; ctx.fillText(q.nom, x, gr.y1 + 12);
+  });
+  ctx.restore();
+  // légende
+  const items = [["mesures", "#d81b60"]];
+  if (S.theo) items.push(["courbe quasi-stationnaire", "rgba(30,40,60,0.45)"]);
+  if (S.decomp) for (const k in T.parts) { const P = T.parts[k]; if (Math.max(...P.ys.map(Math.abs)) >= imax * 0.01) items.push([P.nom, P.coul, [5, 4]]); }
+  gr.legende(ctx, items.slice(0, 9), "basgauche");
+  // oxydation / réduction
+  ctx.fillStyle = "rgba(198,40,40,0.75)"; ctx.font = "600 11px system-ui"; ctx.textAlign = "right"; ctx.fillText("oxydation à l'ET (i > 0)", gr.x1 - 8, gr.y1 + 34);
+  ctx.fillStyle = "rgba(21,101,192,0.75)"; ctx.fillText("réduction à l'ET (i < 0)", gr.x1 - 8, gr.y0 - 26);
+}
+function equilibres() {
+  const L = [];
+  COUPLES.forEach(c => {
+    if (!S.actif[c.k]) return;
+    const [ox, red] = S.conc[c.k];
+    if (c.type === "met" && ox > 0) L.push({ nom: c.ox + "/" + c.red, E: E0p(c) + 0.059 / c.n * Math.log10(ox) });
+    else if (c.type === "sol" && ox > 0 && red > 0) L.push({ nom: c.ox + "/" + c.red, E: E0p(c) + 0.059 / c.n * Math.log10(ox / red) });
+  });
+  const M = METAUX[S.et];
+  if (M.met && !S.actif[M.met]) L.push({ nom: CPL[M.met].ox + "/" + CPL[M.met].red + " (10⁻⁶)", E: CPL[M.met].E0 + 0.059 / CPL[M.met].n * -6 });
+  return L;
+}
+
+// =================================================================== boucle
+function tout() { cacheTheo = null; majInfo(); mont.redessiner(); courbe.redessiner(); }
+function majInfo() {
+  const L = equilibres();
+  let html = "<table class='t'><tr><th>Couple</th><th>E<sub>eq</sub>/ESH</th><th>E<sub>eq</sub>/" + REFS[S.ref].nom + "</th></tr>";
+  L.forEach(q => html += "<tr><td>" + q.nom + "</td><td>" + fmt(q.E, 3) + " V</td><td>" + fmt(q.E - Eref(), 3) + " V</td></tr>");
+  html += "<tr><td>H⁺/H₂ (pH " + fmt(S.pH, 2) + ")</td><td>" + fmt(-0.059 * S.pH, 3) + " V</td><td>" + fmt(-0.059 * S.pH - Eref(), 3) + " V</td></tr>";
+  html += "<tr><td>O₂/H₂O</td><td>" + fmt(1.23 - 0.059 * S.pH, 3) + " V</td><td>" + fmt(1.23 - 0.059 * S.pH - Eref(), 3) + " V</td></tr></table>";
+  if (S.mode === "abandon") html += "<p style='margin:6px 0 0'>Potentiel d'abandon (courant nul): <b>" + fmt(S.Eapp - Eref(), 3) + " V/" + REFS[S.ref].nom + "</b> (" + fmt(S.Eapp, 3) + " V/ESH)</p>";
+  infoEq.innerHTML = html;
+}
+let tPrec = performance.now(), cumul = 0;
+function boucle(t) {
+  const dt = Math.min(0.05, (t - tPrec) / 1000); tPrec = t;
+  // potentiel imposé
+  if (S.mode === "auto" && S.enCours) {
+    S.Eapp += S.sens * S.v * dt;
+    const a = Math.min(S.Emin, S.Emax), b = Math.max(S.Emin, S.Emax);
+    if (S.Eapp >= b) { S.Eapp = b; if (S.allerRetour) S.sens = -1; else { S.enCours = false; S.tours++; majMode(); } }
+    if (S.Eapp <= a && S.sens < 0) { S.Eapp = a; S.enCours = false; S.tours++; majMode(); }
+  } else if (S.mode === "man") S.Eapp = S.Eman;
+  if (S.mode === "abandon") { S.Eapp = potentielAbandon(); S.I = 0; S.Ei = S.Eapp; }
+  else {
+    S.Ei = potInterface(S.Eapp);
+    const c = courants(S.Ei);
+    S.I = c.tot;
+    // évolution des dépôts métalliques
+    c.parts.forEach(p => { if (p.c && p.c.type === "met" && METAUX[S.et].met !== p.c.k) majDepot(p.c, S.Ei, dt); });
+    // enregistrement
+    if (S.mode === "auto" && S.enCours && (S.dernierE === null || Math.abs(S.Eapp - S.dernierE) >= 0.002)) { S.pts.push([S.Eapp, S.I]); S.dernierE = S.Eapp; }
+    // bulles de gaz
+    let gazET = 0, gazCE = 0;
+    c.parts.forEach(p => { if (p.eau === "red" || p.eau === "ox" || (p.c && p.c.type === "gaz" && p.i > 0)) gazET += Math.abs(p.i); });
+    gazCE = Math.abs(c.tot);
+    const g = mont.geo;
+    if (g) {
+      const nET = gazET * 1000 * dt * 6, nCE = gazCE * 1000 * dt * 1.2;
+      const coulET = c.parts.some(p => p.c && p.c.type === "gaz" && p.i > 1e-4) ? "rgba(140,170,60,0.9)" : "rgba(120,150,180,0.9)";
+      const nombre = x => Math.min(6, Math.floor(x) + (Math.random() < x - Math.floor(x) ? 1 : 0));
+      for (let k = nombre(nET); k > 0; k--) bulles.push({ x: g.xs.ET + (Math.random() - 0.5) * 16, y: g.ybas - Math.random() * 60, r: 1.5 + Math.random() * 2.5, v: 30 + Math.random() * 40, c: coulET });
+      for (let k = nombre(nCE); k > 0; k--) bulles.push({ x: g.xs.CE + (Math.random() - 0.5) * 34, y: g.ybas - Math.random() * 70, r: 1.5 + Math.random() * 2.5, v: 30 + Math.random() * 40, c: "rgba(120,150,180,0.9)" });
+    }
+  }
+  for (let k = bulles.length - 1; k >= 0; k--) { const p = bulles[k]; p.y -= p.v * dt; p.x += Math.sin(p.y / 9) * 0.3; if (!mont.geo || p.y < mont.geo.niveau) bulles.splice(k, 1); }
+  if (bulles.length > 400) bulles.splice(0, bulles.length - 400);
+  if (S.agit) angleBarreau += dt * 14;
+  mont.redessiner();
+  cumul += dt;
+  if (cumul > 0.06) { cumul = 0; courbe.redessiner(); if (S.mode === "abandon") majInfo(); }
+  requestAnimationFrame(boucle);
+}
+majMode();
+appliquerPreset(0); lPreset.value = "0";
+requestAnimationFrame(boucle);
+</script>
+<script src="mobile.js"></script>
+</body>
+</html>

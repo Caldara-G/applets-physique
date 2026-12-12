@@ -262,7 +262,7 @@ function Graphe(o) {
     ctx.restore();
   };
   g.legende = (ctx, items, coin) => {
-    ctx.save(); ctx.font = "12px system-ui, sans-serif";
+    ctx.save(); ctx.font = "12px system-ui, sans-serif"; ctx.textAlign = "left";
     const lw = Math.max(...items.map(i => ctx.measureText(i[0]).width)) + 38, lh = 17;
     let x = coin === "gauche" ? g.x0 + 10 : g.x1 - lw - 10, y = coin === "bas" ? g.y0 - items.length * lh - 14 : g.y1 + 26;
     if (coin === "basgauche") { x = g.x0 + 10; y = g.y0 - items.length * lh - 14; }
