@@ -372,10 +372,10 @@ function interfaceEtapes(titre) {
    3. Température de flamme: chemin fictif (réaction à T0 puis échauffement des produits), Δ H = 0. */
 
 const R = 8.314;
-// données à 298 K: Δf H° (kJ/mol), S°m (J/K/mol), état, Cp = a + b T (J/K/mol) pour les gaz utiles
+// données à 298 K: Δf H° (kJ/mol), S°m (J/K/mol), état, C°p,m (J/K/mol, supposée indépendante de T) pour les gaz utiles
 const ESP = {
-  "CH4": { H: -74.8, S: 186.3, e: "g" }, "O2": { H: 0, S: 205.2, e: "g", a: 29.96, b: 4.18e-3 }, "CO2": { H: -393.5, S: 213.8, e: "g", a: 44.2, b: 8.8e-3 },
-  "H2O": { H: -241.8, S: 188.8, e: "g", a: 30.1, b: 9.6e-3 }, "H2": { H: 0, S: 130.7, e: "g" }, "N2": { H: 0, S: 191.6, e: "g", a: 27.9, b: 4.3e-3 },
+  "CH4": { H: -74.8, S: 186.3, e: "g" }, "O2": { H: 0, S: 205.2, e: "g", Cp: 29.4 }, "CO2": { H: -393.5, S: 213.8, e: "g", Cp: 37.1 },
+  "H2O": { H: -241.8, S: 188.8, e: "g", Cp: 33.6 }, "H2": { H: 0, S: 130.7, e: "g" }, "N2": { H: 0, S: 191.6, e: "g", Cp: 29.1 },
   "NH3": { H: -46.1, S: 192.5, e: "g" }, "CaCO3": { H: -1206.9, S: 92.9, e: "s" }, "CaO": { H: -635.1, S: 39.8, e: "s" },
   "CO": { H: -110.5, S: 197.7, e: "g" }, "C": { H: 0, S: 5.7, e: "s" }, "SO2": { H: -296.8, S: 248.2, e: "g" }, "SO3": { H: -395.7, S: 256.8, e: "g" },
   "Fe2O3": { H: -824.2, S: 87.4, e: "s" }, "Fe": { H: 0, S: 27.3, e: "s" }, "H2O(l)": { H: -285.8, S: 70.0, e: "l" },
@@ -436,12 +436,13 @@ blocs[1].style.display = blocs[2].style.display = "none";
 {
   const b = blocs[2];
   el("div", { class: "info", html: "Combustion <b>adiabatique et isobare</b>: ΔH = 0. On imagine un <b>chemin fictif</b>:<br>1. la réaction totale à T<sub>0</sub> = 298 K: ΔH<sub>1</sub> = ξ Δ<sub>r</sub>H°;<br>" +
-    "2. l'échauffement des produits (et de l'excès, du diazote) de T<sub>0</sub> à T<sub>f</sub>: ΔH<sub>2</sub> = ∫ C<sub>P</sub> dT avec C<sub>P,m</sub> = a + bT.<br><b>ΔH<sub>1</sub> + ΔH<sub>2</sub> = 0</b> donne T<sub>f</sub>." }, b);
+    "2. l'échauffement des produits (et de l'excès, du diazote) de T<sub>0</sub> à T<sub>f</sub>: ΔH<sub>2</sub> = C<sub>P</sub> (T<sub>f</sub> − T<sub>0</sub>), avec <b>C<sub>P</sub> = Σ n<sub>i</sub> C°<sub>P,m,i</sub></b>, capacités thermiques molaires supposées <b>indépendantes de T</b>.<br><b>ΔH<sub>1</sub> + ΔH<sub>2</sub> = 0</b> donne T<sub>f</sub>." }, b);
   radios(b, "Combustible", ["H<sub>2</sub> + ½ O<sub>2</sub> → H<sub>2</sub>O(g)", "CH<sub>4</sub> + 2 O<sub>2</sub> → CO<sub>2</sub> + 2 H<sub>2</sub>O(g)"], 0, (o, i) => { p.comb = i; });
   radios(b, "Comburant", ["Dioxygène pur", "Air (O<sub>2</sub> + 3,76 N<sub>2</sub>)"], 0, (o, i) => { p.comburant = i; });
   const s = section(b, "Réglages");
   curseur(s, { label: "Excès de dioxygène (%)", min: 0, max: 200, val: 0, pas: 5, dec: 0, onchange: (v) => { p.exces = v; } });
   p.sortieF = el("div", { class: "info" }, section(b, "Résultats"));
+  el("div", { class: "note", html: "C°<sub>P,m</sub> à 298 K (J/K/mol), supposées indépendantes de T: H<sub>2</sub>O(g) 33,6; CO<sub>2</sub> 37,1; O<sub>2</sub> 29,4; N<sub>2</sub> 29,1. En réalité C<sub>P,m</sub> augmente avec T: l'hypothèse surestime encore T<sub>f</sub>." }, b);
   el("div", { class: "note", html: "Valeur surestimée: à haute température l'eau se dissocie partiellement (réaction endothermique) et les pertes par rayonnement ne sont pas négligeables (chalumeau oxhydrique réel: environ 3000 K)." }, b);
 }
 function majTable() {
@@ -540,9 +541,9 @@ function dessinerFlamme() {
   if (ex > 0) prod.O2 = nO2 * ex;
   if (p.comburant === 1) prod.N2 = 3.76 * nO2 * (1 + ex);
   const DH1 = (p.comb === 0 ? -241.8 : (-393.5 - 2 * 241.8 + 74.8)) * 1e3;
-  const a = Object.entries(prod).reduce((s, [f, n]) => s + n * ESP[f].a, 0), b = Object.entries(prod).reduce((s, [f, n]) => s + n * ESP[f].b, 0);
-  const DH2 = (T) => a * (T - T0) + b / 2 * (T * T - T0 * T0);
-  const Tf = (-a + Math.sqrt(a * a + 4 * (b / 2) * (-DH1 + a * T0 + b / 2 * T0 * T0))) / (2 * (b / 2));
+  const Cp = Object.entries(prod).reduce((s, [f, n]) => s + n * ESP[f].Cp, 0);
+  const DH2 = (T) => Cp * (T - T0);
+  const Tf = T0 - DH1 / Cp;
   // diagramme enthalpique du chemin fictif
   const Z = { x: 10, y: 10, w: W * 0.55, h: H - 20 }, Tmax = Math.max(3000, Math.ceil(Tf / 500) * 500 + 500);
   const g = graphe(ctx, Z, 0, Tmax, DH1 / 1e3 * 1.15, -DH1 / 1e3 * 0.12, "Chemin fictif: enthalpie des produits (kJ, référence: réactifs à T_0)", "T (K)");
@@ -552,7 +553,7 @@ function dessinerFlamme() {
   txt(ctx, g.X(T0) + 8, g.Y(DH1 / 2e3), "1. réaction à T_0: ΔH_1 = " + fmt(DH1 / 1e3, 1) + " kJ", "#c62828", "bold 13px system-ui", "g");
   const pts = []; for (let i = 0; i <= 200; i++) { const T = T0 + (Tmax - T0) * i / 200; pts.push([g.X(T), g.Y((DH1 + DH2(T)) / 1e3)]); }
   g.clip(); trace(ctx, pts, COUL.flam, 3); ctx.restore();
-  txt(ctx, g.X((T0 + Tf) / 2), g.Y((DH1 + DH2((T0 + Tf) / 2)) / 1e3) + 22, "2. échauffement des produits: ΔH_2 = ∫ C_P dT", COUL.flam, "bold 13px system-ui", "g");
+  txt(ctx, g.X((T0 + Tf) / 2), g.Y((DH1 + DH2((T0 + Tf) / 2)) / 1e3) + 22, "2. échauffement des produits: ΔH_2 = C_P (T − T_0)", COUL.flam, "bold 13px system-ui", "g");
   seg(ctx, [g.X(Tf), g.y0], [g.X(Tf), g.y1], "#2e7d32", 1.4, [5, 4]); point(ctx, [g.X(Tf), g.Y(0)], "", "#2e7d32", 0, 0, 6);
   txt(ctx, g.X(Tf) - 8, g.Y(0) - 12, "ΔH_1 + ΔH_2 = 0: T_f = " + fmt(Tf, 0) + " K", "#2e7d32", "bold 14px system-ui", "d");
   // flamme
@@ -566,7 +567,8 @@ function dessinerFlamme() {
   txt(ctx, fx, fy + 86, "T_f ≈ " + fmt(Tf, 0) + " K", "#2e7d32", "bold 18px system-ui");
   p.sortieF.innerHTML = "Pour 1 mol de combustible: ΔH<sub>1</sub> = Δ<sub>r</sub>H° = <b>" + fmt(DH1 / 1e3, 1) + " kJ</b><br>" +
     "Produits chauffés: " + Object.entries(prod).map(([f, n]) => fmt(n, 2) + " " + formule(f)).join(" + ") +
-    "<br>C<sub>P</sub> = " + fmt(a, 1) + " + " + (b * 1e3).toFixed(2).replace(".", ",") + "·10<sup>−3</sup> T (J/K)<br>Équation: " + (b / 2 * 1e3).toFixed(2).replace(".", ",") + "·10<sup>−3</sup> (T<sub>f</sub>² − T<sub>0</sub>²) + " + fmt(a, 1) + " (T<sub>f</sub> − T<sub>0</sub>) = " + fmt(-DH1, 0) +
+    "<br>C<sub>P</sub> = Σ n<sub>i</sub> C°<sub>P,m,i</sub> = <b>" + fmt(Cp, 1) + " J/K</b>" +
+    "<br>C<sub>P</sub> (T<sub>f</sub> − T<sub>0</sub>) + ΔH<sub>1</sub> = 0, d'où <b>T<sub>f</sub> = T<sub>0</sub> − ΔH<sub>1</sub>/C<sub>P</sub></b> = 298 + " + fmt(-DH1, 0) + "/" + fmt(Cp, 1) +
     "<br><b>T<sub>f</sub> ≈ " + fmt(Tf, 0) + " K</b>" + (p.comburant === 1 || ex > 0 ? "<br><i>Le diazote et l'excès de dioxygène absorbent une partie de l'énergie: T<sub>f</sub> diminue.</i>" : "");
 }
 
