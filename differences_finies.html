@@ -1,0 +1,404 @@
+<!doctype html>
+<html lang="fr" data-domaine="outils">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Différences finies — MP* Malherbe</title>
+<link rel="stylesheet" href="outils.css">
+<link rel="stylesheet" href="domaines.css">
+<style>
+.stencil { font-family: "Cambria Math", Georgia, serif; font-size: 14px; }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="principal"></div>
+  <div id="panneau"></div>
+</div>
+<script src="outils.js"></script>
+<script>
+"use strict";
+// palette « inferno » simplifiée
+const PAL = [[0, 0, 4], [40, 11, 84], [101, 21, 110], [159, 42, 99], [212, 72, 66], [245, 125, 21], [250, 193, 39], [252, 255, 164]];
+function palette(u) { u = Math.max(0, Math.min(1, u)) * (PAL.length - 1); const i = Math.min(PAL.length - 2, Math.floor(u)), f = u - i; return PAL[i].map((v, k) => Math.round(v + (PAL[i + 1][k] - v) * f)); }
+const PALD = u => { u = Math.max(-1, Math.min(1, u)); return u >= 0 ? [Math.round(255 - 40 * u), Math.round(255 - 200 * u), Math.round(255 - 210 * u)] : [Math.round(255 + 210 * u), Math.round(255 + 120 * u), Math.round(255 + 20 * u)]; };
+
+const principal = document.getElementById("principal");
+const panneau = document.getElementById("panneau");
+const L1 = el("div", { class: "ligne-zones", style: "flex:1.3" }, principal);
+const zA = zone(L1, ""); const tA = el("div", { class: "titre-zone" }, zA);
+const L2 = el("div", { class: "ligne-zones" }, principal);
+const zB = zone(L2, ""); const tB = el("div", { class: "titre-zone" }, zB);
+const zC = zone(L2, ""); const tC = el("div", { class: "titre-zone" }, zC);
+entete(panneau, "Différences finies", "Discrétiser une équation aux dérivées partielles sur une grille et observer stabilité et convergence.");
+let onglet = "chaleur";
+onglets(panneau, [["chaleur", "Chaleur 1D"], ["laplace", "Laplace / Poisson 2D"], ["onde", "Ondes 1D"]], "chaleur", k => { onglet = k; majOnglet(); });
+
+// =================================================================== CHALEUR 1D
+const CH = { N: 50, D: 1e-4, L: 0.1, r: 0.4, schema: "expl", init: "creneau", cl: "dir", Tg: 0, Td: 0, T: null, t: 0, run: false, histo: [], vit: 1 };
+const pC = el("div", {}, panneau);
+let s = section(pC, "Équation ∂T/∂t = D ∂²T/∂x²");
+el("div", { class: "info stencil", html: "Schéma explicite: <i>T</i><sub>i</sub><sup>n+1</sup> = <i>T</i><sub>i</sub><sup>n</sup> + <i>r</i> (<i>T</i><sub>i+1</sub><sup>n</sup> − 2<i>T</i><sub>i</sub><sup>n</sup> + <i>T</i><sub>i−1</sub><sup>n</sup>), avec <i>r</i> = <i>D</i>Δ<i>t</i>/Δ<i>x</i>²" }, s);
+s = section(pC, "Réglages");
+liste(s, [["creneau", "Condition initiale: créneau chaud au centre"], ["gauss", "Condition initiale: gaussienne"], ["sinus", "Condition initiale: mode sinusoïdal (solution exacte connue)"], ["froid", "Barre froide, extrémité gauche chauffée"], ["aleat", "Condition initiale: bruit aléatoire"]], "creneau", v => { CH.init = v; if (v === "froid") { CH.Tg = 1; cTg.fixer(1, true); CH.cl = "dir"; rCl.fixer("dir"); } initCh(); });
+const rCl = radios(s, "cl", [["dir", "Températures imposées aux extrémités (Dirichlet)"], ["neu", "Extrémités isolées (flux nul, Neumann)"]], "dir", v => { CH.cl = v; initCh(); });
+const cTg = curseur(s, { nom: "T imposée à gauche", min: 0, max: 1, pas: 0.01, val: 0, change: v => { CH.Tg = v; } });
+curseur(s, { nom: "Nombre de points N", min: 10, max: 200, pas: 1, val: 50, change: v => { CH.N = Math.round(v); initCh(); } });
+const cR = curseur(s, { nom: "<i>r</i> = DΔt/Δx²", min: 0.05, max: 2, pas: 0.01, val: 0.4, change: v => { CH.r = v; majInfoCh(); } });
+radios(s, "sch", [["expl", "Schéma explicite (Euler avant)"], ["impl", "Schéma implicite (Euler arrière)"], ["cn", "Crank-Nicolson"]], "expl", v => { CH.schema = v; majInfoCh(); });
+curseur(s, { nom: "Pas de calcul par image", min: 1, max: 50, pas: 1, val: 1, change: v => { CH.vit = v; } });
+const bC = el("div", { class: "boutons" }, s);
+const bGoC = bouton(bC, "▶ Lancer", () => { CH.run = !CH.run; bGoC.innerHTML = CH.run ? "⏸ Pause" : "▶ Lancer"; }, "pri");
+bouton(bC, "Un pas", () => { pasCh(); dessinerTout(); }); bouton(bC, "Réinitialiser", initCh);
+const infoCh = el("div", { class: "info" }, s);
+s = section(pC, "Comprendre");
+comprendre(s, "Discrétisation", "On remplace ∂T/∂t par (T<sup>n+1</sup> − T<sup>n</sup>)/Δt et ∂²T/∂x² par (T<sub>i+1</sub> − 2T<sub>i</sub> + T<sub>i−1</sub>)/Δx². La nouvelle température d'un point est une moyenne pondérée de ses voisins.");
+comprendre(s, "Condition de stabilité", "Le schéma explicite n'est stable que si <i>r</i> ≤ 1/2: au-delà, le coefficient de <i>T</i><sub>i</sub><sup>n</sup> (1 − 2<i>r</i>) devient négatif et les oscillations de courte longueur d'onde sont amplifiées à chaque pas. Essayer <i>r</i> = 0,55 avec la condition initiale aléatoire. Les schémas implicite et de Crank-Nicolson sont stables quel que soit <i>r</i>, au prix de la résolution d'un système linéaire tridiagonal à chaque pas.");
+comprendre(s, "Temps caractéristique", "La diffusion sur une longueur <i>L</i> prend un temps de l'ordre de <i>L</i>²/<i>D</i>. Un mode sinusoïdal de nombre d'onde <i>k</i> décroît en exp(−<i>Dk</i>²<i>t</i>): les détails fins disparaissent les premiers.");
+comprendre(s, "En Python", "<pre style='font-size:11px;background:#0f1720;color:#dbe7f3;padding:6px;border-radius:6px;overflow-x:auto'>for n in range(Nt):\n    Tn = T[:]\n    for i in range(1, N - 1):\n        T[i] = Tn[i] + r * (Tn[i+1] - 2*Tn[i] + Tn[i-1])</pre>");
+
+function initCh() {
+  const N = CH.N; CH.T = new Float64Array(N); CH.t = 0; CH.histo = []; CH.n = 0;
+  for (let i = 0; i < N; i++) {
+    const x = i / (N - 1);
+    CH.T[i] = CH.init === "creneau" ? (x > 0.4 && x < 0.6 ? 1 : 0) : CH.init === "gauss" ? Math.exp(-1 * ((x - 0.5) / 0.08) ** 2) : CH.init === "sinus" ? Math.sin(Math.PI * x) : CH.init === "aleat" ? Math.random() : 0;
+  }
+  if (CH.cl === "dir") { CH.T[0] = CH.Tg; CH.T[N - 1] = CH.Td; }
+  CH.T0 = CH.T.slice();
+  CH.histo.push(CH.T.slice());
+  majInfoCh(); dessinerTout();
+}
+function tridiag(a, b, c, d) {   // résout a_i x_{i−1} + b_i x_i + c_i x_{i+1} = d_i (algorithme de Thomas)
+  const n = d.length, cp = new Float64Array(n), dp = new Float64Array(n), x = new Float64Array(n);
+  cp[0] = c[0] / b[0]; dp[0] = d[0] / b[0];
+  for (let i = 1; i < n; i++) { const m = b[i] - a[i] * cp[i - 1]; cp[i] = c[i] / m; dp[i] = (d[i] - a[i] * dp[i - 1]) / m; }
+  x[n - 1] = dp[n - 1]; for (let i = n - 2; i >= 0; i--) x[i] = dp[i] - cp[i] * x[i + 1];
+  return x;
+}
+function pasCh() {
+  const N = CH.N, r = CH.r, T = CH.T, Tn = T.slice(), dir = CH.cl === "dir";
+  if (CH.schema === "expl") {
+    for (let i = 1; i < N - 1; i++) T[i] = Tn[i] + r * (Tn[i + 1] - 2 * Tn[i] + Tn[i - 1]);
+    if (dir) { T[0] = CH.Tg; T[N - 1] = CH.Td; } else { T[0] = Tn[0] + 2 * r * (Tn[1] - Tn[0]); T[N - 1] = Tn[N - 1] + 2 * r * (Tn[N - 2] - Tn[N - 1]); }
+  } else {
+    const th = CH.schema === "impl" ? 1 : 0.5;
+    const a = new Float64Array(N), b = new Float64Array(N), c = new Float64Array(N), d = new Float64Array(N);
+    for (let i = 0; i < N; i++) {
+      const lap = i === 0 ? 2 * (Tn[1] - Tn[0]) : i === N - 1 ? 2 * (Tn[N - 2] - Tn[N - 1]) : Tn[i + 1] - 2 * Tn[i] + Tn[i - 1];
+      a[i] = -th * r * (i === N - 1 ? 2 : 1); c[i] = -th * r * (i === 0 ? 2 : 1); b[i] = 1 + 2 * th * r; d[i] = Tn[i] + (1 - th) * r * lap;
+    }
+    if (dir) { a[0] = 0; c[0] = 0; b[0] = 1; d[0] = CH.Tg; a[N - 1] = 0; c[N - 1] = 0; b[N - 1] = 1; d[N - 1] = CH.Td; }
+    const x = tridiag(a, b, c, d); for (let i = 0; i < N; i++) T[i] = x[i];
+  }
+  CH.n++;
+  const dx = CH.L / (CH.N - 1), dt = CH.r * dx * dx / CH.D; CH.t += dt;
+  if (CH.n % Math.max(1, Math.round(CH.vit / 2)) === 0) { CH.histo.push(T.slice()); if (CH.histo.length > 400) CH.histo.shift(); }
+}
+function majInfoCh() {
+  const dx = CH.L / (CH.N - 1), dt = CH.r * dx * dx / CH.D;
+  const stable = CH.schema !== "expl" || CH.r <= 0.5;
+  infoCh.innerHTML = "Barre de longueur L = 10 cm, D = 10⁻⁴ m²/s (métal): Δx = " + fmtSI(dx, "m", 3) + ", Δt = " + fmtSI(dt, "s", 3) +
+    "<br>Temps simulé: <b>" + fmtSI(CH.t, "s", 3) + "</b> (" + CH.n + " pas); L²/D = " + fmt(CH.L * CH.L / CH.D, 3) + " s" +
+    "<br>" + (stable ? "<span class='ok'>Schéma stable</span>" : "<span class='ko'>Instable: r > 1/2 pour le schéma explicite!</span>");
+}
+
+// =================================================================== LAPLACE / POISSON 2D
+const LP = { N: 41, V: null, fixe: null, rho: null, methode: "gs", omega: 1.8, iter: 0, res: [], run: false, config: "boite", outil: "cond", Vpinceau: 1, iterImg: 10, equi: true, champ: false };
+const pL = el("div", { style: "display:none" }, panneau);
+s = section(pL, "Équation ΔV = −ρ/ε₀");
+el("div", { class: "info stencil", html: "Sur une grille carrée: <i>V</i><sub>i,j</sub> = ¼ (<i>V</i><sub>i+1,j</sub> + <i>V</i><sub>i−1,j</sub> + <i>V</i><sub>i,j+1</sub> + <i>V</i><sub>i,j−1</sub>) + <i>h</i>²ρ<sub>i,j</sub>/(4ε₀): chaque point est la moyenne de ses quatre voisins (Laplace)." }, s);
+s = section(pL, "Configuration");
+liste(s, [["boite", "Boîte: un côté à V₀, les autres à 0"], ["cond", "Condensateur plan dans une boîte"], ["coax", "Câble coaxial (section)"], ["fil", "Charge ponctuelle (Poisson)"], ["pointe", "Effet de pointe"], ["vide", "Grille vide (à dessiner)"]], "boite", v => { LP.config = v; initLP(); });
+curseur(s, { nom: "Taille de la grille N × N", min: 11, max: 101, pas: 2, val: 41, change: v => { LP.N = Math.round(v); initLP(); } });
+s = section(pL, "Méthode itérative");
+radios(s, "met", [["jacobi", "Jacobi"], ["gs", "Gauss-Seidel"], ["sor", "Surrelaxation (SOR)"]], "gs", v => { LP.methode = v; cOm.montrer(v === "sor"); });
+const cOm = curseur(s, { nom: "Paramètre ω de surrelaxation", min: 1, max: 1.99, pas: 0.01, val: 1.8, change: v => { LP.omega = v; } });
+cOm.montrer(false);
+curseur(s, { nom: "Itérations par image", min: 1, max: 200, log: true, val: 10, change: v => { LP.iterImg = Math.round(v); } });
+const bL = el("div", { class: "boutons" }, s);
+const bGoL = bouton(bL, "▶ Itérer", () => { LP.run = !LP.run; bGoL.innerHTML = LP.run ? "⏸ Pause" : "▶ Itérer"; }, "pri");
+bouton(bL, "Une itération", () => { iterLP(); dessinerTout(); }); bouton(bL, "Réinitialiser", initLP);
+s = section(pL, "Dessiner sur la grille (clic glissé)");
+radios(s, "pinceau", [["cond", "Conducteur au potentiel choisi"], ["charge", "Charge (densité ρ)"], ["gomme", "Effacer"]], "cond", v => { LP.outil = v; });
+curseur(s, { nom: "Potentiel / charge du pinceau", min: -1, max: 1, pas: 0.05, val: 1, change: v => { LP.Vpinceau = v; } });
+caseACocher(s, "Équipotentielles", true, v => { LP.equi = v; dessinerTout(); });
+caseACocher(s, "Lignes de champ (−grad V)", false, v => { LP.champ = v; dessinerTout(); });
+const infoL = el("div", { class: "info" }, s);
+s = section(pL, "Comprendre");
+comprendre(s, "Propriété de la moyenne", "Une solution de l'équation de Laplace n'a ni maximum ni minimum à l'intérieur du domaine: en chaque point, V est la moyenne des valeurs voisines. On part d'une grille quelconque et on remplace chaque valeur par la moyenne de ses voisines jusqu'à convergence.");
+comprendre(s, "Jacobi, Gauss-Seidel, SOR", "Jacobi utilise uniquement les anciennes valeurs; Gauss-Seidel utilise les nouvelles dès qu'elles sont calculées (deux fois plus rapide); la surrelaxation « exagère » chaque correction d'un facteur ω ∈ ]1, 2[ et converge beaucoup plus vite pour ω bien choisi (≈ 2/(1 + π/N)).");
+comprendre(s, "Résidu", "On suit la plus grande variation d'une itération à la suivante: en échelle logarithmique, elle décroît linéairement (convergence géométrique). Le nombre d'itérations nécessaires croît comme N² pour Jacobi, comme N pour SOR optimal.");
+
+function initLP() {
+  const N = LP.N; LP.V = new Float64Array(N * N); LP.fixe = new Uint8Array(N * N); LP.rho = new Float64Array(N * N); LP.iter = 0; LP.res = [];
+  const I = (i, j) => j * N + i;
+  const fixer = (i, j, v) => { LP.V[I(i, j)] = v; LP.fixe[I(i, j)] = 1; };
+  for (let k = 0; k < N; k++) { fixer(k, 0, 0); fixer(k, N - 1, 0); fixer(0, k, 0); fixer(N - 1, k, 0); }
+  const c = (N - 1) / 2;
+  if (LP.config === "boite") for (let k = 1; k < N - 1; k++) fixer(k, 0, 1);
+  if (LP.config === "cond") { const a = Math.round(N * 0.25), b = Math.round(N * 0.75), y1 = Math.round(N * 0.4), y2 = Math.round(N * 0.6); for (let i = a; i <= b; i++) { fixer(i, y1, 1); fixer(i, y2, -1); } }
+  if (LP.config === "coax") for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const r = Math.hypot(i - c, j - c); if (r <= N * 0.1) fixer(i, j, 1); if (r >= N * 0.45) fixer(i, j, 0); }
+  if (LP.config === "fil") { LP.rho[I(Math.round(c), Math.round(c))] = 0.5; }
+  if (LP.config === "pointe") { for (let i = 1; i < N - 1; i++) fixer(i, N - 2, 1); for (let j = Math.round(N * 0.45); j < N - 1; j++) fixer(Math.round(c), j, 1); }
+  dessinerTout();
+}
+function iterLP() {
+  const N = LP.N, V = LP.V, F = LP.fixe, R = LP.rho, src = LP.methode === "jacobi" ? V.slice() : V, om = LP.methode === "sor" ? LP.omega : 1;
+  let dmax = 0;
+  for (let j = 1; j < N - 1; j++) for (let i = 1; i < N - 1; i++) {
+    const k = j * N + i; if (F[k]) continue;
+    const moy = 0.25 * (src[k + 1] + src[k - 1] + src[k + N] + src[k - N]) + R[k];
+    const nv = V[k] + om * (moy - V[k]);
+    dmax = Math.max(dmax, Math.abs(nv - V[k])); V[k] = nv;
+  }
+  LP.iter++; LP.res.push(dmax); if (LP.res.length > 5000) LP.res.shift();
+  return dmax;
+}
+
+// =================================================================== ONDES 1D
+const ON = { N: 120, c: 1, C: 0.9, init: "pince", y: null, yp: null, t: 0, run: false, n: 0, vit: 2, amort: 0, E: [] };
+const pO = el("div", { style: "display:none" }, panneau);
+s = section(pO, "Équation ∂²y/∂t² = c² ∂²y/∂x²");
+el("div", { class: "info stencil", html: "Schéma saute-mouton: <i>y</i><sub>i</sub><sup>n+1</sup> = 2<i>y</i><sub>i</sub><sup>n</sup> − <i>y</i><sub>i</sub><sup>n−1</sup> + <i>C</i>² (<i>y</i><sub>i+1</sub><sup>n</sup> − 2<i>y</i><sub>i</sub><sup>n</sup> + <i>y</i><sub>i−1</sub><sup>n</sup>), avec le nombre de Courant <i>C</i> = <i>c</i>Δ<i>t</i>/Δ<i>x</i>" }, s);
+s = section(pO, "Réglages");
+liste(s, [["pince", "Corde pincée (triangle)"], ["gauss", "Impulsion gaussienne (se sépare en deux)"], ["mode", "Mode propre n = 3"], ["paquet", "Paquet d'ondes"]], "pince", v => { ON.init = v; initOn(); });
+curseur(s, { nom: "Nombre de points N", min: 20, max: 400, pas: 1, val: 120, change: v => { ON.N = Math.round(v); initOn(); } });
+const cCo = curseur(s, { nom: "Nombre de Courant C = cΔt/Δx", min: 0.1, max: 1.2, pas: 0.01, val: 0.9, change: v => { ON.C = v; majInfoOn(); } });
+curseur(s, { nom: "Pas par image", min: 1, max: 20, pas: 1, val: 2, change: v => { ON.vit = v; } });
+const bO = el("div", { class: "boutons" }, s);
+const bGoO = bouton(bO, "▶ Lancer", () => { ON.run = !ON.run; bGoO.innerHTML = ON.run ? "⏸ Pause" : "▶ Lancer"; }, "pri");
+bouton(bO, "Réinitialiser", initOn);
+const infoO = el("div", { class: "info" }, s);
+s = section(pO, "Comprendre");
+comprendre(s, "Condition CFL", "Le schéma n'est stable que si <i>C</i> ≤ 1 (condition de Courant-Friedrichs-Lewy): pendant un pas de temps, l'onde ne doit pas parcourir plus d'un pas d'espace, sinon le schéma « ne voit pas » l'information arriver. Pour <i>C</i> = 1 exactement, le schéma est même exact!");
+comprendre(s, "Dispersion numérique", "Pour <i>C</i> &lt; 1, les petites longueurs d'onde se propagent un peu moins vite que les grandes: un profil anguleux se déforme et des oscillations parasites apparaissent derrière les fronts. Comparer C = 0,5 et C = 1 avec la corde pincée.");
+
+function initOn() {
+  const N = ON.N; ON.y = new Float64Array(N); ON.yp = new Float64Array(N); ON.t = 0; ON.n = 0; ON.E = [];
+  for (let i = 0; i < N; i++) {
+    const x = i / (N - 1);
+    ON.y[i] = ON.init === "pince" ? (x < 0.3 ? x / 0.3 : (1 - x) / 0.7) : ON.init === "gauss" ? Math.exp(-1 * ((x - 0.5) / 0.05) ** 2) : ON.init === "mode" ? Math.sin(3 * Math.PI * x) : Math.exp(-1 * ((x - 0.3) / 0.08) ** 2) * Math.cos(2 * Math.PI * x / 0.04);
+  }
+  ON.y[0] = ON.y[N - 1] = 0;
+  if (ON.init === "paquet") { // paquet se propageant vers la droite: y(t−Δt) décalé
+    for (let i = 0; i < N; i++) { const x = i / (N - 1) - ON.C / (N - 1); ON.yp[i] = Math.exp(-1 * ((x - 0.3) / 0.08) ** 2) * Math.cos(2 * Math.PI * x / 0.04); }
+  } else ON.yp.set(ON.y);
+  ON.y0 = ON.y.slice();
+  majInfoOn(); dessinerTout();
+}
+function pasOn() {
+  const N = ON.N, C2 = ON.C * ON.C, y = ON.y, yp = ON.yp, yn = new Float64Array(N);
+  for (let i = 1; i < N - 1; i++) yn[i] = 2 * y[i] - yp[i] + C2 * (y[i + 1] - 2 * y[i] + y[i - 1]);
+  ON.yp = y; ON.y = yn; ON.n++; ON.t += ON.C / (N - 1);
+  let E = 0; for (let i = 1; i < N; i++) { const v = (ON.y[i] - ON.yp[i]) / (ON.C / (N - 1)), d2 = (ON.y[i] - ON.y[i - 1]) * (ON.yp[i] - ON.yp[i - 1]) * (N - 1) * (N - 1); E += 0.5 * (v * v + d2) / (N - 1); }
+  ON.E.push([ON.t, E]); if (ON.E.length > 3000) ON.E.shift();
+}
+function majInfoOn() {
+  infoO.innerHTML = "Corde de longueur 1, c = 1: Δx = " + fmt(1 / (ON.N - 1), 3) + ", Δt = " + fmt(ON.C / (ON.N - 1), 3) + "<br>Temps: " + fmt(ON.t, 3) + " (un aller-retour dure 2)<br>" +
+    (ON.C <= 1 + 1e-9 ? "<span class='ok'>Condition CFL respectée</span>" + (Math.abs(ON.C - 1) < 1e-9 ? " (C = 1: schéma exact)" : "") : "<span class='ko'>C > 1: le schéma est instable!</span>");
+}
+
+// =================================================================== dessin
+const cvA = canevas(zA, (ctx, w, h) => { if (onglet === "chaleur") dessinChA(ctx, w, h); else if (onglet === "laplace") dessinLPA(ctx, w, h); else dessinOnA(ctx, w, h); });
+const cvB = canevas(zB, (ctx, w, h) => { if (onglet === "chaleur") dessinChB(ctx, w, h); else if (onglet === "laplace") dessinLPB(ctx, w, h); else dessinOnB(ctx, w, h); });
+const cvC = canevas(zC, (ctx, w, h) => { if (onglet === "chaleur") dessinChC(ctx, w, h); else if (onglet === "laplace") dessinLPC(ctx, w, h); else dessinOnC(ctx, w, h); });
+const G1 = Graphe({ marges: [52, 18, 28, 40] }), G2 = Graphe({ marges: [58, 18, 28, 40] }), G3 = Graphe({ marges: [58, 18, 28, 40] });
+// ---- chaleur
+function dessinChA(ctx, w, h) {
+  tA.textContent = "Profil de température T(x)";
+  const N = CH.N, xs = [...Array(N).keys()].map(i => 100 * CH.L * i / (N - 1));
+  G1.xmin = 0; G1.xmax = 100 * CH.L; G1.ymin = -0.25; G1.ymax = 1.25; G1.xlabel = "x (cm)"; G1.ylabel = "T"; G1.logy = false;
+  let mx = Math.max(...CH.T.map(Math.abs)); if (mx > 1.2) { G1.ymin = -mx * 1.1; G1.ymax = mx * 1.1; }
+  G1.cadre(ctx, w, h);
+  // barre colorée
+  const yb = G1.y0 - 22;
+  for (let i = 0; i < N; i++) { const c = palette((CH.T[i] + 0.1) / 1.2); ctx.fillStyle = "rgb(" + c + ")"; const x0 = G1.X(xs[i] - 50 * CH.L / (N - 1)), x1 = G1.X(xs[i] + 50 * CH.L / (N - 1)); ctx.fillRect(Math.max(G1.x0, x0), yb, Math.min(G1.x1, x1) - Math.max(G1.x0, x0) + 0.5, 16); }
+  G1.courbe(ctx, xs, Array.from(CH.T0), "rgba(120,130,150,0.5)", 1.5, [5, 4]);
+  if (CH.init === "sinus" && CH.cl === "dir" && CH.Tg === 0) {
+    const k = Math.PI / CH.L, ex = xs.map(x => Math.sin(Math.PI * x / (100 * CH.L)) * Math.exp(-CH.D * k * k * CH.t));
+    G1.courbe(ctx, xs, ex, "rgba(30,40,60,0.35)", 5);
+  }
+  G1.courbe(ctx, xs, Array.from(CH.T), "#e64a19", 2.4);
+  if (N <= 80) G1.points(ctx, xs, Array.from(CH.T), "#e64a19", 3);
+  const items = [["condition initiale", "rgba(120,130,150,0.7)", [5, 4]], ["solution numérique", "#e64a19"]];
+  if (CH.init === "sinus" && CH.cl === "dir" && CH.Tg === 0) items.push(["solution exacte", "rgba(30,40,60,0.45)"]);
+  G1.legende(ctx, items);
+}
+function dessinChB(ctx, w, h) {
+  tB.textContent = "Carte spatio-temporelle T(x, t)";
+  const H = CH.histo, N = CH.N, m = 34, l = 50;
+  ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, w, h);
+  if (!H.length) return;
+  const W = w - l - 20, Hh = h - m - 40;
+  const img = ctx.createImageData(Math.max(1, Math.floor(W)), Math.max(1, Math.floor(Hh)));
+  for (let py = 0; py < img.height; py++) {
+    const row = H[Math.min(H.length - 1, Math.floor(py / img.height * H.length))];
+    for (let px = 0; px < img.width; px++) {
+      const v = row[Math.min(N - 1, Math.floor(px / img.width * N))];
+      const c = palette((v + 0.1) / 1.2), k = (py * img.width + px) * 4;
+      img.data[k] = c[0]; img.data[k + 1] = c[1]; img.data[k + 2] = c[2]; img.data[k + 3] = 255;
+    }
+  }
+  ctx.putImageData(img, l * (window.devicePixelRatio || 1), m * (window.devicePixelRatio || 1));
+  // putImageData ignore la transformation: on redessine à l'échelle via un canevas intermédiaire
+  const off = document.createElement("canvas"); off.width = img.width; off.height = img.height; off.getContext("2d").putImageData(img, 0, 0);
+  ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, w, h);
+  ctx.imageSmoothingEnabled = false; ctx.drawImage(off, l, m, W, Hh);
+  ctx.strokeStyle = "#8a96a6"; ctx.strokeRect(l + 0.5, m + 0.5, W, Hh);
+  ctx.fillStyle = "#4b5563"; ctx.font = "11.5px system-ui"; ctx.textAlign = "center"; ctx.fillText("x →", l + W / 2, m + Hh + 16);
+  ctx.save(); ctx.translate(l - 14, m + Hh / 2); ctx.rotate(-Math.PI / 2); ctx.fillText("t ↓", 0, 0); ctx.restore();
+}
+function dessinChC(ctx, w, h) {
+  tC.textContent = "Facteur d'amplification par pas, selon la longueur d'onde";
+  // g(k) = 1 − 4r sin²(kΔx/2) (explicite), 1/(1+4r s²) (implicite), (1−2rs²)/(1+2rs²) (CN)
+  const xs = [], ys = [];
+  for (let i = 0; i <= 200; i++) { const th = Math.PI * i / 200, s2 = Math.sin(th / 2) ** 2, r = CH.r; xs.push(th / Math.PI); ys.push(CH.schema === "expl" ? 1 - 4 * r * s2 : CH.schema === "impl" ? 1 / (1 + 4 * r * s2) : (1 - 2 * r * s2) / (1 + 2 * r * s2)); }
+  G2.xmin = 0; G2.xmax = 1; G2.ymin = Math.min(-1.5, Math.min(...ys) - 0.1); G2.ymax = 1.2; G2.xlabel = "kΔx/π (1 = oscillation point par point)"; G2.ylabel = "g"; G2.logy = false;
+  G2.cadre(ctx, w, h);
+  ctx.fillStyle = "rgba(198,40,40,0.08)"; ctx.fillRect(G2.x0, G2.Y(-1), G2.x1 - G2.x0, G2.y0 - G2.Y(-1));
+  ctx.strokeStyle = "rgba(198,40,40,0.6)"; ctx.setLineDash([5, 4]); ctx.beginPath(); ctx.moveTo(G2.x0, G2.Y(-1)); ctx.lineTo(G2.x1, G2.Y(-1)); ctx.stroke(); ctx.setLineDash([]);
+  ctx.fillStyle = "rgba(198,40,40,0.8)"; ctx.font = "11px system-ui"; ctx.textAlign = "right"; ctx.fillText("|g| > 1: le mode est amplifié (instabilité)", G2.x1 - 6, G2.Y(-1) + 14);
+  G2.courbe(ctx, xs, ys, "#1565c0", 2.4);
+  const ex = xs.map(u => Math.exp(-CH.r * (Math.PI * u) ** 2));
+  G2.courbe(ctx, xs, ex, "rgba(30,40,60,0.4)", 2, [4, 4]);
+  G2.legende(ctx, [["schéma", "#1565c0"], ["exact: exp(−r(kΔx)²)", "rgba(30,40,60,0.5)", [4, 4]]], "basgauche");
+}
+// ---- Laplace
+function dessinLPA(ctx, w, h) {
+  tA.textContent = "Potentiel V (" + LP.N + " × " + LP.N + ")";
+  const N = LP.N, S = Math.min(w - 40, h - 50), x0 = (w - S) / 2, y0 = 36, c = S / N;
+  LP.geo = { x0, y0, c };
+  let mn = -1, mx = 1;
+  const off = document.createElement("canvas"); off.width = N; off.height = N; const o = off.getContext("2d"), img = o.createImageData(N, N);
+  for (let k = 0; k < N * N; k++) { const col = PALD(LP.V[k]); img.data[4 * k] = col[0]; img.data[4 * k + 1] = col[1]; img.data[4 * k + 2] = col[2]; img.data[4 * k + 3] = 255; }
+  o.putImageData(img, 0, 0);
+  ctx.imageSmoothingEnabled = true; ctx.drawImage(off, x0, y0, S, S);
+  // conducteurs et charges
+  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+    const k = j * N + i;
+    if (LP.fixe[k] && i > 0 && j > 0 && i < N - 1 && j < N - 1) { ctx.fillStyle = LP.V[k] > 0 ? "rgba(150,20,20,0.85)" : LP.V[k] < 0 ? "rgba(20,50,150,0.85)" : "rgba(60,60,60,0.85)"; ctx.fillRect(x0 + i * c, y0 + j * c, c + 0.5, c + 0.5); }
+    if (LP.rho[k]) { ctx.fillStyle = LP.rho[k] > 0 ? "#d50000" : "#2962ff"; ctx.beginPath(); ctx.arc(x0 + (i + 0.5) * c, y0 + (j + 0.5) * c, Math.max(2.5, c * 0.45), 0, 7); ctx.fill(); }
+  }
+  // équipotentielles (marching squares simple)
+  if (LP.equi) {
+    ctx.lineWidth = 1.1;
+    for (let lv = -0.9; lv <= 0.91; lv += 0.1) {
+      if (Math.abs(lv) < 1e-9) continue;
+      ctx.strokeStyle = "rgba(30,30,30,0.55)"; ctx.beginPath();
+      for (let j = 0; j < N - 1; j++) for (let i = 0; i < N - 1; i++) {
+        const a = LP.V[j * N + i], b = LP.V[j * N + i + 1], cc = LP.V[(j + 1) * N + i + 1], d = LP.V[(j + 1) * N + i];
+        const P = [];
+        const e = (v1, v2, x1, y1, x2, y2) => { if ((v1 - lv) * (v2 - lv) < 0) { const t = (lv - v1) / (v2 - v1); P.push([x1 + t * (x2 - x1), y1 + t * (y2 - y1)]); } };
+        e(a, b, i, j, i + 1, j); e(b, cc, i + 1, j, i + 1, j + 1); e(cc, d, i + 1, j + 1, i, j + 1); e(d, a, i, j + 1, i, j);
+        for (let q = 0; q + 1 < P.length; q += 2) { ctx.moveTo(x0 + (P[q][0] + 0.5) * c, y0 + (P[q][1] + 0.5) * c); ctx.lineTo(x0 + (P[q + 1][0] + 0.5) * c, y0 + (P[q + 1][1] + 0.5) * c); }
+      }
+      ctx.stroke();
+    }
+  }
+  if (LP.champ) {
+    ctx.strokeStyle = "rgba(0,90,60,0.8)"; ctx.fillStyle = "rgba(0,90,60,0.8)"; ctx.lineWidth = 1.2;
+    const pas = Math.max(2, Math.round(N / 18));
+    for (let j = pas; j < N - 1; j += pas) for (let i = pas; i < N - 1; i += pas) {
+      const k = j * N + i; if (LP.fixe[k]) continue;
+      const Ex = -(LP.V[k + 1] - LP.V[k - 1]) / 2, Ey = -(LP.V[k + N] - LP.V[k - N]) / 2, n = Math.hypot(Ex, Ey); if (n < 1e-6) continue;
+      const L = Math.min(c * pas * 0.45, 4 + 600 * n / N * c / 10), cx = x0 + (i + 0.5) * c, cy = y0 + (j + 0.5) * c;
+      fleche(ctx, cx - Ex / n * L / 2, cy - Ey / n * L / 2, cx + Ex / n * L / 2, cy + Ey / n * L / 2, 5);
+    }
+  }
+  ctx.strokeStyle = "#555"; ctx.strokeRect(x0, y0, S, S);
+  // légende de couleurs
+  for (let k = 0; k < 120; k++) { ctx.fillStyle = "rgb(" + PALD(1 - k / 60) + ")"; ctx.fillRect(x0 + S + 8, y0 + k * S / 120, 10, S / 120 + 1); }
+  ctx.fillStyle = "#334"; ctx.font = "11px system-ui"; ctx.textAlign = "left"; ctx.fillText("+V₀", x0 + S + 4, y0 - 6); ctx.fillText("−V₀", x0 + S + 4, y0 + S + 14);
+}
+function dessinLPB(ctx, w, h) {
+  tB.textContent = "Résidu (plus grande correction) au fil des itérations";
+  const R = LP.res;
+  G2.logy = true; G2.xmin = 0; G2.xmax = Math.max(50, R.length); G2.ymin = 1e-10; G2.ymax = 1; G2.xlabel = "itération"; G2.ylabel = "résidu";
+  G2.cadre(ctx, w, h);
+  if (R.length) G2.courbe(ctx, R.map((_, i) => i + 1), R.map(v => Math.max(v, 1e-12)), "#1565c0", 2);
+  G2.logy = false;
+}
+function dessinLPC(ctx, w, h) {
+  tC.textContent = "Coupe du potentiel le long de la ligne médiane";
+  const N = LP.N, j = Math.round((N - 1) / 2), xs = [], ys = [], ys2 = [];
+  for (let i = 0; i < N; i++) { xs.push(i / (N - 1)); ys.push(LP.V[j * N + i]); ys2.push(LP.V[i * N + Math.round((N - 1) / 2)]); }
+  G3.xmin = 0; G3.xmax = 1; G3.ymin = Math.min(-0.1, ...ys, ...ys2) - 0.05; G3.ymax = Math.max(0.1, ...ys, ...ys2) + 0.05; G3.xlabel = "position"; G3.ylabel = "V"; G3.logy = false;
+  G3.cadre(ctx, w, h);
+  G3.courbe(ctx, xs, ys, "#c62828", 2.2); G3.courbe(ctx, xs, ys2, "#1565c0", 2.2);
+  G3.legende(ctx, [["ligne horizontale médiane", "#c62828"], ["ligne verticale médiane", "#1565c0"]]);
+  infoL.innerHTML = "Itérations: <b>" + LP.iter + "</b>, résidu: " + (LP.res.length ? sci(LP.res[LP.res.length - 1], 2) : "—") +
+    (LP.methode === "sor" ? "<br>ω optimal ≈ 2/(1 + π/N) = " + fmt(2 / (1 + Math.PI / N), 3) : "");
+}
+// ---- ondes
+function dessinOnA(ctx, w, h) {
+  tA.textContent = "Corde vibrante y(x, t)";
+  const N = ON.N, xs = [...Array(N).keys()].map(i => i / (N - 1));
+  let mx = Math.max(1.1, ...Array.from(ON.y, Math.abs).filter(isFinite)); mx = Math.min(mx, 1e6);
+  G1.xmin = 0; G1.xmax = 1; G1.ymin = -mx * 1.1; G1.ymax = mx * 1.1; G1.xlabel = "x"; G1.ylabel = "y"; G1.logy = false;
+  G1.cadre(ctx, w, h);
+  G1.courbe(ctx, xs, Array.from(ON.y0), "rgba(120,130,150,0.4)", 1.2, [5, 4]);
+  G1.courbe(ctx, xs, Array.from(ON.y), "#6a1b9a", 2.6);
+  if (N <= 140) G1.points(ctx, xs, Array.from(ON.y), "#6a1b9a", 2.2);
+  ctx.fillStyle = "#2a3442"; [G1.X(0), G1.X(1)].forEach(x => { ctx.fillRect(x - 4, G1.Y(0) - 14, 8, 28); });
+}
+function dessinOnB(ctx, w, h) {
+  tB.textContent = "Énergie de la corde (doit rester constante)";
+  const E = ON.E;
+  G2.logy = false; G2.xmin = 0; G2.xmax = Math.max(2, ON.t); G2.xlabel = "t"; G2.ylabel = "E";
+  const vals = E.map(e => e[1]).filter(isFinite); const a = vals.length ? Math.min(...vals) : 0, b = vals.length ? Math.max(...vals) : 1;
+  G2.ymin = Math.max(0, a - 0.2 * (b - a + 1e-6)); G2.ymax = Math.min(b + 0.2 * (b - a + 1e-6), 1e8);
+  G2.cadre(ctx, w, h);
+  G2.courbe(ctx, E.map(e => e[0]), E.map(e => e[1]), "#6a1b9a", 2);
+}
+function dessinOnC(ctx, w, h) {
+  tC.textContent = "Vitesse de phase numérique / c, selon la longueur d'onde";
+  // relation de dispersion du schéma: sin(ωΔt/2) = C sin(kΔx/2)
+  const xs = [], ys = [];
+  for (let i = 1; i <= 200; i++) { const th = Math.PI * i / 200, s = ON.C * Math.sin(th / 2); xs.push(th / Math.PI); ys.push(Math.abs(s) <= 1 ? 2 * Math.asin(s) / (ON.C * th) : NaN); }
+  G3.xmin = 0; G3.xmax = 1; G3.ymin = 0; G3.ymax = 1.2; G3.xlabel = "kΔx/π"; G3.ylabel = "v_φ/c"; G3.logy = false;
+  G3.cadre(ctx, w, h);
+  ctx.strokeStyle = "rgba(30,40,60,0.4)"; ctx.setLineDash([4, 4]); ctx.beginPath(); ctx.moveTo(G3.x0, G3.Y(1)); ctx.lineTo(G3.x1, G3.Y(1)); ctx.stroke(); ctx.setLineDash([]);
+  G3.courbe(ctx, xs, ys, "#00897b", 2.4);
+  if (ON.C > 1) { ctx.fillStyle = "#c62828"; ctx.font = "600 12px system-ui"; ctx.textAlign = "center"; ctx.fillText("C > 1: pulsation complexe pour les petites longueurs d'onde → croissance exponentielle", (G3.x0 + G3.x1) / 2, G3.y1 + 40); }
+}
+
+// =================================================================== dessin à la souris (Laplace)
+let peint = false;
+function peindre(e) {
+  if (onglet !== "laplace" || !LP.geo) return;
+  const [px, py] = cvA.pos(e), { x0, y0, c } = LP.geo, N = LP.N;
+  const i = Math.floor((px - x0) / c), j = Math.floor((py - y0) / c);
+  for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
+    const ii = i + di, jj = j + dj; if (ii < 1 || jj < 1 || ii > N - 2 || jj > N - 2) continue; if (Math.abs(di) + Math.abs(dj) > 1) continue;
+    const k = jj * N + ii;
+    if (LP.outil === "cond") { LP.fixe[k] = 1; LP.V[k] = LP.Vpinceau; LP.rho[k] = 0; }
+    else if (LP.outil === "charge") { if (di || dj) continue; LP.rho[k] = LP.Vpinceau * 0.05; LP.fixe[k] = 0; }
+    else { LP.fixe[k] = 0; LP.rho[k] = 0; }
+  }
+  LP.res = []; dessinerTout();
+}
+cvA.cv.addEventListener("pointerdown", e => { if (onglet === "laplace") { peint = true; cvA.cv.setPointerCapture(e.pointerId); peindre(e); } });
+cvA.cv.addEventListener("pointermove", e => { if (peint) peindre(e); });
+cvA.cv.addEventListener("pointerup", () => peint = false);
+
+// =================================================================== boucle
+function majOnglet() {
+  pC.style.display = onglet === "chaleur" ? "" : "none"; pL.style.display = onglet === "laplace" ? "" : "none"; pO.style.display = onglet === "onde" ? "" : "none";
+  cvA.cv.style.cursor = onglet === "laplace" ? "crosshair" : "default";
+  dessinerTout();
+}
+function dessinerTout() { cvA.redessiner(); cvB.redessiner(); cvC.redessiner(); }
+function boucle() {
+  let r = false;
+  if (onglet === "chaleur" && CH.run) { for (let k = 0; k < CH.vit; k++) { pasCh(); if (!CH.T.every(isFinite) || Math.max(...CH.T.map(Math.abs)) > 1e6) { CH.run = false; bGoC.innerHTML = "▶ Lancer"; break; } } majInfoCh(); r = true; }
+  if (onglet === "laplace" && LP.run) { let d = 0; for (let k = 0; k < LP.iterImg; k++) d = iterLP(); if (d < 1e-10) { LP.run = false; bGoL.innerHTML = "▶ Itérer"; } r = true; }
+  if (onglet === "onde" && ON.run) { for (let k = 0; k < ON.vit; k++) { pasOn(); if (Math.max(...Array.from(ON.y, Math.abs)) > 1e6) { ON.run = false; bGoO.innerHTML = "▶ Lancer"; break; } } majInfoOn(); r = true; }
+  if (r) dessinerTout();
+  requestAnimationFrame(boucle);
+}
+initCh(); initLP(); initOn(); majOnglet();
+requestAnimationFrame(boucle);
+</script>
+<script src="mobile.js"></script>
+</body>
+</html>

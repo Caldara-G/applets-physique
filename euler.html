@@ -1,0 +1,372 @@
+<!doctype html>
+<html lang="fr" data-domaine="outils">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Laboratoire d'Euler — MP* Malherbe</title>
+<link rel="stylesheet" href="outils.css">
+<link rel="stylesheet" href="domaines.css">
+<style>
+.colonne { display: flex; flex-direction: column; gap: 10px; flex: 1; min-width: 0; }
+pre.code { background: #0f1720; color: #dbe7f3; border-radius: 7px; padding: 8px 10px; font-size: 11.5px; line-height: 1.45; overflow-x: auto; margin: 4px 0; }
+pre.code .k { color: #ff9e64; } pre.code .c { color: #7f8c98; font-style: italic; } pre.code .s { color: #9ece6a; }
+.meth { display: flex; align-items: center; gap: 6px; }
+.meth .trait { width: 22px; height: 4px; border-radius: 2px; }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="principal"></div>
+  <div id="panneau"></div>
+</div>
+<script src="outils.js"></script>
+<script>
+"use strict";
+// =================================================================== systèmes
+const SYSTEMES = {
+  rc: { nom: "Premier ordre: charge/décharge (y' = −y/τ)", dim: 1, par: { tau: 1 }, T: p => 6 * p.tau, y0: () => [1], f: (t, y, p) => [-y[0] / p.tau], exact: (t, p) => [Math.exp(-t / p.tau)], lib: ["y"], ordre2: false, eq: "dy/dt = −y/τ",
+    py: "def f(t, y):\n    return [-y[0] / tau]", imp: "from math import exp" },
+  oh: { nom: "Oscillateur harmonique (ẍ = −ω₀²x)", dim: 2, par: { w0: 2 * Math.PI }, T: p => 5 * 2 * Math.PI / p.w0, y0: () => [1, 0], f: (t, y, p) => [y[1], -p.w0 * p.w0 * y[0]],
+    exact: (t, p) => [Math.cos(p.w0 * t), -p.w0 * Math.sin(p.w0 * t)], E: (y, p) => 0.5 * y[1] * y[1] + 0.5 * p.w0 * p.w0 * y[0] * y[0], lib: ["x", "v"], ordre2: true, eq: "d²x/dt² = −ω₀² x",
+    py: "def f(t, y):\n    x, v = y\n    return [v, -w0**2 * x]", imp: "" },
+  amorti: { nom: "Oscillateur amorti (ẍ + ω₀ẋ/Q + ω₀²x = 0)", dim: 2, par: { w0: 2 * Math.PI, Q: 5 }, T: p => 6 * 2 * Math.PI / p.w0, y0: () => [1, 0], f: (t, y, p) => [y[1], -p.w0 / p.Q * y[1] - p.w0 * p.w0 * y[0]],
+    E: (y, p) => 0.5 * y[1] * y[1] + 0.5 * p.w0 * p.w0 * y[0] * y[0], lib: ["x", "v"], ordre2: true, eq: "d²x/dt² + (ω₀/Q) dx/dt + ω₀² x = 0",
+    py: "def f(t, y):\n    x, v = y\n    return [v, -w0 / Q * v - w0**2 * x]", imp: "" },
+  pendule: { nom: "Pendule simple, grandes amplitudes", dim: 2, par: { w0: 2 * Math.PI, th0: 2.5 }, T: p => 5 * 2 * Math.PI / p.w0, y0: p => [p.th0, 0], f: (t, y, p) => [y[1], -p.w0 * p.w0 * Math.sin(y[0])],
+    E: (y, p) => 0.5 * y[1] * y[1] - p.w0 * p.w0 * Math.cos(y[0]), lib: ["θ", "θ̇"], ordre2: true, eq: "d²θ/dt² = −ω₀² sin θ",
+    py: "def f(t, y):\n    theta, omega = y\n    return [omega, -w0**2 * sin(theta)]", imp: "from math import sin" },
+  chute: { nom: "Chute avec frottement quadratique (v̇ = g − kv²)", dim: 1, par: { g: 9.81, k: 0.05 }, T: p => 5 * Math.sqrt(1 / (p.g * p.k)), y0: () => [0], f: (t, y, p) => [p.g - p.k * y[0] * Math.abs(y[0])],
+    exact: (t, p) => { const vl = Math.sqrt(p.g / p.k); return [vl * Math.tanh(p.g * t / vl)]; }, lib: ["v"], ordre2: false, eq: "dv/dt = g − k v²",
+    py: "def f(t, y):\n    return [g - k * y[0] * abs(y[0])]", imp: "" },
+  vdp: { nom: "Oscillateur de Van der Pol (cycle limite)", dim: 2, par: { mu: 2 }, T: p => 40, y0: () => [0.2, 0], f: (t, y, p) => [y[1], p.mu * (1 - y[0] * y[0]) * y[1] - y[0]], lib: ["x", "v"], ordre2: true, eq: "ẍ − μ(1 − x²)ẋ + x = 0",
+    py: "def f(t, y):\n    x, v = y\n    return [v, mu * (1 - x**2) * v - x]", imp: "" },
+  kepler: { nom: "Orbite de Kepler (excentricité e)", dim: 4, par: { e: 0.5 }, T: p => 3 * 2 * Math.PI / Math.pow(1 - p.e, 1.5) * Math.pow(1 / (1 - p.e) * (1 - p.e), 0) , y0: p => [1 - p.e, 0, 0, Math.sqrt((1 + p.e) / (1 - p.e))],
+    f: (t, y) => { const r3 = Math.pow(y[0] * y[0] + y[1] * y[1], 1.5); return [y[2], y[3], -y[0] / r3, -y[1] / r3]; },
+    E: y => 0.5 * (y[2] * y[2] + y[3] * y[3]) - 1 / Math.hypot(y[0], y[1]), lib: ["x", "y", "vₓ", "v_y"], ordre2: true, eq: "d²r/dt² = −r/r³ (unités réduites: GM = 1)",
+    py: "def f(t, Y):\n    x, y, vx, vy = Y\n    r3 = (x**2 + y**2)**1.5\n    return [vx, vy, -x / r3, -y / r3]", imp: "" }
+};
+SYSTEMES.kepler.T = p => 3 * 2 * Math.PI;   // a = 1: période 2π
+const PARAMS = {
+  tau: ["τ", 0.1, 10, true, "s"], w0: ["ω₀", 0.5, 30, true, "rad/s"], Q: ["Q", 0.2, 50, true, ""], th0: ["θ₀", 0.1, 3.1, false, "rad"],
+  g: ["g", 1, 20, false, "m/s²"], k: ["k", 0.001, 1, true, "m⁻¹"], mu: ["μ", 0.1, 10, true, ""], e: ["e", 0, 0.9, false, ""]
+};
+const METHODES = {
+  euler: { nom: "Euler explicite", coul: "#d81b60", ordre: 1 },
+  impl: { nom: "Euler implicite", coul: "#1e88e5", ordre: 1 },
+  sympl: { nom: "Euler semi-implicite (symplectique)", coul: "#43a047", ordre: 1, o2: true },
+  rk2: { nom: "Runge-Kutta 2 (Heun)", coul: "#fb8c00", ordre: 2 },
+  rk4: { nom: "Runge-Kutta 4", coul: "#8e24aa", ordre: 4 },
+  rk45: { nom: "RK45 adaptatif (comme solve_ivp)", coul: "#00897b", ordre: 5 }
+};
+
+// =================================================================== intégrateurs
+const ajout = (y, k, h) => y.map((v, i) => v + h * k[i]);
+function pasEuler(f, t, y, h) { return ajout(y, f(t, y), h); }
+function pasRK2(f, t, y, h) { const k1 = f(t, y), k2 = f(t + h, ajout(y, k1, h)); return y.map((v, i) => v + h / 2 * (k1[i] + k2[i])); }
+function pasRK4(f, t, y, h) {
+  const k1 = f(t, y), k2 = f(t + h / 2, ajout(y, k1, h / 2)), k3 = f(t + h / 2, ajout(y, k2, h / 2)), k4 = f(t + h, ajout(y, k3, h));
+  return y.map((v, i) => v + h / 6 * (k1[i] + 2 * k2[i] + 2 * k3[i] + k4[i]));
+}
+function pasImplicite(f, t, y, h) {
+  // z = y + h f(t+h, z), résolu par la méthode de Newton (jacobienne par différences finies)
+  let z = pasEuler(f, t, y, h); const n = y.length;
+  for (let it = 0; it < 30; it++) {
+    const fz = f(t + h, z), G = z.map((v, i) => v - y[i] - h * fz[i]);
+    const J = [];
+    for (let j = 0; j < n; j++) { const dz = 1e-7 * Math.max(1, Math.abs(z[j])), z2 = z.slice(); z2[j] += dz; const f2 = f(t + h, z2); J.push(z2.map((v, i) => (v - y[i] - h * f2[i] - G[i]) / dz)); }
+    // J[j][i] = dG_i/dz_j ; résoudre Σ_j J[j][i] d_j = −G_i
+    const A = Array.from({ length: n }, (_, i) => Array.from({ length: n }, (_, j) => J[j][i]).concat([-G[i]]));
+    for (let k = 0; k < n; k++) { let m = k; for (let i = k + 1; i < n; i++) if (Math.abs(A[i][k]) > Math.abs(A[m][k])) m = i; [A[k], A[m]] = [A[m], A[k]]; for (let i = k + 1; i < n; i++) { const c = A[i][k] / A[k][k]; for (let j = k; j <= n; j++) A[i][j] -= c * A[k][j]; } }
+    const d = new Array(n).fill(0); for (let i = n - 1; i >= 0; i--) { let s = A[i][n]; for (let j = i + 1; j < n; j++) s -= A[i][j] * d[j]; d[i] = s / A[i][i]; }
+    z = z.map((v, i) => v + d[i]);
+    if (Math.max(...d.map(Math.abs)) < 1e-12 * (1 + Math.max(...z.map(Math.abs)))) break;
+  }
+  return z;
+}
+function pasSympl(f, t, y, h) {
+  // y = [positions..., vitesses...]: v_{n+1} = v_n + h a(x_n, v_n), x_{n+1} = x_n + h v_{n+1}
+  const m = y.length / 2, k = f(t, y), v = y.slice(m).map((vv, i) => vv + h * k[m + i]);
+  return y.slice(0, m).map((x, i) => x + h * v[i]).concat(v);
+}
+const PAS = { euler: pasEuler, impl: pasImplicite, sympl: pasSympl, rk2: pasRK2, rk4: pasRK4 };
+function integrer(meth, f, y0, T, h) {
+  const ts = [0], ys = [y0.slice()]; let t = 0, y = y0.slice();
+  const N = Math.min(200000, Math.ceil(T / h - 1e-9));
+  for (let k = 0; k < N; k++) {
+    y = PAS[meth](f, t, y, h); t = (k + 1) * h; ts.push(t); ys.push(y);
+    if (!y.every(isFinite) || Math.max(...y.map(Math.abs)) > 1e8) break;
+  }
+  return { ts, ys };
+}
+// Dormand-Prince 5(4), pas adaptatif
+function rk45(f, y0, T, rtol, atol) {
+  const c = [0, 1 / 5, 3 / 10, 4 / 5, 8 / 9, 1, 1];
+  const a = [[], [1 / 5], [3 / 40, 9 / 40], [44 / 45, -56 / 15, 32 / 9], [19372 / 6561, -25360 / 2187, 64448 / 6561, -212 / 729], [9017 / 3168, -355 / 33, 46732 / 5247, 49 / 176, -5103 / 18656], [35 / 384, 0, 500 / 1113, 125 / 192, -2187 / 6784, 11 / 84]];
+  const b5 = [35 / 384, 0, 500 / 1113, 125 / 192, -2187 / 6784, 11 / 84, 0], b4 = [5179 / 57600, 0, 7571 / 16695, 393 / 640, -92097 / 339200, 187 / 2100, 1 / 40];
+  let t = 0, y = y0.slice(), h = T / 100;
+  const ts = [0], ys = [y.slice()]; let nev = 0, rej = 0;
+  while (t < T - 1e-14 && ts.length < 20000) {
+    if (t + h > T) h = T - t;
+    const k = [];
+    for (let s = 0; s < 7; s++) { const yy = y.map((v, i) => v + h * a[s].reduce((q, aa, j) => q + aa * k[j][i], 0)); k.push(f(t + c[s] * h, yy)); }
+    nev += 6;
+    const y5 = y.map((v, i) => v + h * b5.reduce((q, bb, j) => q + bb * k[j][i], 0)), y4 = y.map((v, i) => v + h * b4.reduce((q, bb, j) => q + bb * k[j][i], 0));
+    let err = 0; y5.forEach((v, i) => { const sc = atol + rtol * Math.max(Math.abs(v), Math.abs(y[i])); err = Math.max(err, Math.abs(v - y4[i]) / sc); });
+    if (err <= 1) { t += h; y = y5; ts.push(t); ys.push(y.slice()); } else rej++;
+    h *= Math.min(5, Math.max(0.2, 0.9 * Math.pow(err || 1e-10, -0.2)));
+  }
+  return { ts, ys, nev, rej };
+}
+
+// =================================================================== état
+const S = { sys: "oh", par: {}, h: 0.05, T: 5, meths: { euler: true, sympl: true, rk4: true }, rtol: 1e-4, vue3: "E", ref: null, res: {}, pasAPas: 0, Tfac: 1 };
+function reference() {
+  const D = SYSTEMES[S.sys], p = S.par, T = S.T;
+  if (D.exact) { const ts = [], ys = []; for (let k = 0; k <= 2000; k++) { const t = T * k / 2000; ts.push(t); ys.push(D.exact(t, p)); } return { ts, ys, exacte: true }; }
+  const r = integrer("rk4", (t, y) => D.f(t, y, p), D.y0(p), T, T / 20000); return Object.assign(r, { exacte: false });
+}
+function calculer() {
+  const D = SYSTEMES[S.sys], p = S.par, f = (t, y) => D.f(t, y, p);
+  S.ref = reference(); S.res = {};
+  for (const m in S.meths) {
+    if (!S.meths[m]) continue;
+    if (m === "sympl" && !D.ordre2) continue;
+    S.res[m] = m === "rk45" ? rk45(f, D.y0(p), S.T, S.rtol, S.rtol * 1e-3) : integrer(m, f, D.y0(p), S.T, S.h);
+  }
+}
+
+// =================================================================== interface
+const principal = document.getElementById("principal");
+const panneau = document.getElementById("panneau");
+const L1 = el("div", { class: "ligne-zones", style: "flex:1.25" }, principal);
+const zSol = zone(L1, "Solution en fonction du temps");
+const L2 = el("div", { class: "ligne-zones" }, principal);
+const zPh = zone(L2, "Portrait de phase");
+const z3 = zone(L2, "");
+const titre3 = el("div", { class: "titre-zone" }, z3);
+entete(panneau, "Laboratoire d'Euler", "Comparer les méthodes de résolution numérique des équations différentielles: influence du pas, stabilité, dérive de l'énergie, ordre de convergence.");
+let s = section(panneau, "Équation différentielle");
+liste(s, Object.keys(SYSTEMES).map(k => [k, SYSTEMES[k].nom]), "oh", v => { S.sys = v; majParams(); tout(); });
+const eqBox = el("div", { class: "info formule", style: "margin-top:5px" }, s);
+const boxPar = el("div", {}, s);
+s = section(panneau, "Méthodes");
+const boxMeth = el("div", {}, s);
+Object.keys(METHODES).forEach(m => {
+  const l = el("label", { class: "choix meth" }, boxMeth);
+  const i = el("input", { type: "checkbox" }, l); i.checked = !!S.meths[m];
+  el("span", { class: "trait", style: "background:" + METHODES[m].coul }, l);
+  el("span", { html: METHODES[m].nom + " <span class='note'>(ordre " + METHODES[m].ordre + ")</span>" }, l);
+  i.addEventListener("change", () => { S.meths[m] = i.checked; tout(); });
+  METHODES[m].cb = i;
+});
+s = section(panneau, "Discrétisation");
+const cH = curseur(s, { nom: "Pas de temps <i>h</i>", min: 1e-4, max: 2, log: true, val: 0.05, unite: "s", change: v => { S.h = v; tout(); } });
+const infoH = el("div", { class: "note" }, s);
+curseur(s, { nom: "Durée simulée (en unités du temps caractéristique)", min: 0.2, max: 5, pas: 0.1, val: 1, unite: "×", change: v => { S.Tfac = v; tout(); } });
+curseur(s, { nom: "Tolérance relative de RK45", min: 1e-10, max: 1e-1, log: true, val: 1e-4, change: v => { S.rtol = v; tout(); } });
+s = section(panneau, "Troisième graphique");
+radios(s, "vue3", [["E", "Énergie (ou écart à la solution exacte)"], ["conv", "Ordre de convergence: erreur finale en fonction de h"], ["pas", "Construction de la méthode d'Euler pas à pas"]], "E", v => { S.vue3 = v; S.pasAPas = 0; tout(); });
+const bPas = el("div", { class: "boutons", style: "display:none" }, s);
+bouton(bPas, "Pas suivant ▶", () => { S.pasAPas++; dessinerTout(); }, "pri"); bouton(bPas, "Recommencer", () => { S.pasAPas = 0; dessinerTout(); });
+s = section(panneau, "Résultats");
+const infoR = el("div", { class: "info" }, s);
+s = section(panneau, "Le code Python correspondant");
+const codeBox = el("pre", { class: "code" }, s);
+s = section(panneau, "Comprendre");
+comprendre(s, "Méthode d'Euler", "On remplace la dérivée par un taux d'accroissement: <i>y</i><sub>n+1</sub> = <i>y</i><sub>n</sub> + <i>h f</i>(<i>t</i><sub>n</sub>, <i>y</i><sub>n</sub>). On avance sur la <b>tangente</b> en chaque point: l'erreur commise sur un pas est en <i>h</i>², l'erreur finale en <i>h</i> (méthode d'ordre 1).");
+comprendre(s, "Stabilité", "Pour <i>y</i>' = −<i>y</i>/τ, Euler explicite donne <i>y</i><sub>n+1</sub> = (1 − <i>h</i>/τ) <i>y</i><sub>n</sub>: la solution numérique oscille puis diverge si <i>h</i> &gt; 2τ. Euler implicite donne <i>y</i><sub>n+1</sub> = <i>y</i><sub>n</sub>/(1 + <i>h</i>/τ): toujours stable. Essayer <i>h</i> = 1,5τ puis 2,5τ.");
+comprendre(s, "Énergie d'un oscillateur", "Avec Euler explicite, l'énergie de l'oscillateur harmonique est multipliée par (1 + ω₀²<i>h</i>²) à chaque pas: l'amplitude croît. Euler implicite fait l'inverse. La variante semi-implicite (on met d'abord à jour la vitesse, puis la position avec la nouvelle vitesse) conserve l'énergie en moyenne: elle est <b>symplectique</b>, idéale pour la mécanique.");
+comprendre(s, "Ordre d'une méthode", "Si l'erreur finale est proportionnelle à <i>h</i><sup>p</sup>, la méthode est d'ordre <i>p</i>: en échelle log-log, l'erreur en fonction de <i>h</i> est une droite de pente <i>p</i>. Diviser le pas par 10 divise l'erreur par 10 (Euler), 100 (RK2) ou 10⁴ (RK4)… tant que les erreurs d'arrondi restent négligeables.");
+comprendre(s, "solve_ivp", "La fonction <span class='kbd'>solve_ivp</span> de scipy utilise par défaut RK45 (Dormand-Prince): elle estime l'erreur à chaque pas en comparant deux formules d'ordres 4 et 5 et adapte le pas à la tolérance demandée (<span class='kbd'>rtol</span>, <span class='kbd'>atol</span>). Les points calculés sont plus serrés là où la solution varie vite.");
+
+function majParams() {
+  const D = SYSTEMES[S.sys];
+  boxPar.innerHTML = ""; S.par = Object.assign({}, D.par);
+  for (const k in D.par) { const [lib, mn, mx, log, u] = PARAMS[k]; curseur(boxPar, { nom: lib, min: mn, max: mx, log, pas: log ? undefined : 0.01, val: D.par[k], unite: u, change: v => { S.par[k] = v; tout(); } }); }
+  eqBox.innerHTML = D.eq;
+  METHODES.sympl.cb.disabled = !D.ordre2; METHODES.sympl.cb.parentNode.style.opacity = D.ordre2 ? 1 : 0.45;
+  const hdef = { rc: 0.2, oh: 0.02, amorti: 0.02, pendule: 0.02, chute: 0.2, vdp: 0.05, kepler: 0.05 }[S.sys];
+  S.h = hdef; cH.fixer(hdef, true);
+}
+
+// =================================================================== dessins
+const gS = Graphe({ xlabel: "t", marges: [58, 18, 28, 32] });
+const gPh = Graphe({ marges: [58, 18, 28, 40] });
+const g3 = Graphe({ marges: [62, 18, 28, 40] });
+const cvS = canevas(zSol, dessinerSol), cvPh = canevas(zPh, dessinerPh), cv3 = canevas(z3, dessiner3);
+function bornes(series, idx) {
+  let a = Infinity, b = -Infinity;
+  series.forEach(r => r.ys.forEach(y => { const v = y[idx]; if (isFinite(v) && Math.abs(v) < 1e6) { a = Math.min(a, v); b = Math.max(b, v); } }));
+  if (!isFinite(a)) { a = -1; b = 1; }
+  const m = 0.08 * (b - a || 1); return [a - m, b + m];
+}
+function dessinSol(ctx, w, h) {}
+function dessinerSol(ctx, w, h) {
+  const D = SYSTEMES[S.sys];
+  // limiter l'échelle verticale autour de la référence (les solutions divergentes sortent du cadre)
+  let [a, b] = bornes([S.ref], 0);
+  const amp = b - a;
+  Object.values(S.res).forEach(r => r.ys.forEach(y => { if (isFinite(y[0])) { a = Math.min(a, Math.max(y[0], S.ref.ys[0][0] - 3 * amp - 1e-9, a - 2 * amp)); b = Math.max(b, Math.min(y[0], b + 2 * amp)); } }));
+  gS.xmin = 0; gS.xmax = S.T; gS.ymin = a; gS.ymax = b; gS.ylabel = D.lib[0] + "(t)"; gS.xlabel = "t";
+  gS.cadre(ctx, w, h);
+  gS.courbe(ctx, S.ref.ts, S.ref.ys.map(y => y[0]), "rgba(30,40,60,0.35)", 5);
+  for (const m in S.res) {
+    const r = S.res[m];
+    gS.courbe(ctx, r.ts, r.ys.map(y => y[0]), METHODES[m].coul, 2);
+    if (m === "rk45" || r.ts.length < 120) gS.points(ctx, r.ts, r.ys.map(y => y[0]), METHODES[m].coul, m === "rk45" ? 3 : 2.5);
+  }
+  const items = [[S.ref.exacte ? "solution exacte" : "référence (RK4, pas très fin)", "rgba(30,40,60,0.45)"]].concat(Object.keys(S.res).map(m => [METHODES[m].nom, METHODES[m].coul]));
+  gS.legende(ctx, items, "gauche");
+}
+function dessinerPh(ctx, w, h) {
+  const D = SYSTEMES[S.sys];
+  if (D.dim === 1) {
+    // champ de pentes pour une équation d'ordre 1
+    const [a, b] = bornes([S.ref].concat(Object.values(S.res)), 0);
+    gPh.xmin = 0; gPh.xmax = S.T; gPh.ymin = a; gPh.ymax = b; gPh.xlabel = "t"; gPh.ylabel = D.lib[0];
+    gPh.cadre(ctx, w, h);
+    ctx.save(); gPh.clip(ctx); ctx.strokeStyle = "rgba(90,110,140,0.45)"; ctx.lineWidth = 1.2;
+    for (let i = 0; i <= 22; i++) for (let j = 0; j <= 12; j++) {
+      const t = S.T * i / 22, y = a + (b - a) * j / 12, sl = D.f(t, [y], S.par)[0];
+      const px = gPh.X(t), py = gPh.Y(y), dx = 1, dy = -(sl * (gPh.Y(1) - gPh.Y(0)) / (gPh.X(1) - gPh.X(0)) * -1);
+      const n = Math.hypot(1, (gPh.Y(y + sl * 1e-3) - py) / (gPh.X(t + 1e-3) - px)), ux = 9 / n, uy = 9 * ((gPh.Y(y + sl * 1e-3) - py) / (gPh.X(t + 1e-3) - px)) / n;
+      ctx.beginPath(); ctx.moveTo(px - ux, py - uy); ctx.lineTo(px + ux, py + uy); ctx.stroke();
+    }
+    ctx.restore();
+    titrePh("Champ des pentes: Euler suit la tangente");
+    gPh.courbe(ctx, S.ref.ts, S.ref.ys.map(y => y[0]), "rgba(30,40,60,0.35)", 4);
+    for (const m in S.res) gPh.courbe(ctx, S.res[m].ts, S.res[m].ys.map(y => y[0]), METHODES[m].coul, 2);
+    return;
+  }
+  const ix = 0, iy = S.sys === "kepler" ? 1 : 1;
+  titrePh(S.sys === "kepler" ? "Trajectoire dans le plan (x, y)" : "Portrait de phase (" + D.lib[0] + ", " + D.lib[1] + ")");
+  let [a, b] = bornes([S.ref], ix), [c, d] = bornes([S.ref], iy);
+  const ex = (b - a) * 0.6, ey = (d - c) * 0.6; a -= ex; b += ex; c -= ey; d += ey;
+  if (S.sys === "kepler") { const r = Math.max(b - a, d - c) / 2, mx = (a + b) / 2, my = (c + d) / 2; a = mx - r; b = mx + r; c = my - r; d = my + r; }
+  gPh.xmin = a; gPh.xmax = b; gPh.ymin = c; gPh.ymax = d; gPh.xlabel = D.lib[ix]; gPh.ylabel = D.lib[iy];
+  gPh.cadre(ctx, w, h);
+  if (S.sys === "kepler") { ctx.fillStyle = "#f9a825"; ctx.beginPath(); ctx.arc(gPh.X(0), gPh.Y(0), 8, 0, 7); ctx.fill(); }
+  gPh.courbe(ctx, S.ref.ys.map(y => y[ix]), S.ref.ys.map(y => y[iy]), "rgba(30,40,60,0.35)", 4);
+  for (const m in S.res) { const r = S.res[m]; gPh.courbe(ctx, r.ys.map(y => y[ix]), r.ys.map(y => y[iy]), METHODES[m].coul, 1.8); const z = r.ys[r.ys.length - 1]; gPh.points(ctx, [z[ix]], [z[iy]], METHODES[m].coul, 4.5); }
+}
+function titrePh(t) { zPh.querySelector(".titre-zone").textContent = t; }
+function dessiner3(ctx, w, h) {
+  const D = SYSTEMES[S.sys];
+  if (S.vue3 === "E") {
+    const aE = !!D.E;
+    titre3.textContent = aE ? "Énergie mécanique au cours du temps" : "Écart à la solution de référence";
+    const val = (r) => r.ts.map((t, k) => aE ? D.E(r.ys[k], S.par) : Math.abs(r.ys[k][0] - interpRef(t)));
+    const series = Object.keys(S.res).map(m => [m, val(S.res[m])]);
+    const refE = aE ? val(S.ref) : null;
+    g3.logy = !aE; g3.xmin = 0; g3.xmax = S.T; g3.xlabel = "t"; g3.ylabel = aE ? "E" : "|y − y_réf|";
+    let a = Infinity, b = -Infinity;
+    (refE ? [refE] : []).concat(series.map(s => s[1])).forEach(v => v.forEach(x => { if (isFinite(x) && (!g3.logy || x > 0)) { a = Math.min(a, x); b = Math.max(b, x); } }));
+    if (!isFinite(a)) { a = 1e-6; b = 1; }
+    if (aE) { const E0 = refE[0], m = Math.max(Math.abs(b - E0), Math.abs(a - E0), 1e-6 * Math.abs(E0) + 1e-9); a = Math.max(a, E0 - 3 * m); b = Math.min(b, E0 + 3 * m); const mm = 0.1 * (b - a || 1); a -= mm; b += mm; }
+    else { a = Math.max(a, b * 1e-14); a /= 2; b *= 2; }
+    g3.ymin = a; g3.ymax = b;
+    g3.cadre(ctx, w, h);
+    if (refE) g3.courbe(ctx, S.ref.ts, refE, "rgba(30,40,60,0.35)", 4);
+    series.forEach(([m, v]) => g3.courbe(ctx, S.res[m].ts, v, METHODES[m].coul, 2));
+  } else if (S.vue3 === "conv") {
+    titre3.textContent = "Erreur finale en fonction du pas (échelles logarithmiques)";
+    const f = (t, y) => D.f(t, y, S.par), y0 = D.y0(S.par), T = S.T;
+    const yF = S.ref.ys[S.ref.ys.length - 1];
+    g3.logx = true; g3.logy = true; g3.xlabel = "h"; g3.ylabel = "erreur finale";
+    const pts = {};
+    let mn = Infinity, mx = -Infinity;
+    const hs = []; for (let k = 0; k <= 12; k++) hs.push(T / (10 * Math.pow(2, k)));
+    for (const m in S.meths) {
+      if (!S.meths[m] || m === "rk45" || (m === "sympl" && !D.ordre2)) continue;
+      pts[m] = hs.filter(hh => T / hh <= 40000).map(hh => { const r = integrer(m, f, y0, T, hh); const z = r.ys[r.ys.length - 1]; const e = Math.hypot(...z.map((v, i) => v - yF[i])); return [hh, e]; }).filter(p => isFinite(p[1]) && p[1] > 0 && p[1] < 1e3);
+      pts[m].forEach(p => { mn = Math.min(mn, p[1]); mx = Math.max(mx, p[1]); });
+    }
+    if (!isFinite(mn)) { mn = 1e-10; mx = 1; }
+    g3.xmin = hs[hs.length - 1] * 0.7; g3.xmax = hs[0] * 1.4; g3.ymin = Math.max(1e-16, mn / 5); g3.ymax = mx * 5;
+    g3.cadre(ctx, w, h);
+    let html = "";
+    for (const m in pts) {
+      const P = pts[m]; if (!P.length) continue;
+      g3.courbe(ctx, P.map(p => p[0]), P.map(p => p[1]), METHODES[m].coul, 1.6);
+      g3.points(ctx, P.map(p => p[0]), P.map(p => p[1]), METHODES[m].coul, 3.5);
+      // pente par régression sur les points au-dessus du bruit d'arrondi
+      const Q = P.filter(p => p[1] > 1e-12).map(p => [Math.log10(p[0]), Math.log10(p[1])]).slice(0, 7);
+      if (Q.length > 2) { const n = Q.length, sx = Q.reduce((s, q) => s + q[0], 0), sy = Q.reduce((s, q) => s + q[1], 0), sxx = Q.reduce((s, q) => s + q[0] * q[0], 0), sxy = Q.reduce((s, q) => s + q[0] * q[1], 0); const pe = (n * sxy - sx * sy) / (n * sxx - sx * sx); html += METHODES[m].nom + ": pente ≈ <b>" + fmt(pe, 2) + "</b><br>"; }
+    }
+    g3.logx = false; g3.logy = false;
+    S.htmlConv = html;
+  } else {
+    titre3.textContent = "Méthode d'Euler explicite: on suit la tangente";
+    const f = (t, y) => D.f(t, y, S.par), y0 = D.y0(S.par);
+    const hh = S.h, n = S.pasAPas;
+    let [a, b] = bornes([S.ref], 0);
+    const tmax = Math.min(S.T, Math.max(8, n + 2) * hh);
+    g3.xmin = 0; g3.xmax = tmax; g3.ymin = a; g3.ymax = b; g3.xlabel = "t"; g3.ylabel = D.lib[0];
+    g3.cadre(ctx, w, h);
+    g3.courbe(ctx, S.ref.ts, S.ref.ys.map(y => y[0]), "rgba(30,40,60,0.35)", 4);
+    let t = 0, y = y0.slice(); const P = [[0, y[0]]];
+    for (let k = 0; k < n; k++) {
+      const pente = f(t, y);
+      const y2 = ajout(y, pente, hh);
+      if (k === n - 1) {
+        // tangente prolongée
+        ctx.save(); g3.clip(ctx); ctx.strokeStyle = "rgba(216,27,96,0.45)"; ctx.setLineDash([6, 4]); ctx.lineWidth = 1.5;
+        ctx.beginPath(); ctx.moveTo(g3.X(t - hh), g3.Y(y[0] - pente[0] * hh)); ctx.lineTo(g3.X(t + 2 * hh), g3.Y(y[0] + 2 * pente[0] * hh)); ctx.stroke(); ctx.setLineDash([]);
+        ctx.fillStyle = "#d81b60"; ctx.font = "12px system-ui"; ctx.fillText("h", g3.X(t + hh / 2) - 4, g3.Y(y[0]) + 16);
+        ctx.strokeStyle = "#555"; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(g3.X(t), g3.Y(y[0])); ctx.lineTo(g3.X(t + hh), g3.Y(y[0])); ctx.lineTo(g3.X(t + hh), g3.Y(y2[0])); ctx.stroke();
+        ctx.fillText("h·f(tₙ, yₙ)", g3.X(t + hh) + 5, (g3.Y(y[0]) + g3.Y(y2[0])) / 2);
+        ctx.restore();
+      }
+      t += hh; y = y2; P.push([t, y[0]]);
+    }
+    g3.courbe(ctx, P.map(p => p[0]), P.map(p => p[1]), "#d81b60", 2.2);
+    g3.points(ctx, P.map(p => p[0]), P.map(p => p[1]), "#d81b60", 4);
+    ctx.fillStyle = "#334"; ctx.font = "12px system-ui"; ctx.textAlign = "left"; ctx.fillText("pas n° " + n + (n === 0 ? " — cliquer sur « Pas suivant »" : ""), g3.x0 + 10, g3.y0 - 10);
+  }
+}
+function interpRef(t) {
+  const R = S.ref, n = R.ts.length - 1; const k = Math.max(0, Math.min(n - 1, Math.floor(t / S.T * n)));
+  const t0 = R.ts[k], t1 = R.ts[k + 1], u = (t - t0) / (t1 - t0 || 1); return R.ys[k][0] * (1 - u) + R.ys[k + 1][0] * u;
+}
+
+// =================================================================== textes
+function majTextes() {
+  const D = SYSTEMES[S.sys], p = S.par;
+  const tc = { rc: p.tau, oh: 1 / p.w0, amorti: 1 / p.w0, pendule: 1 / p.w0, chute: Math.sqrt(1 / (p.g * p.k)), vdp: 1, kepler: 1 }[S.sys];
+  infoH.innerHTML = "Temps caractéristique ≈ " + fmt(tc, 3) + " s: <i>h</i> vaut " + fmt(S.h / tc, 3) + " fois ce temps; " + Math.ceil(S.T / S.h) + " pas.";
+  let html = "";
+  const yF = S.ref.ys[S.ref.ys.length - 1];
+  for (const m in S.res) {
+    const r = S.res[m], z = r.ys[r.ys.length - 1];
+    const ok = r.ts[r.ts.length - 1] >= S.T - 1e-9 && z.every(isFinite);
+    const e = ok ? Math.hypot(...z.map((v, i) => v - yF[i])) : NaN;
+    html += "<span style='color:" + METHODES[m].coul + "'>■</span> " + METHODES[m].nom + ": " + (ok ? "erreur finale " + sci(e, 2) : "<span class='ko'>diverge</span>");
+    if (D.E && ok) { const E0 = D.E(r.ys[0], p), E1 = D.E(z, p); html += ", ΔE/|E₀| = " + fmt(100 * (E1 - E0) / Math.abs(E0), 3) + " %"; }
+    if (m === "rk45") html += " (" + (r.ts.length - 1) + " pas, " + r.nev + " évaluations de f, " + r.rej + " pas rejetés)";
+    html += "<br>";
+  }
+  if (S.vue3 === "conv" && S.htmlConv) html += "<hr style='border:none;border-top:1px solid #e0e6ee'>Ordres mesurés:<br>" + S.htmlConv;
+  if (S.sys === "rc" && S.meths.euler) html += "<span class='note'>Stabilité d'Euler explicite: h &lt; 2τ = " + fmt(2 * p.tau, 3) + " s.</span>";
+  infoR.innerHTML = html || "Choisir au moins une méthode.";
+  // code Python
+  const m = S.meths.rk4 ? "rk4" : "euler";
+  const parsPy = Object.keys(D.par).map(k => ({ tau: "tau", w0: "w0", Q: "Q", th0: "theta0", g: "g", k: "k", mu: "mu", e: "e" }[k] + " = " + (+p[k].toPrecision(4)))).join("\n");
+  const y0 = D.y0(p).map(v => +v.toPrecision(4));
+  let code = (D.imp ? "<span class='k'>" + D.imp + "</span>\n" : "") + parsPy + "\n\n" + D.py.replace(/def /, "<span class='k'>def </span>").replace(/return/g, "<span class='k'>return</span>") + "\n\n";
+  code += "<span class='k'>def</span> euler(f, t0, y0, h, N):\n    <span class='c'># renvoie les listes des instants et des états</span>\n    t, y = t0, y0[:]\n    ts, ys = [t], [y[:]]\n    <span class='k'>for</span> n <span class='k'>in</span> range(N):\n        k = f(t, y)\n        y = [y[i] + h * k[i] <span class='k'>for</span> i <span class='k'>in</span> range(len(y))]\n        t = t + h\n        ts.append(t)\n        ys.append(y[:])\n    <span class='k'>return</span> ts, ys\n\n";
+  code += "ts, ys = euler(f, 0, " + JSON.stringify(y0) + ", " + (+S.h.toPrecision(3)) + ", " + Math.ceil(S.T / S.h) + ")\n\n";
+  code += "<span class='c'># avec scipy (RK45 à pas adaptatif):</span>\n<span class='k'>from</span> scipy.integrate <span class='k'>import</span> solve_ivp\nsol = solve_ivp(f, (0, " + (+S.T.toPrecision(4)) + "), " + JSON.stringify(y0) + ", rtol=" + S.rtol.toExponential(0) + ")\n<span class='c'># sol.t: instants, sol.y[0]: première composante</span>";
+  codeBox.innerHTML = code;
+}
+function dessinerTout() { cvS.redessiner(); cvPh.redessiner(); cv3.redessiner(); majTextes(); }
+function tout() {
+  const D = SYSTEMES[S.sys];
+  S.T = D.T(S.par) * S.Tfac;
+  bPas.style.display = S.vue3 === "pas" ? "flex" : "none";
+  calculer(); dessinerTout();
+}
+majParams(); tout();
+</script>
+<script src="mobile.js"></script>
+</body>
+</html>

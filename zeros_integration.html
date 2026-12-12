@@ -1,0 +1,362 @@
+<!doctype html>
+<html lang="fr" data-domaine="outils">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Zéros et intégration numérique — MP* Malherbe</title>
+<link rel="stylesheet" href="outils.css">
+<link rel="stylesheet" href="domaines.css">
+<style>
+table.iter { font-family: ui-monospace, Consolas, monospace; font-size: 11.5px; }
+table.iter td { text-align: right; padding: 1px 5px; }
+.err { color: #b71c1c; font-size: 12px; }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="principal"></div>
+  <div id="panneau"></div>
+</div>
+<script src="outils.js"></script>
+<script>
+"use strict";
+// =================================================================== expressions réelles
+function compilerReel(src) {
+  const s = src.replace(/,/g, ".").replace(/π/g, "pi").replace(/\s+/g, "").replace(/\*\*/g, "^");
+  let i = 0;
+  const err = m => { throw new Error(m); };
+  const F = { sin: Math.sin, cos: Math.cos, tan: Math.tan, exp: Math.exp, ln: Math.log, log: Math.log, log10: Math.log10, sqrt: Math.sqrt, abs: Math.abs, atan: Math.atan, arctan: Math.atan, sinh: Math.sinh, cosh: Math.cosh, tanh: Math.tanh, asin: Math.asin, acos: Math.acos };
+  function prim() {
+    const c = s[i];
+    if (c === "(") { i++; const e = somme(); if (s[i] !== ")") err("parenthèse fermante manquante"); i++; return e; }
+    const m = s.slice(i).match(/^(\d+\.?\d*|\.\d+)(e[+-]?\d+)?/i);
+    if (m) { i += m[0].length; const v = parseFloat(m[0]); return () => v; }
+    const n = s.slice(i).match(/^[a-zA-Z_][a-zA-Z_0-9]*/);
+    if (n) {
+      const nom = n[0]; i += nom.length;
+      if (F[nom]) { if (s[i] !== "(") err("parenthèse attendue après " + nom); i++; const a = somme(); if (s[i] !== ")") err("parenthèse fermante manquante"); i++; const g = F[nom]; return x => g(a(x)); }
+      if (nom === "x") return x => x;
+      if (nom === "pi") return () => Math.PI;
+      if (nom === "e") return () => Math.E;
+      err("nom inconnu: " + nom);
+    }
+    err("expression incomplète");
+  }
+  function puis() { let a = prim(); if (s[i] === "^") { i++; const b = un(); const aa = a; a = x => Math.pow(aa(x), b(x)); } return a; }
+  function un() { if (s[i] === "-") { i++; const a = un(); return x => -a(x); } if (s[i] === "+") { i++; return un(); } return puis(); }
+  function prod() {
+    let a = un();
+    for (;;) {
+      if (s[i] === "*") { i++; const b = un(), aa = a; a = x => aa(x) * b(x); }
+      else if (s[i] === "/") { i++; const b = un(), aa = a; a = x => aa(x) / b(x); }
+      else if (s[i] && /[a-zA-Z(\d]/.test(s[i])) { const b = un(), aa = a; a = x => aa(x) * b(x); }
+      else break;
+    }
+    return a;
+  }
+  function somme() { let a = prod(); for (;;) { if (s[i] === "+") { i++; const b = prod(), aa = a; a = x => aa(x) + b(x); } else if (s[i] === "-") { i++; const b = prod(), aa = a; a = x => aa(x) - b(x); } else break; } return a; }
+  const e = somme(); if (i < s.length) err("caractère inattendu « " + s[i] + " »"); return e;
+}
+
+// =================================================================== état
+const Z = { expr: "x^3 - 2*x - 5", f: null, a: 2, b: 3, x0: 2.5, x1: 3, meth: "dicho", it: [], n: 0, xmin: 0, xmax: 4, eps: 1e-10, g: "x - (x^3-2*x-5)/10", gf: null };
+const I = { expr: "exp(-x^2)", f: null, a: 0, b: 2, N: 6, meth: "trap", exact: null };
+const ZPRE = [
+  ["x^3 - 2*x - 5", 2, 3, "Équation de Wallis (Newton, 1669)"], ["cos(x) - x", 0, 1, "cos x = x"], ["x^2 - 2", 1, 2, "√2"], ["exp(x) - 3", 0, 2, "ln 3"],
+  ["tan(x) - x", 4, 4.6, "tan x = x (diffraction, puits fini)"], ["x*exp(x) - 1", 0, 1, "constante Ω"], ["(x-1)^2*(x+2)", 0, 1.8, "racine double: Newton ralentit"], ["x^(1/3)", -1, 2, "Newton diverge"],
+  ["atan(x)", -3, 4, "Newton diverge si x₀ trop loin"]
+];
+const IPRE = [["sin(x)", 0, Math.PI, 2], ["x^2", 0, 1, 1 / 3], ["exp(-x^2)", 0, 2, null], ["1/(1+x^2)", 0, 1, Math.PI / 4], ["sqrt(1-x^2)", 0, 1, Math.PI / 4], ["sin(x)^2", 0, 10, null], ["1/x", 1, 2, Math.LN2], ["abs(x-0.3)", 0, 1, 0.29]];
+
+// =================================================================== interface
+const principal = document.getElementById("principal");
+const panneau = document.getElementById("panneau");
+const L1 = el("div", { class: "ligne-zones", style: "flex:1.35" }, principal);
+const zA = zone(L1, ""); const tA = el("div", { class: "titre-zone" }, zA);
+const L2 = el("div", { class: "ligne-zones" }, principal);
+const zB = zone(L2, ""); const tB = el("div", { class: "titre-zone" }, zB);
+entete(panneau, "Zéros et intégration numérique", "Méthodes de dichotomie, de Newton, de la sécante et du point fixe; méthodes des rectangles, des trapèzes et de Simpson.");
+let onglet = "zeros";
+onglets(panneau, [["zeros", "Recherche de zéros"], ["integ", "Intégration"]], "zeros", k => { onglet = k; pZ.style.display = k === "zeros" ? "" : "none"; pI.style.display = k === "integ" ? "" : "none"; tout(); });
+
+// ---- zéros
+const pZ = el("div", {}, panneau);
+let s = section(pZ, "Fonction f");
+liste(s, [["", "— Exemples —"]].concat(ZPRE.map((p, i) => [String(i), "f(x) = " + p[0] + "  (" + p[3] + ")"])), "", v => { if (v === "") return; const p = ZPRE[+v]; inZ.value = p[0]; Z.a = p[1]; Z.b = p[2]; Z.x0 = (p[1] + p[2]) / 2 + 0.15 * (p[2] - p[1]); Z.x1 = p[2]; majFoncZ(); reinitZ(); });
+const inZ = el("input", { class: "texte", type: "text", value: Z.expr }, s);
+const errZ = el("div", { class: "err" }, s);
+el("div", { class: "note", html: "Fonctions: sin, cos, tan, exp, ln, sqrt, abs, atan…; puissance ^; constantes pi, e." }, s);
+inZ.addEventListener("input", () => { majFoncZ(); reinitZ(); });
+s = section(pZ, "Méthode");
+radios(s, "mz", [["dicho", "Dichotomie"], ["newton", "Newton"], ["secante", "Sécante"], ["fixe", "Point fixe x = g(x)"]], "dicho", v => { Z.meth = v; boxG.style.display = v === "fixe" ? "" : "none"; reinitZ(); });
+const boxG = el("div", { style: "display:none" }, s);
+const inG = el("input", { class: "texte", type: "text", value: Z.g }, boxG);
+const errG = el("div", { class: "err" }, boxG);
+el("div", { class: "note", text: "g doit avoir le même point fixe que le zéro de f; la méthode converge si |g'| < 1 au voisinage." }, boxG);
+inG.addEventListener("input", () => { try { Z.gf = compilerReel(inG.value); errG.textContent = ""; } catch (e) { Z.gf = null; errG.textContent = e.message; } reinitZ(); });
+const cZa = curseur(s, { nom: "Borne a (dichotomie) / x₀ (sécante)", min: -10, max: 10, pas: 0.01, val: Z.a, change: v => { Z.a = v; reinitZ(); } });
+const cZb = curseur(s, { nom: "Borne b (dichotomie) / x₁ (sécante)", min: -10, max: 10, pas: 0.01, val: Z.b, change: v => { Z.b = v; reinitZ(); } });
+const cZ0 = curseur(s, { nom: "Point de départ x₀ (Newton, point fixe)", min: -10, max: 10, pas: 0.01, val: Z.x0, change: v => { Z.x0 = v; reinitZ(); } });
+const bZ = el("div", { class: "boutons" }, s);
+bouton(bZ, "Itération suivante ▶", () => { iterZ(); tout(); }, "pri");
+bouton(bZ, "10 itérations", () => { for (let k = 0; k < 10; k++) iterZ(); tout(); });
+bouton(bZ, "Recommencer", reinitZ);
+const tabZ = el("div", { class: "info", style: "max-height:260px;overflow:auto" }, s);
+s = section(pZ, "Comprendre");
+comprendre(s, "Dichotomie", "Si <i>f</i> est continue et change de signe sur [<i>a</i>, <i>b</i>], on garde la moitié de l'intervalle où le changement de signe a lieu. L'erreur est divisée par 2 à chaque étape: il faut environ 3,3 itérations par chiffre exact. Méthode lente mais sûre.");
+comprendre(s, "Newton", "On remplace la courbe par sa tangente: <i>x</i><sub>n+1</sub> = <i>x</i><sub>n</sub> − <i>f</i>(<i>x</i><sub>n</sub>)/<i>f</i>'(<i>x</i><sub>n</sub>). Près d'une racine simple, la convergence est <b>quadratique</b>: le nombre de chiffres exacts double à chaque itération. Mais la méthode peut diverger si on part trop loin ou si <i>f</i>' s'annule, et elle n'est que linéaire pour une racine double.");
+comprendre(s, "Sécante", "Comme Newton, mais la dérivée est remplacée par la pente de la corde passant par les deux derniers points: pas besoin de connaître <i>f</i>', convergence d'ordre (1 + √5)/2 ≈ 1,618.");
+comprendre(s, "Point fixe", "On écrit l'équation sous la forme <i>x</i> = <i>g</i>(<i>x</i>) et on itère <i>x</i><sub>n+1</sub> = <i>g</i>(<i>x</i><sub>n</sub>): la construction en « escalier » ou en « escargot » converge si |<i>g</i>'| &lt; 1 près du point fixe; l'erreur est alors multipliée par environ |<i>g</i>'(<i>x</i>*)| à chaque itération.");
+comprendre(s, "En Python", "<pre style='font-size:11px;background:#0f1720;color:#dbe7f3;padding:6px;border-radius:6px;overflow-x:auto'>def dichotomie(f, a, b, eps):\n    while b - a > eps:\n        m = (a + b) / 2\n        if f(a) * f(m) <= 0:\n            b = m\n        else:\n            a = m\n    return (a + b) / 2\n\ndef newton(f, df, x, eps, nmax=100):\n    for n in range(nmax):\n        dx = f(x) / df(x)\n        x = x - dx\n        if abs(dx) < eps:\n            return x\n    return x\n\n# avec scipy:\nfrom scipy.optimize import bisect, newton</pre>");
+
+// ---- intégration
+const pI = el("div", { style: "display:none" }, panneau);
+s = section(pI, "Intégrale de f sur [a, b]");
+liste(s, [["", "— Exemples —"]].concat(IPRE.map((p, i) => [String(i), "∫ " + p[0] + " dx de " + fmt(p[1], 3) + " à " + fmt(p[2], 3)])), "", v => { if (v === "") return; const p = IPRE[+v]; inI.value = p[0]; I.a = p[1]; I.b = p[2]; cIa.fixer(p[1], true); cIb.fixer(p[2], true); majFoncI(); tout(); });
+const inI = el("input", { class: "texte", type: "text", value: I.expr }, s);
+const errI = el("div", { class: "err" }, s);
+inI.addEventListener("input", () => { majFoncI(); tout(); });
+const cIa = curseur(s, { nom: "a", min: -10, max: 10, pas: 0.01, val: 0, change: v => { I.a = v; majFoncI(); tout(); } });
+const cIb = curseur(s, { nom: "b", min: -10, max: 10, pas: 0.01, val: 2, change: v => { I.b = v; majFoncI(); tout(); } });
+s = section(pI, "Méthode");
+radios(s, "mi", [["rg", "Rectangles à gauche"], ["rd", "Rectangles à droite"], ["rm", "Point milieu"], ["trap", "Trapèzes"], ["simp", "Simpson (paraboles)"], ["mc", "Monte-Carlo (points aléatoires)"]], "trap", v => { I.meth = v; tout(); });
+curseur(s, { nom: "Nombre de sous-intervalles N", min: 1, max: 200, pas: 1, val: 6, change: v => { I.N = Math.round(v); tout(); } });
+const infoI = el("div", { class: "info" }, s);
+s = section(pI, "Comprendre");
+comprendre(s, "Rectangles et trapèzes", "On découpe [<i>a</i>, <i>b</i>] en <i>N</i> intervalles de largeur <i>h</i> = (<i>b</i> − <i>a</i>)/<i>N</i>. Rectangles à gauche ou à droite: erreur en <i>h</i> (ordre 1). Point milieu et trapèzes: erreur en <i>h</i>² (ordre 2), car les erreurs se compensent pour une fonction affine. Simpson remplace la courbe par des arcs de parabole: erreur en <i>h</i>⁴.");
+comprendre(s, "Lire le graphique d'erreur", "En échelle log-log, l'erreur en fonction de <i>N</i> est une droite de pente −1, −2 ou −4. Pour une fonction peu régulière (point anguleux de |<i>x</i> − 0,3|, ou √(1 − <i>x</i>²) au bord), l'ordre observé est plus faible: l'ordre suppose une fonction assez dérivable.");
+comprendre(s, "Monte-Carlo", "On tire <i>N</i> points au hasard dans [<i>a</i>, <i>b</i>] et on multiplie la moyenne des <i>f</i>(<i>x</i><sub>k</sub>) par <i>b</i> − <i>a</i>. L'erreur décroît seulement en 1/√<i>N</i>, mais indépendamment de la dimension: c'est la méthode de choix pour les intégrales en dimension élevée.");
+comprendre(s, "En Python", "<pre style='font-size:11px;background:#0f1720;color:#dbe7f3;padding:6px;border-radius:6px;overflow-x:auto'>def trapezes(f, a, b, N):\n    h = (b - a) / N\n    s = (f(a) + f(b)) / 2\n    for k in range(1, N):\n        s = s + f(a + k * h)\n    return h * s\n\n# avec scipy:\nfrom scipy.integrate import quad\nI, erreur = quad(f, a, b)</pre>");
+
+function majFoncZ() { try { Z.f = compilerReel(inZ.value); errZ.textContent = ""; } catch (e) { Z.f = null; errZ.textContent = e.message; } }
+function majFoncI() {
+  try { I.f = compilerReel(inI.value); errI.textContent = ""; } catch (e) { I.f = null; errI.textContent = e.message; }
+  // valeur de référence: Simpson très fin (adaptatif simple)
+  if (I.f) I.exact = simpsonAdapt(I.f, I.a, I.b, 1e-13, 30);
+}
+function simpsonAdapt(f, a, b, eps, prof) {
+  const S = (a, b) => (b - a) / 6 * (f(a) + 4 * f((a + b) / 2) + f(b));
+  const rec = (a, b, whole, eps, d) => { const m = (a + b) / 2, l = S(a, m), r = S(m, b); if (d <= 0 || Math.abs(l + r - whole) < 15 * eps) return l + r + (l + r - whole) / 15; return rec(a, m, l, eps / 2, d - 1) + rec(m, b, r, eps / 2, d - 1); };
+  return rec(a, b, S(a, b), eps, prof);
+}
+
+// =================================================================== zéros: itérations
+function reinitZ() {
+  Z.it = [];
+  if (Z.meth === "dicho") Z.etat = { a: Math.min(Z.a, Z.b), b: Math.max(Z.a, Z.b) };
+  else if (Z.meth === "secante") Z.etat = { x0: Z.a, x1: Z.b };
+  else Z.etat = { x: Z.x0 };
+  Z.vue = null;
+  // racine de référence (dichotomie fine ou Newton depuis le point de départ)
+  Z.ref = racineRef();
+  tout();
+}
+function racineRef() {
+  const f = Z.f; if (!f) return NaN;
+  let a = Math.min(Z.a, Z.b), b = Math.max(Z.a, Z.b);
+  if (f(a) * f(b) <= 0) { for (let k = 0; k < 200; k++) { const m = (a + b) / 2; if (f(a) * f(m) <= 0) b = m; else a = m; } return (a + b) / 2; }
+  // sinon balayage
+  const xs = []; for (let k = 0; k <= 4000; k++) xs.push(Z.xmin + (Z.xmax - Z.xmin) * k / 4000);
+  for (let k = 1; k < xs.length; k++) if (f(xs[k - 1]) * f(xs[k]) <= 0) { a = xs[k - 1]; b = xs[k]; for (let q = 0; q < 200; q++) { const m = (a + b) / 2; if (f(a) * f(m) <= 0) b = m; else a = m; } return (a + b) / 2; }
+  return NaN;
+}
+const deriv = (f, x) => { const h = 1e-6 * Math.max(1, Math.abs(x)); return (f(x + h) - f(x - h)) / (2 * h); };
+function iterZ() {
+  const f = Z.f; if (!f) return;
+  const E = Z.etat;
+  if (Z.meth === "dicho") {
+    if (f(E.a) * f(E.b) > 0) { Z.msg = "f(a) et f(b) sont de même signe: la dichotomie ne peut pas démarrer."; return; }
+    const m = (E.a + E.b) / 2, avant = { a: E.a, b: E.b };
+    if (f(E.a) * f(m) <= 0) E.b = m; else E.a = m;
+    Z.it.push({ x: (E.a + E.b) / 2, fx: f((E.a + E.b) / 2), a: avant.a, b: avant.b, m });
+  } else if (Z.meth === "newton") {
+    const x = E.x, d = deriv(f, x), xn = x - f(x) / d;
+    Z.it.push({ x: xn, fx: f(xn), xp: x, d });
+    E.x = xn;
+  } else if (Z.meth === "secante") {
+    const { x0, x1 } = E, xn = x1 - f(x1) * (x1 - x0) / (f(x1) - f(x0));
+    Z.it.push({ x: xn, fx: f(xn), xa: x0, xb: x1 });
+    E.x0 = x1; E.x1 = xn;
+  } else {
+    if (!Z.gf) return;
+    const x = E.x, xn = Z.gf(x);
+    Z.it.push({ x: xn, fx: f(xn), xp: x });
+    E.x = xn;
+  }
+  Z.msg = "";
+}
+
+// =================================================================== dessin
+const GA = Graphe({ marges: [58, 18, 28, 40] }), GB = Graphe({ marges: [62, 18, 28, 40] });
+const cvA = canevas(zA, (ctx, w, h) => onglet === "zeros" ? dessinZA(ctx, w, h) : dessinIA(ctx, w, h));
+const cvB = canevas(zB, (ctx, w, h) => onglet === "zeros" ? dessinZB(ctx, w, h) : dessinIB(ctx, w, h));
+function cadreFonction(G, f, a, b, ctx, w, h, extraY) {
+  const xs = [], ys = [];
+  for (let k = 0; k <= 800; k++) { const x = a + (b - a) * k / 800; xs.push(x); ys.push(f(x)); }
+  const fin = ys.filter(isFinite).concat(extraY || []);
+  let mn = Math.min(...fin), mx = Math.max(...fin);
+  const q = fin.slice().sort((u, v) => u - v); const lo = q[Math.floor(q.length * 0.02)], hi = q[Math.floor(q.length * 0.98)];
+  if (mx - mn > 20 * (hi - lo + 1e-9)) { mn = lo; mx = hi; }
+  if (mn > 0) mn = Math.min(mn, 0) - 0.05 * (mx - mn); if (mx < 0) mx = 0.05 * (mx - mn);
+  const m = 0.1 * (mx - mn || 1);
+  G.xmin = a; G.xmax = b; G.ymin = mn - m; G.ymax = mx + m; G.logx = G.logy = false;
+  G.cadre(ctx, w, h);
+  return { xs, ys };
+}
+function dessinZA(ctx, w, h) {
+  tA.textContent = { dicho: "Dichotomie", newton: "Méthode de Newton: on suit la tangente", secante: "Méthode de la sécante: on suit la corde", fixe: "Point fixe: construction en escalier" }[Z.meth];
+  if (!Z.f) return;
+  // fenêtre: autour des bornes / des itérés
+  let a = Math.min(Z.a, Z.b, Z.x0), b = Math.max(Z.a, Z.b, Z.x0);
+  const L = b - a || 1; a -= 0.35 * L; b += 0.35 * L;
+  Z.xmin = a; Z.xmax = b;
+  GA.xlabel = "x"; GA.ylabel = Z.meth === "fixe" ? "y" : "f(x)";
+  if (Z.meth === "fixe" && Z.gf) {
+    const xs = [], ys = []; for (let k = 0; k <= 600; k++) { const x = a + (b - a) * k / 600; xs.push(x); ys.push(Z.gf(x)); }
+    GA.xmin = a; GA.xmax = b; GA.ymin = a; GA.ymax = b; GA.cadre(ctx, w, h);
+    GA.courbe(ctx, [a, b], [a, b], "rgba(90,100,120,0.6)", 1.5, [5, 4]);
+    GA.courbe(ctx, xs, ys, "#1565c0", 2.4);
+    ctx.save(); GA.clip(ctx); ctx.strokeStyle = "#d81b60"; ctx.lineWidth = 1.6; ctx.beginPath();
+    let x = Z.x0; ctx.moveTo(GA.X(x), GA.Y(a));
+    Z.it.forEach(it => { ctx.lineTo(GA.X(it.xp), GA.Y(it.x)); ctx.lineTo(GA.X(it.x), GA.Y(it.x)); });
+    ctx.stroke(); ctx.restore();
+    GA.points(ctx, [Z.x0].concat(Z.it.map(i => i.x)), [Z.x0].concat(Z.it.map(i => i.x)), "#d81b60", 3.5);
+    GA.legende(ctx, [["y = g(x)", "#1565c0"], ["y = x", "rgba(90,100,120,0.8)", [5, 4]], ["itérations", "#d81b60"]]);
+    return;
+  }
+  cadreFonction(GA, Z.f, a, b, ctx, w, h);
+  const xs = [], ys = []; for (let k = 0; k <= 800; k++) { const x = a + (b - a) * k / 800; xs.push(x); ys.push(Z.f(x)); }
+  GA.courbe(ctx, xs, ys, "#1565c0", 2.6);
+  ctx.save(); GA.clip(ctx);
+  const n = Z.it.length;
+  if (Z.meth === "dicho") {
+    const E = Z.etat;
+    // intervalles successifs empilés
+    Z.it.forEach((it, k) => { const y = GA.y0 - 10 - 7 * k; if (y < GA.y1 + 20) return; ctx.strokeStyle = "rgba(216,27,96," + (0.3 + 0.7 * (k + 1) / n) + ")"; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(GA.X(it.a), y); ctx.lineTo(GA.X(it.b), y); ctx.stroke(); });
+    ctx.fillStyle = "rgba(216,27,96,0.1)"; ctx.fillRect(GA.X(E.a), GA.y1, GA.X(E.b) - GA.X(E.a), GA.y0 - GA.y1);
+    [E.a, E.b].forEach(x => { ctx.strokeStyle = "#d81b60"; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(GA.X(x), GA.y0); ctx.lineTo(GA.X(x), GA.Y(Z.f(x))); ctx.stroke(); });
+    ctx.restore();
+    GA.points(ctx, [E.a, E.b], [Z.f(E.a), Z.f(E.b)], "#d81b60", 5);
+  } else if (Z.meth === "newton") {
+    Z.it.forEach((it, k) => {
+      const alpha = 0.25 + 0.75 * (k + 1) / n;
+      ctx.strokeStyle = "rgba(90,100,120," + alpha * 0.8 + ")"; ctx.setLineDash([3, 3]); ctx.lineWidth = 1.2;
+      ctx.beginPath(); ctx.moveTo(GA.X(it.xp), GA.Y(0)); ctx.lineTo(GA.X(it.xp), GA.Y(Z.f(it.xp))); ctx.stroke(); ctx.setLineDash([]);
+      ctx.strokeStyle = "rgba(216,27,96," + alpha + ")"; ctx.lineWidth = 2;
+      const L = (b - a) * 0.6; ctx.beginPath(); ctx.moveTo(GA.X(it.xp - L), GA.Y(Z.f(it.xp) - it.d * L)); ctx.lineTo(GA.X(it.xp + L), GA.Y(Z.f(it.xp) + it.d * L)); ctx.stroke();
+    });
+    ctx.restore();
+    const pts = [Z.x0].concat(Z.it.map(i => i.x));
+    GA.points(ctx, pts, pts.map(Z.f), "#d81b60", 4.5);
+    GA.points(ctx, pts, pts.map(() => 0), "#2e7d32", 3.5);
+  } else {
+    Z.it.forEach((it, k) => {
+      const alpha = 0.25 + 0.75 * (k + 1) / n;
+      ctx.strokeStyle = "rgba(216,27,96," + alpha + ")"; ctx.lineWidth = 2;
+      const pa = it.xa, pb = it.xb, sl = (Z.f(pb) - Z.f(pa)) / (pb - pa), L = (b - a);
+      ctx.beginPath(); ctx.moveTo(GA.X(pa - L), GA.Y(Z.f(pa) - sl * L)); ctx.lineTo(GA.X(pb + L), GA.Y(Z.f(pa) + sl * (pb + L - pa))); ctx.stroke();
+    });
+    ctx.restore();
+    const pts = [Z.a, Z.b].concat(Z.it.map(i => i.x));
+    GA.points(ctx, pts, pts.map(Z.f), "#d81b60", 4.5);
+  }
+  if (isFinite(Z.ref)) { GA.points(ctx, [Z.ref], [0], "#f9a825", 5); }
+}
+function dessinZB(ctx, w, h) {
+  tB.textContent = "Erreur |xₙ − x*| en fonction de n (échelle logarithmique)";
+  const errs = Z.it.map(it => Math.abs(it.x - Z.ref)).map(e => Math.max(e, 1e-17));
+  GB.logy = true; GB.logx = false; GB.xmin = 0; GB.xmax = Math.max(10, Z.it.length + 1); GB.ymin = 1e-16; GB.ymax = 10; GB.xlabel = "n"; GB.ylabel = "erreur";
+  GB.cadre(ctx, w, h);
+  if (errs.length) { GB.courbe(ctx, errs.map((_, i) => i + 1), errs, "#d81b60", 2); GB.points(ctx, errs.map((_, i) => i + 1), errs, "#d81b60", 4); }
+  // repère: dichotomie 2^-n
+  const L0 = Math.abs(Z.b - Z.a);
+  GB.courbe(ctx, [0, GB.xmax], [L0, L0 * Math.pow(2, -GB.xmax)], "rgba(90,100,120,0.45)", 1.3, [5, 4]);
+  ctx.fillStyle = "#5b6675"; ctx.font = "11px system-ui"; ctx.textAlign = "left"; ctx.fillText("pente de la dichotomie (÷2 par itération)", GB.X(1) + 4, GB.Y(L0 * Math.pow(2, -1)) - 8);
+  GB.logy = false;
+  // tableau
+  let html = Z.msg ? "<span class='ko'>" + Z.msg + "</span><br>" : "";
+  html += "Racine de référence x* ≈ " + (isFinite(Z.ref) ? Z.ref.toPrecision(15).replace(".", ",") : "—") + "<table class='t iter'><tr><th>n</th><th>xₙ</th><th>|xₙ − x*|</th><th>rapport</th></tr>";
+  Z.it.forEach((it, k) => {
+    const e = Math.abs(it.x - Z.ref), ep = k ? Math.abs(Z.it[k - 1].x - Z.ref) : null;
+    const rap = ep && e > 1e-14 && ep > 1e-14 ? (Z.meth === "newton" ? "e/e²= " + fmt(e / (ep * ep), 3) : "e/e₋= " + fmt(e / ep, 3)) : "";
+    html += "<tr><td>" + (k + 1) + "</td><td>" + (isFinite(it.x) ? it.x.toPrecision(14).replace(".", ",") : "—") + "</td><td>" + (isFinite(e) ? sci(e, 2) : "—") + "</td><td>" + rap + "</td></tr>";
+  });
+  html += "</table>";
+  if (Z.it.length && Math.abs(Z.it[Z.it.length - 1].x) > 1e6) html += "<span class='ko'>La suite diverge!</span>";
+  tabZ.innerHTML = html;
+}
+// ---- intégration
+function noeudsMC(N) { // pseudo-aléatoires reproductibles
+  const r = []; let s = 12345; for (let k = 0; k < N; k++) { s = (s * 1103515245 + 12345) % 2147483648; r.push(s / 2147483648); } return r;
+}
+function integrer(meth, f, a, b, N) {
+  const h = (b - a) / N; let S = 0;
+  if (meth === "rg") for (let k = 0; k < N; k++) S += f(a + k * h);
+  else if (meth === "rd") for (let k = 1; k <= N; k++) S += f(a + k * h);
+  else if (meth === "rm") for (let k = 0; k < N; k++) S += f(a + (k + 0.5) * h);
+  else if (meth === "trap") { S = (f(a) + f(b)) / 2; for (let k = 1; k < N; k++) S += f(a + k * h); }
+  else if (meth === "simp") { for (let k = 0; k < N; k++) { const x = a + k * h; S += (f(x) + 4 * f(x + h / 2) + f(x + h)) / 6; } }
+  else { const r = noeudsMC(N); r.forEach(u => S += f(a + (b - a) * u)); return (b - a) * S / N; }
+  return h * S;
+}
+function dessinIA(ctx, w, h) {
+  tA.textContent = "Approximation de l'intégrale";
+  if (!I.f) return;
+  const a = I.a, b = I.b, L = b - a || 1;
+  const { xs, ys } = cadreFonction(GA, I.f, a - 0.08 * L, b + 0.08 * L, ctx, w, h);
+  GA.xlabel = "x"; GA.ylabel = "f(x)";
+  const f = I.f, N = I.N, hh = (b - a) / N;
+  ctx.save(); GA.clip(ctx);
+  const Y0 = GA.Y(0);
+  const forme = (pts, coul) => { ctx.fillStyle = coul; ctx.strokeStyle = "rgba(216,27,96,0.9)"; ctx.lineWidth = 1.2; ctx.beginPath(); pts.forEach(([x, y], i) => i ? ctx.lineTo(GA.X(x), GA.Y(y)) : ctx.moveTo(GA.X(x), GA.Y(y))); ctx.closePath(); ctx.fill(); ctx.stroke(); };
+  if (I.meth === "mc") {
+    const r = noeudsMC(Math.min(N, 2000));
+    ctx.fillStyle = "rgba(216,27,96,0.15)";
+    const moy = integrer("mc", f, a, b, N) / (b - a);
+    ctx.fillRect(GA.X(a), Math.min(GA.Y(moy), Y0), GA.X(b) - GA.X(a), Math.abs(GA.Y(moy) - Y0));
+    r.forEach(u => { const x = a + (b - a) * u; ctx.strokeStyle = "rgba(216,27,96,0.55)"; ctx.beginPath(); ctx.moveTo(GA.X(x), Y0); ctx.lineTo(GA.X(x), GA.Y(f(x))); ctx.stroke(); ctx.fillStyle = "#d81b60"; ctx.beginPath(); ctx.arc(GA.X(x), GA.Y(f(x)), 2.5, 0, 7); ctx.fill(); });
+    ctx.strokeStyle = "#d81b60"; ctx.setLineDash([6, 4]); ctx.beginPath(); ctx.moveTo(GA.X(a), GA.Y(moy)); ctx.lineTo(GA.X(b), GA.Y(moy)); ctx.stroke(); ctx.setLineDash([]);
+  } else {
+    for (let k = 0; k < N; k++) {
+      const x0 = a + k * hh, x1 = x0 + hh;
+      const pos = I.meth === "rg" ? f(x0) : I.meth === "rd" ? f(x1) : f((x0 + x1) / 2);
+      if (I.meth === "rg" || I.meth === "rd" || I.meth === "rm") forme([[x0, 0], [x0, pos], [x1, pos], [x1, 0]], pos >= 0 ? "rgba(216,27,96,0.18)" : "rgba(30,136,229,0.18)");
+      else if (I.meth === "trap") forme([[x0, 0], [x0, f(x0)], [x1, f(x1)], [x1, 0]], "rgba(216,27,96,0.18)");
+      else { const pts = [[x0, 0]]; for (let q = 0; q <= 20; q++) { const t = q / 20, x = x0 + t * hh; const y = f(x0) * (1 - t) * (1 - 2 * t) + 4 * f(x0 + hh / 2) * t * (1 - t) + f(x1) * t * (2 * t - 1); pts.push([x, y]); } pts.push([x1, 0]); forme(pts, "rgba(216,27,96,0.18)"); }
+    }
+  }
+  ctx.restore();
+  GA.courbe(ctx, xs, ys, "#1565c0", 2.6);
+  const val = integrer(I.meth, f, a, b, N), err = val - I.exact;
+  infoI.innerHTML = "Valeur approchée: <b>" + val.toPrecision(12).replace(".", ",") + "</b><br>Valeur de référence: " + I.exact.toPrecision(12).replace(".", ",") + "<br>Erreur: <b>" + sci(err, 3) + "</b> (" + fmt(100 * err / (I.exact || 1), 3) + " %)" +
+    "<br>Nombre d'évaluations de f: " + ({ rg: N, rd: N, rm: N, trap: N + 1, simp: 2 * N + 1, mc: N }[I.meth]);
+}
+function dessinIB(ctx, w, h) {
+  tB.textContent = "Erreur en fonction de N (échelles logarithmiques)";
+  if (!I.f) return;
+  const M = { rg: ["rectangles gauche", "#ef6c00"], rd: ["rectangles droite", "#8d6e63"], rm: ["point milieu", "#2e7d32"], trap: ["trapèzes", "#d81b60"], simp: ["Simpson", "#6a1b9a"], mc: ["Monte-Carlo", "#00838f"] };
+  const Ns = []; for (let k = 0; k <= 16; k++) Ns.push(Math.round(Math.pow(2, k * 0.75)));
+  const uniq = [...new Set(Ns)];
+  GB.logx = true; GB.logy = true; GB.xmin = 1; GB.xmax = uniq[uniq.length - 1] * 1.3; GB.ymin = 1e-16; GB.ymax = 10; GB.xlabel = "N"; GB.ylabel = "|erreur|";
+  GB.cadre(ctx, w, h);
+  const items = [];
+  for (const m in M) {
+    const e = uniq.map(N => Math.max(1e-17, Math.abs(integrer(m, I.f, I.a, I.b, N) - I.exact)));
+    GB.courbe(ctx, uniq, e, M[m][1] + (m === I.meth ? "" : "77"), m === I.meth ? 2.6 : 1.4);
+    if (m === I.meth) GB.points(ctx, uniq, e, M[m][1], 3.5);
+    items.push([M[m][0], M[m][1]]);
+  }
+  ctx.strokeStyle = "#1e2733"; ctx.lineWidth = 1; ctx.setLineDash([3, 3]); ctx.beginPath(); ctx.moveTo(GB.X(I.N), GB.y0); ctx.lineTo(GB.X(I.N), GB.y1); ctx.stroke(); ctx.setLineDash([]);
+  GB.legende(ctx, items, "basgauche");
+  // pentes de référence
+  ctx.fillStyle = "#5b6675"; ctx.font = "11px system-ui"; ctx.textAlign = "right"; ctx.fillText("pentes attendues: −1 (rectangles), −2 (milieu, trapèzes), −4 (Simpson), −1/2 (Monte-Carlo)", GB.x1 - 6, GB.y1 + 14);
+  GB.logx = GB.logy = false;
+}
+function tout() { cvA.redessiner(); cvB.redessiner(); }
+majFoncZ(); try { Z.gf = compilerReel(inG.value); } catch (e) {}
+majFoncI();
+reinitZ();
+</script>
+<script src="mobile.js"></script>
+</body>
+</html>
