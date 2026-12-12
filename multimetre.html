@@ -1,0 +1,719 @@
+<!doctype html>
+<html lang="fr" data-domaine="mesures">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Multimètre virtuel — MP* Malherbe</title>
+<link rel="stylesheet" href="outils.css">
+<link rel="stylesheet" href="domaines.css">
+<style>
+#z_dmm { flex: 0 0 min(440px, 42%); background: linear-gradient(160deg, #f8fafc, #e8edf3); }
+.alerte { position: absolute; left: 50%; top: 14px; transform: translateX(-50%); z-index: 7; display: none;
+  background: #fff4f4; color: #b71c1c; border: 1px solid #f0a5a5; border-radius: 8px; padding: 7px 14px;
+  font-weight: 600; box-shadow: 0 4px 16px rgba(180, 30, 30, 0.18); max-width: 90%; text-align: center; }
+.mesure-grande { font-size: 15px; font-weight: 700; color: #1e2733; }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="principal"></div>
+  <div id="panneau"></div>
+</div>
+<script src="outils.js"></script>
+<script>
+"use strict";
+// =================================================================== modèle de l'appareil
+// positions du commutateur (sens horaire à partir de OFF)
+const POS = [{ f: "off", lib: "OFF" }];
+[[0.2, "200m"], [2, "2"], [20, "20"], [200, "200"], [600, "600"]].forEach(([c, l]) => POS.push({ f: "Vdc", cal: c, lib: l }));
+[[2, "2"], [20, "20"], [200, "200"], [600, "600"]].forEach(([c, l]) => POS.push({ f: "Vac", cal: c, lib: l }));
+[[200, "200"], [2e3, "2k"], [2e4, "20k"], [2e5, "200k"], [2e6, "2M"], [2e7, "20M"]].forEach(([c, l]) => POS.push({ f: "ohm", cal: c, lib: l }));
+[[2e-4, "200µ"], [2e-3, "2m"], [2e-2, "20m"], [0.2, "200m"], [10, "10A"]].forEach(([c, l]) => POS.push({ f: "Adc", cal: c, lib: l }));
+[[2e-3, "2m"], [2e-2, "20m"], [0.2, "200m"], [10, "10A"]].forEach(([c, l]) => POS.push({ f: "Aac", cal: c, lib: l }));
+const GROUPES = [["Vdc", "V⎓"], ["Vac", "V∼"], ["ohm", "Ω"], ["Adc", "A⎓"], ["Aac", "A∼"]];
+// notice: ±(p % de la lecture + n digits)
+const NOTICE = { Vdc: [0.5, 2], Vac: [1.0, 3], ohm: [0.8, 3], Adc: [0.8, 2], Aac: [1.2, 3] };
+const R_V = 10e6;                 // résistance d'entrée du voltmètre
+const I_FUSE_MA = 0.2, I_FUSE_10A = 10;
+
+const etat = {
+  pos: 2, rouge: "VO", hold: false, valHold: null, inverse: false,
+  trms: true, bande: 1000,
+  src: "dc", E: 12, r: 1, forme: "sin", A: 5, off: 0, f: 50,
+  R1: 1000, R2: 2200, bran: "pR2",
+  fusMA: true, fus10A: true, bruit: 0,
+  onglet: "mes",
+  // amont/aval
+  E2: 10, R: 470, calA: 0.02, montage: "aval"
+};
+const unite = f => f.startsWith("V") ? "V" : f.startsWith("A") ? "A" : "Ω";
+
+/** Résistance vue entre les bornes du multimètre (rouge – COM). */
+function resistanceAppareil() {
+  const p = POS[etat.pos];
+  if (etat.rouge === "VO") return (p.f === "Vdc" || p.f === "Vac") ? R_V : p.f === "ohm" ? 1e7 : Infinity;
+  if (etat.rouge === "mA") {
+    if (!etat.fusMA) return Infinity;
+    if ((p.f === "Adc" || p.f === "Aac") && p.cal < 1) return 0.2 / p.cal + 0.15;   // shunt: 200 mV à pleine échelle
+    return 1.2;
+  }
+  if (!etat.fus10A) return Infinity;
+  return 0.012;
+}
+
+/** Forme d'onde (une période, N points) de la source, avec filtrage par la bande passante pour l'alternatif. */
+function signal(N, filtre) {
+  const s = new Float64Array(N);
+  if (etat.src === "dc") { s.fill(etat.E); return s; }
+  const fc = filtre ? etat.bande : Infinity;
+  for (let n = 1; n <= 99; n++) {
+    let b = 0;
+    if (etat.forme === "sin") b = n === 1 ? 1 : 0;
+    else if (etat.forme === "carre") b = n % 2 ? 4 / (Math.PI * n) : 0;
+    else b = n % 2 ? 8 / (Math.PI * Math.PI * n * n) * (((n - 1) / 2) % 2 ? -1 : 1) : 0;
+    if (!b) continue;
+    const x = n * etat.f / fc, g = 1 / Math.sqrt(1 + x * x), ph = -Math.atan(x);
+    for (let k = 0; k < N; k++) s[k] += etat.A * b * g * Math.sin(2 * Math.PI * n * k / N + ph);
+  }
+  for (let k = 0; k < N; k++) s[k] += etat.off;
+  return s;
+}
+
+/** Coefficients: tension aux bornes de l'appareil et courant qui le traverse, par volt de source. */
+function reseau(Rm) {
+  const { r, R1, R2 } = etat;
+  const par = (a, b) => !isFinite(a) ? b : !isFinite(b) ? a : a * b / (a + b);
+  let kU = 0, kI = 0, kLoop = 0;
+  switch (etat.bran) {
+    case "pR2": { const Rp = par(R2, Rm), I = 1 / (r + R1 + Rp); kU = I * Rp; kI = isFinite(Rm) ? kU / Rm : 0; kLoop = I; break; }
+    case "pR1": { const Rp = par(R1, Rm), I = 1 / (r + R2 + Rp); kU = I * Rp; kI = isFinite(Rm) ? kU / Rm : 0; kLoop = I; break; }
+    case "pG": { const Rt = par(R1 + R2, Rm), U = Rt / (r + Rt); kU = U; kI = isFinite(Rm) ? U / Rm : 0; kLoop = U / Rt; break; }
+    case "serie": {
+      if (!isFinite(Rm)) { kU = 1; kI = 0; kLoop = 0; }
+      else { const I = 1 / (r + R1 + R2 + Rm); kI = I; kU = I * Rm; kLoop = I; }
+      break;
+    }
+    default: break;   // hors tension
+  }
+  return { kU, kI, kLoop };
+}
+const sousTension = () => etat.bran === "pR2" || etat.bran === "pR1" || etat.bran === "pG" || etat.bran === "serie";
+
+/** Valeur « vraie » visée (sans appareil). */
+function valeurVisee() {
+  const p = POS[etat.pos], { r, R1, R2 } = etat;
+  if (p.f === "ohm") return etat.bran === "R2seule" ? R2 : etat.bran === "R2place" ? R2 * R1 / (R1 + R2) : NaN;
+  const s = signal(512, false), st = stats(s);
+  const g = p.f.endsWith("dc") ? st.moy : st.effAC;
+  if (p.f.startsWith("V")) {
+    if (etat.bran === "pR2") return g * R2 / (r + R1 + R2);
+    if (etat.bran === "pR1") return g * R1 / (r + R1 + R2);
+    if (etat.bran === "pG") return g * (R1 + R2) / (r + R1 + R2);
+    return NaN;
+  }
+  if (etat.bran === "serie") return g / (r + R1 + R2);
+  return NaN;
+}
+function stats(s) {
+  let m = 0, q = 0; for (const v of s) { m += v; q += v * v; }
+  m /= s.length; q /= s.length;
+  let ma = 0; for (const v of s) ma += Math.abs(v - m); ma /= s.length;
+  return { moy: m, eff: Math.sqrt(q), effAC: Math.sqrt(Math.max(0, q - m * m)), moyAbsAC: ma };
+}
+
+/** Mesure: {txt, val, alerte, ol} */
+let dernier = null;
+function mesurer() {
+  const p = POS[etat.pos];
+  if (p.f === "off") return { txt: "", val: NaN };
+  const res = p.cal / 2000;
+  const Rm = resistanceAppareil();
+  const alertes = [];
+  // fusibles
+  if (sousTension() && isFinite(Rm)) {
+    const { kI } = reseau(Rm);
+    const I = Math.abs(kI) * stats(signal(256, false)).eff;
+    if (etat.rouge === "mA" && etat.fusMA && I > I_FUSE_MA * 1.25) { etat.fusMA = false; alertes.push("Le fusible 200 mA a fondu! (courant " + fmtSI(I, "A") + ")"); majFusibles(); }
+    if (etat.rouge === "10A" && etat.fus10A && I > I_FUSE_10A * 1.3) { etat.fus10A = false; alertes.push("Le fusible 10 A a fondu!"); majFusibles(); }
+  }
+  const Rm2 = resistanceAppareil();
+  let v = 0, bizarre = false;
+  if (p.f === "ohm") {
+    if (etat.rouge !== "VO") v = Infinity;
+    else if (sousTension()) { bizarre = true; alertes.push("Ohmmètre branché sur un circuit alimenté: la mesure n'a aucun sens (et peut endommager l'appareil)."); v = p.cal * (0.2 + 1.6 * Math.random()); }
+    else v = etat.bran === "R2seule" ? etat.R2 : etat.R2 * etat.R1 / (etat.R1 + etat.R2);
+  } else if (sousTension()) {
+    const k = reseau(Rm2);
+    const s = signal(1024, p.f.endsWith("ac"));
+    const st = stats(s);
+    const coef = p.f.startsWith("V") ? (etat.rouge === "VO" ? k.kU : 0) :
+      ((etat.rouge === "mA" && p.cal < 1) || (etat.rouge === "10A" && p.cal === 10)) ? k.kI : 0;
+    if (p.f.endsWith("dc")) v = coef * st.moy;
+    else v = Math.abs(coef) * (etat.trms ? st.effAC : 1.1107 * st.moyAbsAC);
+    if (etat.inverse && p.f.endsWith("dc")) v = -v;
+    if (p.f.startsWith("A") && etat.rouge === "VO") alertes.push("En ampèremètre, le fil rouge doit être dans la borne mA (ou 10 A).");
+    if (p.f.startsWith("A") && ((etat.rouge === "mA" && p.cal === 10) || (etat.rouge === "10A" && p.cal < 1))) alertes.push("La borne du fil rouge ne correspond pas au calibre choisi.");
+  }
+  const vVisee = valeurVisee();
+  if (etat.hold && etat.valHold) return Object.assign({}, etat.valHold, { alertes });
+  // affichage 2000 points
+  let ol = !isFinite(v) || Math.abs(v) / res > 1999.5;
+  let n = Math.round(v / res);
+  if (!ol && !bizarre && v !== 0 && Math.random() < 0.35) n += Math.random() < 0.5 ? -1 : 1;
+  if (!ol && !bizarre && Math.abs(v / res) < 0.5) n = 0;
+  const out = { f: p.f, cal: p.cal, res, n, ol, val: ol ? NaN : n * res, vrai: v, vise: vVisee, alertes, bizarre };
+  out.txt = ol ? "OL" : texteLCD(n, p);
+  return out;
+}
+// préfixe d'affichage pour un calibre
+function uPrefixe(p) {
+  if (p.f.startsWith("V")) return p.cal < 1 ? { f: 1e-3, u: "mV" } : { f: 1, u: "V" };
+  if (p.f.startsWith("A")) return p.cal < 2e-3 ? { f: 1e-6, u: "µA" } : p.cal < 1 ? { f: 1e-3, u: "mA" } : { f: 1, u: "A" };
+  return prefixe(p.cal);
+}
+function prefixe(cal) { return cal < 2e3 ? { f: 1, u: "Ω" } : cal < 2e6 ? { f: 1e3, u: "kΩ" } : { f: 1e6, u: "MΩ" }; }
+function texteLCD(n, p) {
+  const P = uPrefixe(p);
+  const pleine = p.cal / P.f;   // ex. 200, 2, 20…
+  const chiffresEnt = Math.round(Math.log10(pleine / 2)) + 1;   // 200 -> 3, 2 -> 1, 20 -> 2
+  const dec = 4 - chiffresEnt;
+  const v = n * (p.cal / 2000) / P.f;
+  let s = Math.abs(v).toFixed(Math.max(0, dec));
+  if (p.cal === 600) s = Math.abs(Math.round(v)).toString();
+  return (v < 0 ? "-" : "") + s;
+}
+
+// =================================================================== interface
+const principal = document.getElementById("principal");
+const panneau = document.getElementById("panneau");
+const ligne1 = el("div", { class: "ligne-zones" }, principal);
+const zDmm = zone(ligne1, "");
+zDmm.id = "z_dmm"; zDmm.setAttribute("data-mt-nom", "Multimètre");
+const zCirc = zone(ligne1, "Circuit");
+const ligne2 = el("div", { class: "ligne-zones", style: "display:none; flex-direction:column" }, principal);
+const zCirc2 = zone(ligne2, "Mesure d'une résistance: montage amont ou aval");
+const zErr = zone(ligne2, "Erreur relative systématique sur R");
+const alerte = el("div", { class: "alerte" }, principal);
+const bulle = el("div", { class: "bulle" }, principal);
+
+entete(panneau, "Multimètre virtuel", "Choisir la fonction et le calibre avec le commutateur (clic ou molette), brancher le fil rouge dans la bonne borne (clic sur la borne).");
+const ong = onglets(panneau, [["mes", "Mesures"], ["av", "Montage amont / aval"]], "mes", k => { etat.onglet = k; majOnglet(); });
+
+// ---------- panneau « Mesures »
+const pMes = el("div", {}, panneau);
+let s = section(pMes, "Source");
+radios(s, "src", [["dc", "Alimentation continue"], ["ac", "GBF (signal périodique)"]], "dc", v => { etat.src = v; majSource(); tout(); });
+const cE = curseur(s, { nom: "Force électromotrice <i>E</i>", min: 0, max: 30, pas: 0.1, val: 12, unite: "V", change: v => { etat.E = v; tout(); } });
+const boxAC = el("div", {}, s);
+el("div", { class: "note", text: "Forme du signal:", style: "font-style:normal;margin-top:4px" }, boxAC);
+radios(boxAC, "forme", [["sin", "Sinusoïdal"], ["carre", "Créneau"], ["tri", "Triangle"]], "sin", v => { etat.forme = v; tout(); });
+curseur(boxAC, { nom: "Amplitude (crête)", min: 0, max: 10, pas: 0.05, val: 5, unite: "V", change: v => { etat.A = v; tout(); } });
+curseur(boxAC, { nom: "Décalage (offset)", min: -5, max: 5, pas: 0.05, val: 0, unite: "V", change: v => { etat.off = v; tout(); } });
+curseur(boxAC, { nom: "Fréquence <i>f</i>", min: 10, max: 1e5, log: true, val: 50, unite: "Hz", change: v => { etat.f = v; tout(); } });
+curseur(s, { nom: "Résistance interne <i>r</i>", min: 0.1, max: 1000, log: true, val: 1, unite: "Ω", change: v => { etat.r = v; tout(); } });
+
+s = section(pMes, "Dipôles");
+curseur(s, { nom: "<i>R</i><sub>1</sub>", min: 1, max: 1e7, log: true, val: 1000, unite: "Ω", change: v => { etat.R1 = v; tout(); } });
+curseur(s, { nom: "<i>R</i><sub>2</sub>", min: 1, max: 1e7, log: true, val: 2200, unite: "Ω", change: v => { etat.R2 = v; tout(); } });
+
+s = section(pMes, "Branchement du multimètre");
+const lBran = liste(s, [["pR2", "En parallèle sur R₂ (dérivation)"], ["pR1", "En parallèle sur R₁"], ["pG", "Aux bornes du générateur"],
+  ["serie", "En série dans le circuit"], ["R2seule", "Sur R₂ seule, débranchée du circuit"], ["R2place", "Sur R₂ laissée en place, générateur débranché"]],
+  "pR2", v => { etat.bran = v; tout(); });
+caseACocher(s, "Inverser les fils (rouge ↔ noir)", false, v => { etat.inverse = v; tout(); });
+
+s = section(pMes, "Caractéristiques de l'appareil");
+caseACocher(s, "Appareil TRMS (valeur efficace vraie)", true, v => { etat.trms = v; tout(); });
+curseur(s, { nom: "Bande passante en alternatif", min: 100, max: 1e5, log: true, val: 1000, unite: "Hz", change: v => { etat.bande = v; tout(); } });
+el("div", { class: "note", html: "Résistance d'entrée en voltmètre: 10 MΩ. En ampèremètre (borne mA): chute de tension de 200 mV à pleine échelle. Borne 10 A: 0,012 Ω." }, s);
+const boxFus = el("div", { class: "boutons" }, s);
+
+s = section(pMes, "Lecture et incertitude");
+const infoMes = el("div", { class: "info" }, s);
+
+s = section(pMes, "Comprendre");
+comprendre(s, "Choisir le calibre", "On commence par le <b>plus grand calibre</b>, puis on descend jusqu'au plus petit calibre qui n'affiche pas <b>OL</b> (dépassement): c'est celui qui donne la meilleure <b>résolution</b>, donc la plus petite incertitude.");
+comprendre(s, "Voltmètre en dérivation, ampèremètre en série", "Un voltmètre a une très grande résistance (10 MΩ): branché en série il bloque le courant et affiche presque <i>E</i>. Un ampèremètre a une très petite résistance: branché en dérivation il court-circuite le dipôle et le courant peut faire fondre le <b>fusible</b>.");
+comprendre(s, "L'appareil perturbe le circuit", "Le voltmètre en parallèle sur <i>R</i><sub>2</sub> forme <i>R</i><sub>2</sub>∥<i>R</i><sub>V</sub>: si <i>R</i><sub>2</sub> n'est pas négligeable devant <i>R</i><sub>V</sub>, la tension mesurée est trop faible. L'ampèremètre ajoute sa résistance (la « chute de tension ») dans la maille. Comparer « valeur affichée » et « sans appareil ».");
+comprendre(s, "Mesurer une résistance", "On mesure une résistance <b>hors tension</b> et de préférence <b>débranchée</b>: laissée en place, on mesure l'association de <i>R</i><sub>2</sub> avec le reste du circuit (ici <i>R</i><sub>2</sub>∥<i>R</i><sub>1</sub>).");
+comprendre(s, "TRMS et bande passante", "En position ∼ l'appareil mesure la valeur efficace de la <b>composante alternative</b> (le continu est éliminé). Un appareil TRMS calcule la vraie valeur efficace; un appareil ordinaire mesure la valeur moyenne de |<i>u</i>| et la multiplie par 1,11 (facteur de forme d'une sinusoïde): il ne donne la bonne valeur que pour un signal sinusoïdal. Au-delà de sa bande passante, l'appareil sous-estime la valeur efficace.");
+comprendre(s, "Incertitude constructeur", "La notice donne la précision sous la forme ±(<i>p</i> % de la lecture + <i>n</i> digits), un digit étant la résolution du calibre. On prend une loi uniforme: <i>u</i> = Δ/√3.<br>" +
+  "<table class='t' style='margin-top:4px'><tr><th>Fonction</th><th>Précision</th></tr>" +
+  GROUPES.map(([f, l]) => "<tr><td>" + l + "</td><td>±(" + String(NOTICE[f][0]).replace(".", ",") + " % + " + NOTICE[f][1] + " dgt)</td></tr>").join("") + "</table>");
+
+// ---------- panneau « amont / aval »
+const pAv = el("div", { style: "display:none" }, panneau);
+s = section(pAv, "Montage");
+const rMont = radios(s, "mont", [["aval", "Courte dérivation (voltmètre en aval de l'ampèremètre)"], ["amont", "Longue dérivation (voltmètre en amont de l'ampèremètre)"]], "aval", v => { etat.montage = v; tout(); });
+curseur(s, { nom: "Résistance mesurée <i>R</i>", min: 0.1, max: 1e7, log: true, val: 470, unite: "Ω", change: v => { etat.R = v; tout(); } });
+curseur(s, { nom: "<i>E</i>", min: 0.5, max: 30, pas: 0.1, val: 10, unite: "V", change: v => { etat.E2 = v; tout(); } });
+el("div", { class: "note", text: "Calibre de l'ampèremètre (fixe sa résistance):", style: "font-style:normal;margin-top:5px" }, s);
+liste(s, [["0.0002", "200 µA (R_A = 1 kΩ)"], ["0.002", "2 mA (R_A = 100 Ω)"], ["0.02", "20 mA (R_A = 10 Ω)"], ["0.2", "200 mA (R_A = 1 Ω)"], ["10", "10 A (R_A = 0,012 Ω)"]], "0.02", v => { etat.calA = +v; tout(); });
+s = section(pAv, "Résultat");
+const infoAv = el("div", { class: "info" }, s);
+s = section(pAv, "Comprendre");
+comprendre(s, "Courte dérivation (aval)", "Le voltmètre mesure bien la tension aux bornes de <i>R</i>, mais l'ampèremètre mesure aussi le courant dans le voltmètre: <i>R</i><sub>mes</sub> = <i>R</i>∥<i>R</i><sub>V</sub>, trop petit. Erreur relative ≈ −<i>R</i>/<i>R</i><sub>V</sub>: convient aux <b>petites</b> résistances.");
+comprendre(s, "Longue dérivation (amont)", "L'ampèremètre mesure bien le courant dans <i>R</i>, mais le voltmètre mesure aussi la tension aux bornes de l'ampèremètre: <i>R</i><sub>mes</sub> = <i>R</i> + <i>R</i><sub>A</sub>, trop grand. Erreur relative = <i>R</i><sub>A</sub>/<i>R</i>: convient aux <b>grandes</b> résistances.");
+comprendre(s, "Quel montage choisir?", "Les deux erreurs sont égales pour <i>R</i> ≈ √(<i>R</i><sub>A</sub><i>R</i><sub>V</sub>): en dessous, courte dérivation; au-dessus, longue dérivation. Le choix dépend donc aussi du calibre de l'ampèremètre.");
+
+function majOnglet() {
+  const m = etat.onglet === "mes";
+  ligne1.style.display = m ? "flex" : "none"; ligne2.style.display = m ? "none" : "flex";
+  pMes.style.display = m ? "" : "none"; pAv.style.display = m ? "none" : "";
+  window.dispatchEvent(new Event("resize"));
+  tout();
+}
+function majSource() { cE.montrer(etat.src === "dc"); boxAC.style.display = etat.src === "ac" ? "" : "none"; }
+function majFusibles() {
+  boxFus.innerHTML = "";
+  if (!etat.fusMA) bouton(boxFus, "Remplacer le fusible 200 mA", () => { etat.fusMA = true; majFusibles(); tout(); }, "pri");
+  if (!etat.fus10A) bouton(boxFus, "Remplacer le fusible 10 A", () => { etat.fus10A = true; majFusibles(); tout(); }, "pri");
+}
+majSource();
+
+// =================================================================== dessin du multimètre
+const GEO = { cx: 200, cy: 395, rBout: 64, rLab: 128, rGrp: 160 };
+const SOCK = { "10A": 78, "mA": 158, "COM": 242, "VO": 322 };
+const SOCK_Y = 598;
+const angPos = i => -Math.PI / 2 + i * 2 * Math.PI / POS.length;
+let lcd = { txt: "", m: null };
+
+const dmm = canevas(zDmm, dessinerDMM);
+function geoDMM(w, h) { const sc = Math.min(w / 400, h / 700); return { sc, ox: (w - 400 * sc) / 2, oy: (h - 700 * sc) / 2 }; }
+function dessinerDMM(ctx, w, h) {
+  const { sc, ox, oy } = geoDMM(w, h);
+  ctx.save(); ctx.translate(ox, oy); ctx.scale(sc, sc);
+  // ombre et gaine
+  ctx.save(); ctx.shadowColor = "rgba(20,30,50,0.35)"; ctx.shadowBlur = 26; ctx.shadowOffsetY = 10;
+  let g = ctx.createLinearGradient(0, 0, 400, 0);
+  g.addColorStop(0, "#d99a06"); g.addColorStop(0.08, "#f6c234"); g.addColorStop(0.5, "#ffd24d"); g.addColorStop(0.92, "#f3bb27"); g.addColorStop(1, "#c98a00");
+  ctx.fillStyle = g; rectArrondi(ctx, 12, 8, 376, 672, 40); ctx.fill(); ctx.restore();
+  // relief de la gaine
+  ctx.strokeStyle = "rgba(120,80,0,0.35)"; ctx.lineWidth = 2; rectArrondi(ctx, 22, 18, 356, 652, 32); ctx.stroke();
+  // façade
+  g = ctx.createLinearGradient(0, 30, 0, 660); g.addColorStop(0, "#3a3f47"); g.addColorStop(1, "#22262c");
+  ctx.fillStyle = g; rectArrondi(ctx, 34, 30, 332, 628, 22); ctx.fill();
+  ctx.strokeStyle = "rgba(255,255,255,0.08)"; ctx.lineWidth = 1; rectArrondi(ctx, 36, 32, 328, 624, 20); ctx.stroke();
+  // marque
+  ctx.fillStyle = "#f2f4f7"; ctx.font = "700 15px system-ui, sans-serif"; ctx.textAlign = "left"; ctx.textBaseline = "alphabetic";
+  ctx.fillText("DMM-2000", 54, 56);
+  ctx.fillStyle = "#ffcf3d"; ctx.font = "700 11px system-ui"; ctx.fillText(etat.trms ? "TRUE RMS" : "AVERAGE", 148, 56);
+  ctx.fillStyle = "#aab3c0"; ctx.font = "10px system-ui"; ctx.textAlign = "right"; ctx.fillText("3½ DIGIT · 2000 COUNTS", 346, 56);
+  // écran LCD
+  ctx.fillStyle = "#15181c"; rectArrondi(ctx, 52, 66, 296, 132, 10); ctx.fill();
+  g = ctx.createLinearGradient(0, 74, 0, 190); g.addColorStop(0, "#d4dcc8"); g.addColorStop(1, "#aebaa0");
+  ctx.fillStyle = g; rectArrondi(ctx, 60, 74, 280, 116, 6); ctx.fill();
+  ctx.save(); rectArrondi(ctx, 60, 74, 280, 116, 6); ctx.clip();
+  ctx.shadowColor = "rgba(0,0,0,0.35)"; ctx.shadowBlur = 8; ctx.strokeStyle = "rgba(0,0,0,0.25)"; ctx.lineWidth = 6; rectArrondi(ctx, 57, 71, 286, 122, 8); ctx.stroke(); ctx.restore();
+  const p = POS[etat.pos];
+  if (p.f !== "off") {
+    dessinerChiffres(ctx, lcd.txt, 82, 96, 66);
+    ctx.fillStyle = "#1d2318"; ctx.font = "700 13px system-ui"; ctx.textAlign = "left";
+    if (p.f.endsWith("dc")) ctx.fillText("DC", 70, 92); else if (p.f.endsWith("ac")) ctx.fillText("AC", 70, 92);
+    if (etat.hold) ctx.fillText("HOLD", 104, 92);
+    if (!etat.fusMA || !etat.fus10A) { ctx.fillStyle = "#7a1010"; ctx.fillText("FUSE", 150, 92); }
+    ctx.fillStyle = "#1d2318"; ctx.font = "700 17px system-ui"; ctx.textAlign = "right";
+    ctx.fillText(uPrefixe(p).u, 330, 180);
+    if (lcd.m && lcd.m.bizarre) { ctx.font = "700 12px system-ui"; ctx.textAlign = "left"; ctx.fillText("⚠", 72, 180); }
+  }
+  // bouton HOLD
+  boutonFacade(ctx, 200, 226, "HOLD", etat.hold);
+  // commutateur
+  dessinerCommutateur(ctx);
+  // bornes
+  const libs = { "10A": ["10A", "MAX FUSED"], "mA": ["mA µA", "200mA FUSED"], "COM": ["COM", ""], "VO": ["VΩ", "600V MAX"] };
+  for (const k in SOCK) {
+    const x = SOCK[k];
+    ctx.fillStyle = "#e9edf2"; ctx.font = "700 12px system-ui"; ctx.textAlign = "center";
+    ctx.fillText(libs[k][0], x, SOCK_Y - 38);
+    ctx.fillStyle = k === "COM" ? "#aab3c0" : "#ff6b6b"; ctx.font = "8.5px system-ui"; ctx.fillText(libs[k][1], x, SOCK_Y - 25);
+    g = ctx.createRadialGradient(x - 4, SOCK_Y - 4, 2, x, SOCK_Y, 20);
+    g.addColorStop(0, k === "COM" ? "#555" : "#ff5a5a"); g.addColorStop(1, k === "COM" ? "#111" : "#8f0c0c");
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, SOCK_Y, 18, 0, 7); ctx.fill();
+    ctx.fillStyle = "#0b0c0e"; ctx.beginPath(); ctx.arc(x, SOCK_Y, 8, 0, 7); ctx.fill();
+    ctx.fillStyle = "#c8a24a"; ctx.beginPath(); ctx.arc(x, SOCK_Y, 3.5, 0, 7); ctx.fill();
+  }
+  // fiches et cordons
+  fiche(ctx, SOCK.COM, "#18191c", "#3b3f46");
+  fiche(ctx, SOCK[etat.rouge], "#b51515", "#e53935");
+  ctx.restore();
+}
+function fiche(ctx, x, c1, c2) {
+  ctx.save();
+  ctx.strokeStyle = c1; ctx.lineWidth = 9; ctx.lineCap = "round";
+  ctx.beginPath(); ctx.moveTo(x, SOCK_Y + 10); ctx.bezierCurveTo(x, SOCK_Y + 70, x < 200 ? x - 30 : x + 30, 680, x < 200 ? x - 50 : x + 50, 720); ctx.stroke();
+  ctx.strokeStyle = c2; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(x - 2, SOCK_Y + 12); ctx.bezierCurveTo(x - 2, SOCK_Y + 70, x < 200 ? x - 32 : x + 28, 680, x < 200 ? x - 52 : x + 48, 720); ctx.stroke();
+  const g = ctx.createLinearGradient(x - 14, 0, x + 14, 0); g.addColorStop(0, c1); g.addColorStop(0.45, c2); g.addColorStop(1, c1);
+  ctx.fillStyle = g; rectArrondi(ctx, x - 13, SOCK_Y - 6, 26, 46, 6); ctx.fill();
+  ctx.fillStyle = "rgba(255,255,255,0.18)"; ctx.fillRect(x - 13, SOCK_Y + 4, 26, 3); ctx.fillRect(x - 13, SOCK_Y + 12, 26, 3);
+  ctx.restore();
+}
+function boutonFacade(ctx, x, y, t, actif) {
+  const g = ctx.createLinearGradient(0, y - 12, 0, y + 12); g.addColorStop(0, actif ? "#ffd54a" : "#5d6470"); g.addColorStop(1, actif ? "#d49a00" : "#3a3f48");
+  ctx.fillStyle = g; rectArrondi(ctx, x - 34, y - 12, 68, 24, 12); ctx.fill();
+  ctx.strokeStyle = "rgba(0,0,0,0.5)"; ctx.lineWidth = 1; ctx.stroke();
+  ctx.fillStyle = actif ? "#222" : "#f1f3f6"; ctx.font = "700 11px system-ui"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(t, x, y + 1);
+  ctx.textBaseline = "alphabetic";
+}
+function dessinerCommutateur(ctx) {
+  const { cx, cy, rBout, rLab, rGrp } = GEO, N = POS.length, da = 2 * Math.PI / N;
+  // secteurs des groupes
+  const couleurs = { Vdc: "#7fb3ff", Vac: "#9de08f", ohm: "#ffd166", Adc: "#ff8a8a", Aac: "#f2a6ff" };
+  GROUPES.forEach(([f, lib]) => {
+    const idx = POS.map((p, i) => p.f === f ? i : -1).filter(i => i >= 0);
+    const a0 = angPos(idx[0]) - da * 0.42, a1 = angPos(idx[idx.length - 1]) + da * 0.42;
+    ctx.strokeStyle = couleurs[f]; ctx.lineWidth = 3; ctx.globalAlpha = 0.85;
+    ctx.beginPath(); ctx.arc(cx, cy, rLab + 17, a0, a1); ctx.stroke(); ctx.globalAlpha = 1;
+    const am = (a0 + a1) / 2, gx = cx + (rLab + 17) * Math.cos(am), gy = cy + (rLab + 17) * Math.sin(am);
+    ctx.font = "700 14px system-ui"; const tw = ctx.measureText(lib).width + 12;
+    ctx.fillStyle = "#2c3037"; rectArrondi(ctx, gx - tw / 2, gy - 10, tw, 20, 10); ctx.fill();
+    ctx.strokeStyle = couleurs[f]; ctx.lineWidth = 1.5; ctx.stroke();
+    ctx.fillStyle = couleurs[f]; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(lib, gx, gy + 1);
+  });
+  // graduations et libellés
+  for (let i = 0; i < N; i++) {
+    const a = angPos(i), c = Math.cos(a), s2 = Math.sin(a);
+    ctx.strokeStyle = i === etat.pos ? "#ffd24d" : "#8d96a3"; ctx.lineWidth = i === etat.pos ? 3 : 1.5;
+    ctx.beginPath(); ctx.moveTo(cx + (rBout + 10) * c, cy + (rBout + 10) * s2); ctx.lineTo(cx + (rBout + 20) * c, cy + (rBout + 20) * s2); ctx.stroke();
+    ctx.fillStyle = i === etat.pos ? "#ffd24d" : (i === 0 ? "#ff7b7b" : "#eef1f5");
+    ctx.font = (i === etat.pos ? "700 " : "600 ") + "11px system-ui"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.fillText(POS[i].lib, cx + rLab * c * 0.9 + 0 , cy + rLab * s2 * 0.9);
+  }
+  // bouton rotatif
+  ctx.save(); ctx.shadowColor = "rgba(0,0,0,0.6)"; ctx.shadowBlur = 14; ctx.shadowOffsetY = 5;
+  let g = ctx.createRadialGradient(cx - 18, cy - 22, 8, cx, cy, rBout);
+  g.addColorStop(0, "#5a606b"); g.addColorStop(1, "#16181c");
+  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx, cy, rBout, 0, 7); ctx.fill(); ctx.restore();
+  // stries
+  for (let k = 0; k < 36; k++) {
+    const a = k * Math.PI / 18;
+    ctx.strokeStyle = "rgba(255,255,255,0.07)"; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(cx + (rBout - 6) * Math.cos(a), cy + (rBout - 6) * Math.sin(a)); ctx.lineTo(cx + (rBout - 1) * Math.cos(a), cy + (rBout - 1) * Math.sin(a)); ctx.stroke();
+  }
+  // poignée orientée
+  const a = angPos(etat.pos);
+  ctx.save(); ctx.translate(cx, cy); ctx.rotate(a + Math.PI / 2);
+  g = ctx.createLinearGradient(-14, 0, 14, 0); g.addColorStop(0, "#2a2e35"); g.addColorStop(0.5, "#4b525d"); g.addColorStop(1, "#202329");
+  ctx.fillStyle = g; rectArrondi(ctx, -15, -rBout + 4, 30, 2 * rBout - 8, 14); ctx.fill();
+  ctx.fillStyle = "#ffd24d"; ctx.beginPath(); ctx.moveTo(0, -rBout + 6); ctx.lineTo(-6, -rBout + 22); ctx.lineTo(6, -rBout + 22); ctx.closePath(); ctx.fill();
+  ctx.restore();
+}
+// afficheur 7 segments
+const SEG = { "0": "abcdef", "1": "bc", "2": "abged", "3": "abgcd", "4": "fgbc", "5": "afgcd", "6": "afgedc", "7": "abc", "8": "abcdefg", "9": "abcdfg", "-": "g", "O": "abcdef", "L": "fed", " ": "" };
+function dessinerChiffres(ctx, txt, x, y, h) {
+  // 4 positions: signe/1 + 3 chiffres (3½ digits), le point se place entre les chiffres
+  const w = h * 0.52, esp = h * 0.66, e = h * 0.11;
+  let chars = [], points = [];
+  for (const c of txt) { if (c === ".") points.push(chars.length - 1); else chars.push(c); }
+  // alignement à droite sur 4 cases + case de signe
+  const nCases = 4, decal = nCases - chars.length;
+  const neg = chars[0] === "-";
+  if (neg) chars.shift();
+  const base = nCases - chars.length;
+  ctx.save();
+  // segments fantômes (aspect LCD)
+  for (let k = 0; k < nCases; k++) seg7(ctx, x + 26 + k * esp, y, w, h, e, "abcdefg", "rgba(40,50,30,0.06)");
+  if (neg) { ctx.fillStyle = "#1a2015"; ctx.fillRect(x - 6, y + h / 2 - e / 2, 24, e); }
+  chars.forEach((c, i) => seg7(ctx, x + 26 + (base + i) * esp, y, w, h, e, SEG[c] !== undefined ? SEG[c] : "", "#1a2015"));
+  points.forEach(i => { const k = base + i - (neg ? 1 : 0); ctx.fillStyle = "#1a2015"; ctx.fillRect(x + 26 + k * esp + w + h * 0.03, y + h - e, e, e); });
+  ctx.restore();
+}
+function seg7(ctx, x, y, w, h, e, segs, coul) {
+  const m = h / 2, k = 0.08 * h;   // inclinaison
+  const P = (px, py) => [x + px + (h - py) * 0.09, y + py];
+  const S = {
+    a: [[e, 0], [w - e, 0], [w - 2 * e, e], [2 * e, e]],
+    b: [[w, e], [w, m - e / 2], [w - e, m - e], [w - e, 2 * e]],
+    c: [[w, m + e / 2], [w, h - e], [w - e, h - 2 * e], [w - e, m + e]],
+    d: [[e, h], [w - e, h], [w - 2 * e, h - e], [2 * e, h - e]],
+    e: [[0, m + e / 2], [0, h - e], [e, h - 2 * e], [e, m + e]],
+    f: [[0, e], [0, m - e / 2], [e, m - e], [e, 2 * e]],
+    g: [[e, m], [1.6 * e, m - e / 2], [w - 1.6 * e, m - e / 2], [w - e, m], [w - 1.6 * e, m + e / 2], [1.6 * e, m + e / 2]]
+  };
+  ctx.fillStyle = coul;
+  for (const sg of segs) {
+    const pts = S[sg]; ctx.beginPath();
+    pts.forEach((p, i) => { const q = P(p[0], p[1]); i ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1]); });
+    ctx.closePath(); ctx.fill();
+  }
+}
+// interactions sur le multimètre
+function versLocal(e) { const [px, py] = dmm.pos(e); const { sc, ox, oy } = geoDMM(dmm.w, dmm.h); return [(px - ox) / sc, (py - oy) / sc]; }
+dmm.cv.addEventListener("click", e => {
+  const [x, y] = versLocal(e);
+  const d = Math.hypot(x - GEO.cx, y - GEO.cy);
+  if (d > GEO.rBout - 5 && d < GEO.rGrp + 10) {
+    let a = Math.atan2(y - GEO.cy, x - GEO.cx) + Math.PI / 2;
+    a = (a + 4 * Math.PI) % (2 * Math.PI);
+    choisirPos(Math.round(a / (2 * Math.PI / POS.length)) % POS.length);
+    return;
+  }
+  for (const k in SOCK) if (Math.hypot(x - SOCK[k], y - SOCK_Y) < 22 && k !== "COM") { etat.rouge = k; tout(); return; }
+  if (Math.abs(x - 200) < 36 && Math.abs(y - 226) < 14) { etat.hold = !etat.hold; etat.valHold = etat.hold ? lcd.m : null; tout(); }
+});
+dmm.cv.addEventListener("wheel", e => {
+  const [x, y] = versLocal(e);
+  if (Math.hypot(x - GEO.cx, y - GEO.cy) < GEO.rGrp + 10) { e.preventDefault(); choisirPos((etat.pos + (e.deltaY > 0 ? 1 : -1) + POS.length) % POS.length); }
+}, { passive: false });
+let glisse = false;
+dmm.cv.addEventListener("pointerdown", e => { const [x, y] = versLocal(e); if (Math.hypot(x - GEO.cx, y - GEO.cy) < GEO.rBout) { glisse = true; dmm.cv.setPointerCapture(e.pointerId); } });
+dmm.cv.addEventListener("pointermove", e => {
+  const [x, y] = versLocal(e);
+  if (glisse) {
+    let a = Math.atan2(y - GEO.cy, x - GEO.cx) + Math.PI / 2; a = (a + 4 * Math.PI) % (2 * Math.PI);
+    const i = Math.round(a / (2 * Math.PI / POS.length)) % POS.length; if (i !== etat.pos) choisirPos(i);
+  }
+  const surSock = Object.keys(SOCK).some(k => k !== "COM" && Math.hypot(x - SOCK[k], y - SOCK_Y) < 22);
+  const d = Math.hypot(x - GEO.cx, y - GEO.cy);
+  dmm.cv.style.cursor = surSock || d < GEO.rGrp + 10 || (Math.abs(x - 200) < 36 && Math.abs(y - 226) < 14) ? "pointer" : "default";
+});
+dmm.cv.addEventListener("pointerup", () => { glisse = false; });
+function choisirPos(i) { etat.pos = i; etat.hold = false; etat.valHold = null; tout(); }
+
+// =================================================================== dessin du circuit
+const circ = canevas(zCirc, dessinerCircuit);
+function resistance(ctx, x1, y1, x2, y2, lib, val, coul) {
+  const vert = x1 === x2, L = vert ? y2 - y1 : x2 - x1, l = Math.min(70, Math.abs(L) * 0.45), m = vert ? (y1 + y2) / 2 : (x1 + x2) / 2;
+  ctx.strokeStyle = "#2a3442"; ctx.lineWidth = 2.2;
+  ctx.beginPath();
+  if (vert) { ctx.moveTo(x1, y1); ctx.lineTo(x1, m - l / 2); ctx.moveTo(x1, m + l / 2); ctx.lineTo(x1, y2); }
+  else { ctx.moveTo(x1, y1); ctx.lineTo(m - l / 2, y1); ctx.moveTo(m + l / 2, y1); ctx.lineTo(x2, y1); }
+  ctx.stroke();
+  ctx.fillStyle = coul || "#fff"; ctx.lineWidth = 2.2;
+  if (vert) { ctx.fillRect(x1 - 11, m - l / 2, 22, l); ctx.strokeRect(x1 - 11, m - l / 2, 22, l); }
+  else { ctx.fillRect(m - l / 2, y1 - 11, l, 22); ctx.strokeRect(m - l / 2, y1 - 11, l, 22); }
+  ctx.fillStyle = "#1e2733"; ctx.font = "italic 600 15px Georgia, serif";
+  if (vert) { ctx.textAlign = "right"; ctx.textBaseline = "middle"; texteIndice(ctx, lib, x1 - 18, m - 8); ctx.font = "12px system-ui"; ctx.fillStyle = "#5b6675"; ctx.fillText(fmtSI(val, "Ω"), x1 - 18, m + 10); }
+  else { ctx.textAlign = "center"; ctx.textBaseline = "bottom"; texteIndice(ctx, lib, m, y1 - 16); ctx.font = "12px system-ui"; ctx.fillStyle = "#5b6675"; ctx.textBaseline = "top"; ctx.fillText(fmtSI(val, "Ω"), m, y1 + 16); }
+}
+function generateur(ctx, x, y1, y2, actif) {
+  const m = (y1 + y2) / 2;
+  ctx.strokeStyle = "#2a3442"; ctx.lineWidth = 2.2;
+  ctx.beginPath(); ctx.moveTo(x, y1); ctx.lineTo(x, m - 26); ctx.moveTo(x, m + 26); ctx.lineTo(x, y2); ctx.stroke();
+  ctx.fillStyle = actif ? "#fff" : "#f1f3f5"; ctx.beginPath(); ctx.arc(x, m, 24, 0, 7); ctx.fill(); ctx.stroke();
+  if (etat.src === "dc") { ctx.beginPath(); ctx.moveTo(x, m - 24); ctx.lineTo(x, m + 24); ctx.stroke(); }
+  else { ctx.beginPath(); for (let k = 0; k <= 30; k++) { const t = k / 30; ctx.lineTo(x - 13 + 26 * t, m - 8 * Math.sin(2 * Math.PI * t)); } ctx.stroke(); }
+  ctx.fillStyle = "#1e2733"; ctx.font = "italic 600 15px Georgia, serif"; ctx.textAlign = "right"; ctx.textBaseline = "middle";
+  ctx.fillText(etat.src === "dc" ? "E" : "e(t)", x - 32, m - 8);
+  ctx.font = "12px system-ui"; ctx.fillStyle = "#5b6675";
+  ctx.fillText(etat.src === "dc" ? fmt(etat.E) + " V" : (etat.forme === "sin" ? "sinus" : etat.forme === "carre" ? "créneau" : "triangle"), x - 32, m + 10);
+  ctx.fillText("r = " + fmtSI(etat.r, "Ω"), x - 32, m + 26);
+  ctx.fillStyle = "#c62828"; ctx.font = "700 13px system-ui"; ctx.textAlign = "left"; ctx.fillText("+", x + 8, y1 + 30 > m - 30 ? m - 30 : m - 34);
+}
+function symboleAppareil(ctx, x, y, lettre, lecture) {
+  ctx.save();
+  ctx.shadowColor = "rgba(20,30,50,0.25)"; ctx.shadowBlur = 8;
+  const g = ctx.createRadialGradient(x - 8, y - 8, 4, x, y, 30); g.addColorStop(0, "#fff8db"); g.addColorStop(1, "#ffd24d");
+  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, 26, 0, 7); ctx.fill(); ctx.restore();
+  ctx.strokeStyle = "#2a3442"; ctx.lineWidth = 2.2; ctx.beginPath(); ctx.arc(x, y, 26, 0, 7); ctx.stroke();
+  ctx.fillStyle = "#1e2733"; ctx.font = "700 20px system-ui"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(lettre, x, y + 1);
+  if (lecture) {
+    ctx.font = "600 12.5px ui-monospace, Consolas, monospace";
+    const tw = ctx.measureText(lecture).width + 14;
+    ctx.fillStyle = "#c9d3bf"; rectArrondi(ctx, x - tw / 2, y + 32, tw, 22, 5); ctx.fill();
+    ctx.strokeStyle = "#566"; ctx.lineWidth = 1; ctx.stroke();
+    ctx.fillStyle = "#1a2015"; ctx.fillText(lecture, x, y + 44);
+  }
+}
+function fil(ctx, pts, coul, ep) {
+  ctx.strokeStyle = coul; ctx.lineWidth = ep || 3; ctx.lineCap = "round"; ctx.lineJoin = "round";
+  ctx.beginPath(); pts.forEach((p, i) => i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1])); ctx.stroke();
+}
+function noeud(ctx, x, y) { ctx.fillStyle = "#2a3442"; ctx.beginPath(); ctx.arc(x, y, 4, 0, 7); ctx.fill(); }
+
+function dessinerCircuit(ctx, w, h) {
+  const p = POS[etat.pos], m = lcd.m;
+  const L = Math.min(w * 0.5, 420), H = Math.min(h * 0.5, 300);
+  const xg = w / 2 - L / 2 + 20, xd = xg + L, yh = h / 2 - H / 2, yb = yh + H;
+  const bran = etat.bran;
+  const lettre = p.f === "off" ? "–" : p.f.startsWith("V") ? "V" : p.f.startsWith("A") ? "A" : "Ω";
+  const lect = p.f === "off" ? "" : (lcd.txt || "") + " " + uPrefixe(p).u + (p.f.endsWith("ac") ? " ∼" : "");
+  ctx.lineCap = "round";
+  const genActif = bran !== "R2seule" && bran !== "R2place";
+  // maille
+  if (bran === "R2seule") {
+    // R2 enlevée: circuit ouvert, R2 à part
+    ctx.strokeStyle = "#2a3442"; ctx.lineWidth = 2.2;
+    generateur(ctx, xg, yh, yb, true);
+    resistance(ctx, xg, yh, xd, yh, "R_1", etat.R1);
+    ctx.beginPath(); ctx.moveTo(xd, yh); ctx.lineTo(xd, yh + 30); ctx.moveTo(xd, yb - 30); ctx.lineTo(xd, yb); ctx.lineTo(xg, yb); ctx.stroke();
+    noeud(ctx, xd, yh + 30); noeud(ctx, xd, yb - 30);
+    const xr = Math.min(w - 120, xd + 130);
+    resistance(ctx, xr, yh + 20, xr, yb - 20, "R_2", etat.R2, "#fff7e0");
+    const xm = Math.min(w - 40, xr + 85), ym = (yh + yb) / 2;
+    fil(ctx, [[xr, yh + 20], [xm, yh + 20], [xm, ym - 26]], etat.inverse ? "#222" : "#d32f2f");
+    fil(ctx, [[xr, yb - 20], [xm, yb - 20], [xm, ym + 26]], etat.inverse ? "#d32f2f" : "#222");
+    symboleAppareil(ctx, xm, ym, lettre, lect);
+  } else {
+    // générateur (ou débranché)
+    if (bran === "R2place") {
+      ctx.strokeStyle = "#2a3442"; ctx.lineWidth = 2.2;
+      ctx.beginPath(); ctx.moveTo(xg, yh); ctx.lineTo(xg, yh + H * 0.3); ctx.moveTo(xg, yb - H * 0.3); ctx.lineTo(xg, yb); ctx.stroke();
+      noeud(ctx, xg, yh + H * 0.3); noeud(ctx, xg, yb - H * 0.3);
+      ctx.globalAlpha = 0.35; generateur(ctx, xg - 110, yh + 20, yb - 20, false); ctx.globalAlpha = 1;
+      ctx.fillStyle = "#8a96a6"; ctx.font = "italic 12px system-ui"; ctx.textAlign = "center"; ctx.fillText("débranché", xg - 110, yb + 6);
+    } else generateur(ctx, xg, yh, yb, true);
+    resistance(ctx, xg, yh, xd, yh, "R_1", etat.R1);
+    resistance(ctx, xd, yh, xd, yb, "R_2", etat.R2);
+    // fil du bas, éventuellement coupé pour l'appareil en série
+    ctx.strokeStyle = "#2a3442"; ctx.lineWidth = 2.2;
+    const xs = (xg + xd) / 2;
+    if (bran === "serie") {
+      ctx.beginPath(); ctx.moveTo(xd, yb); ctx.lineTo(xs + 60, yb); ctx.moveTo(xs - 60, yb); ctx.lineTo(xg, yb); ctx.stroke();
+      noeud(ctx, xs + 60, yb); noeud(ctx, xs - 60, yb);
+      fil(ctx, [[xs + 60, yb], [xs + 60, yb + 60], [xs + 26, yb + 60]], etat.inverse ? "#222" : "#d32f2f");
+      fil(ctx, [[xs - 60, yb], [xs - 60, yb + 60], [xs - 26, yb + 60]], etat.inverse ? "#d32f2f" : "#222");
+      symboleAppareil(ctx, xs, yb + 60, lettre, lect);
+    } else {
+      ctx.beginPath(); ctx.moveTo(xd, yb); ctx.lineTo(xg, yb); ctx.stroke();
+    }
+    // courant
+    if (genActif && sousTension()) {
+      const I = Math.abs(reseau(resistanceAppareil()).kLoop) * (etat.src === "dc" ? etat.E : etat.A + Math.abs(etat.off));
+      ctx.fillStyle = "#1565c0"; ctx.strokeStyle = "#1565c0"; ctx.lineWidth = 2;
+      fleche(ctx, xg + 40, yh - 0, xg + 62, yh - 0, 10);
+      ctx.font = "italic 600 14px Georgia, serif"; ctx.textAlign = "center"; ctx.textBaseline = "bottom"; ctx.fillText("i", xg + 52, yh - 8);
+    }
+    const ym = (yh + yb) / 2;
+    if (bran === "pR2" || bran === "R2place") {
+      const xm = Math.min(w - 40, xd + 110);
+      noeud(ctx, xd, yh + 20); noeud(ctx, xd, yb - 20);
+      fil(ctx, [[xd, yh + 20], [xm, yh + 20], [xm, ym - 26]], etat.inverse ? "#222" : "#d32f2f");
+      fil(ctx, [[xd, yb - 20], [xm, yb - 20], [xm, ym + 26]], etat.inverse ? "#d32f2f" : "#222");
+      symboleAppareil(ctx, xm, ym, lettre, lect);
+    } else if (bran === "pR1") {
+      const xa = xg + L * 0.18, xb = xd - L * 0.18, ya = Math.max(40, yh - 95);
+      noeud(ctx, xa, yh); noeud(ctx, xb, yh);
+      fil(ctx, [[xa, yh], [xa, ya], [(xa + xb) / 2 - 26, ya]], etat.inverse ? "#d32f2f" : "#222");
+      fil(ctx, [[xb, yh], [xb, ya], [(xa + xb) / 2 + 26, ya]], etat.inverse ? "#222" : "#d32f2f");
+      // la borne rouge doit être côté potentiel le plus élevé: côté générateur (+)
+      symboleAppareil(ctx, (xa + xb) / 2, ya, lettre, lect);
+    } else if (bran === "pG") {
+      const xm = Math.max(40, xg - 120);
+      noeud(ctx, xg, yh + 20); noeud(ctx, xg, yb - 20);
+      fil(ctx, [[xg, yh + 20], [xm, yh + 20], [xm, ym - 26]], etat.inverse ? "#222" : "#d32f2f");
+      fil(ctx, [[xg, yb - 20], [xm, yb - 20], [xm, ym + 26]], etat.inverse ? "#d32f2f" : "#222");
+      symboleAppareil(ctx, xm, ym, lettre, lect);
+    }
+  }
+  // légende des fils
+  ctx.font = "12px system-ui"; ctx.textAlign = "left"; ctx.textBaseline = "middle";
+  ctx.fillStyle = "#d32f2f"; ctx.fillRect(16, h - 52, 22, 4); ctx.fillStyle = "#333"; ctx.fillText("fil rouge (borne " + (etat.rouge === "VO" ? "VΩ" : etat.rouge === "mA" ? "mA" : "10 A") + ")", 44, h - 50);
+  ctx.fillStyle = "#222"; ctx.fillRect(16, h - 32, 22, 4); ctx.fillStyle = "#333"; ctx.fillText("fil noir (borne COM)", 44, h - 30);
+  if (etat.src === "ac") dessinerSignal(ctx, w - 210, 40, 190, 90);
+}
+function dessinerSignal(ctx, x, y, w, h) {
+  ctx.save();
+  ctx.fillStyle = "rgba(248,250,252,0.95)"; ctx.strokeStyle = "#d5dbe3"; rectArrondi(ctx, x, y, w, h, 8); ctx.fill(); ctx.stroke();
+  const s = signal(200, false), s2 = signal(200, true);
+  const amp = Math.max(1e-9, ...Array.from(s, Math.abs));
+  ctx.strokeStyle = "#cfd6df"; ctx.beginPath(); ctx.moveTo(x + 8, y + h / 2); ctx.lineTo(x + w - 8, y + h / 2); ctx.stroke();
+  const trace = (sig, c, ep) => { ctx.strokeStyle = c; ctx.lineWidth = ep; ctx.beginPath(); for (let i = 0; i < 400; i++) { const v = sig[i % 200]; const px = x + 8 + (w - 16) * i / 399, py = y + h / 2 - (h / 2 - 12) * v / amp; i ? ctx.lineTo(px, py) : ctx.moveTo(px, py); } ctx.stroke(); };
+  trace(s, "#1565c0", 2);
+  if (etat.f > etat.bande * 0.2) trace(s2, "rgba(230,81,0,0.85)", 1.5);
+  ctx.fillStyle = "#334"; ctx.font = "11px system-ui"; ctx.textAlign = "left"; ctx.textBaseline = "top";
+  ctx.fillText("e(t), f = " + fmtSI(etat.f, "Hz"), x + 8, y + 4);
+  if (etat.f > etat.bande * 0.2) { ctx.fillStyle = "#e65100"; ctx.fillText("vu par l'appareil", x + 8, y + h - 16); }
+  ctx.restore();
+}
+
+// =================================================================== montage amont / aval
+const circ2 = canevas(zCirc2, dessinerAV);
+const RA = cal => cal < 1 ? 0.2 / cal + 0.15 : 0.012;
+function calculAV(R) {
+  const ra = RA(etat.calA), rv = R_V, E = etat.E2;
+  if (etat.montage === "aval") { const Rp = R * rv / (R + rv), I = E / (ra + Rp), U = I * Rp; return { U, I, Rm: U / I }; }
+  const I = E / (ra + R), U = I * (ra + R); return { U, I, Rm: U / I };
+}
+function dessinerAV(ctx, w, h) {
+  const c = calculAV(etat.R);
+  const L = Math.min(w * 0.55, 520), H = Math.min(h * 0.55, 200);
+  const xg = w / 2 - L / 2, xd = xg + L, yh = h / 2 - H / 2 + 10, yb = yh + H;
+  generateur2(ctx, xg, yh, yb);
+  ctx.strokeStyle = "#2a3442"; ctx.lineWidth = 2.2;
+  const xA = xg + L * 0.3;
+  // ampèremètre sur le fil du haut
+  ctx.beginPath(); ctx.moveTo(xg, yh); ctx.lineTo(xA - 26, yh); ctx.moveTo(xA + 26, yh); ctx.lineTo(xd, yh); ctx.lineTo(xd, yb); ctx.lineTo(xg, yb); ctx.stroke();
+  symboleAppareil(ctx, xA, yh, "A", fmtSI(c.I, "A", 4));
+  resistance(ctx, xd, yh, xd, yb, "R", etat.R);
+  // voltmètre
+  const xV = xd + 110, ym = (yh + yb) / 2, xp = etat.montage === "aval" ? xA + 70 : xg + 40;
+  noeud(ctx, xp, yh); noeud(ctx, xd, yb);
+  ctx.strokeStyle = "#2a3442";
+  fil(ctx, [[xp, yh], [xp, yh - 45], [xV, yh - 45], [xV, ym - 26]], "#d32f2f", 2.5);
+  fil(ctx, [[xd, yb], [xd, yb + 40], [xV, yb + 40], [xV, ym + 26]], "#222", 2.5);
+  symboleAppareil(ctx, Math.min(w - 40, xV), ym, "V", fmtSI(c.U, "V", 4));
+  ctx.fillStyle = "#1e2733"; ctx.font = "700 14px system-ui"; ctx.textAlign = "left"; ctx.textBaseline = "top";
+  ctx.fillText(etat.montage === "aval" ? "Courte dérivation (aval)" : "Longue dérivation (amont)", 14, 34);
+  ctx.font = "13px system-ui"; ctx.fillStyle = "#5b6675";
+  ctx.fillText("R_A = " + fmtSI(RA(etat.calA), "Ω") + "    R_V = 10 MΩ", 14, 54);
+}
+function generateur2(ctx, x, y1, y2) {
+  const m = (y1 + y2) / 2; ctx.strokeStyle = "#2a3442"; ctx.lineWidth = 2.2;
+  ctx.beginPath(); ctx.moveTo(x, y1); ctx.lineTo(x, m - 24); ctx.moveTo(x, m + 24); ctx.lineTo(x, y2); ctx.stroke();
+  ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(x, m, 24, 0, 7); ctx.fill(); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(x, m - 24); ctx.lineTo(x, m + 24); ctx.stroke();
+  ctx.fillStyle = "#1e2733"; ctx.font = "italic 600 15px Georgia, serif"; ctx.textAlign = "right"; ctx.textBaseline = "middle"; ctx.fillText("E", x - 32, m);
+}
+const gErr = Graphe({ xmin: 0.1, xmax: 1e7, ymin: 1e-6, ymax: 10, logx: true, logy: true, xlabel: "R (Ω)", ylabel: "|ΔR/R|" });
+const err = canevas(zErr, (ctx, w, h) => {
+  gErr.cadre(ctx, w, h);
+  const xs = [], ya = [], yb = [];
+  for (let i = 0; i <= 400; i++) { const R = 0.1 * Math.pow(1e8, i / 400); xs.push(R); ya.push(R / (R_V + R)); yb.push(RA(etat.calA) / R); }
+  gErr.courbe(ctx, xs, ya, "#1565c0", 2.5); gErr.courbe(ctx, xs, yb, "#c62828", 2.5);
+  const Rc = Math.sqrt(RA(etat.calA) * R_V);
+  ctx.strokeStyle = "#8a96a6"; ctx.setLineDash([5, 4]); ctx.lineWidth = 1.3;
+  ctx.beginPath(); ctx.moveTo(gErr.X(Rc), gErr.y0); ctx.lineTo(gErr.X(Rc), gErr.y1); ctx.stroke(); ctx.setLineDash([]);
+  ctx.fillStyle = "#5b6675"; ctx.font = "12px system-ui"; ctx.textAlign = "left"; ctx.fillText("√(R_A·R_V) = " + fmtSI(Rc, "Ω"), gErr.X(Rc) + 6, gErr.y1 + 60);
+  const c = calculAV(etat.R), e = Math.abs(c.Rm - etat.R) / etat.R;
+  gErr.points(ctx, [etat.R], [Math.max(1e-6, e)], etat.montage === "aval" ? "#1565c0" : "#c62828", 6);
+  gErr.legende(ctx, [["courte dérivation (aval): R/(R+R_V)", "#1565c0"], ["longue dérivation (amont): R_A/R", "#c62828"]], "gauche");
+});
+
+// =================================================================== mise à jour
+function tout() {
+  lcd.m = mesurer(); lcd.txt = lcd.m.txt;
+  const p = POS[etat.pos];
+  // alertes
+  const al = (lcd.m.alertes || []).slice();
+  if (p.f.startsWith("V") && etat.rouge !== "VO" && sousTension()) al.push("En voltmètre, le fil rouge doit être dans la borne VΩ: ici l'appareil se comporte comme un fil!");
+  if ((p.f === "Vdc" || p.f === "Vac") && etat.bran === "serie") al.push("Voltmètre branché en série: il ne passe presque plus de courant dans le circuit.");
+  if (p.f.startsWith("A") && sousTension() && etat.bran !== "serie" && etat.rouge !== "VO") al.push("Ampèremètre branché en dérivation: il court-circuite le dipôle!");
+  if (p.f !== "ohm" && p.f !== "off" && !sousTension()) al.push("Le circuit n'est pas alimenté.");
+  alerte.style.display = al.length && etat.onglet === "mes" ? "block" : "none";
+  alerte.innerHTML = al.map(a => "⚠ " + a).join("<br>");
+  // panneau
+  if (p.f === "off") infoMes.innerHTML = "Appareil éteint: tourner le commutateur.";
+  else {
+    const m = lcd.m, P = uPrefixe(p);
+    let html = "Lecture: <span class='mesure-grande'>" + (m.ol ? "OL (dépassement)" : m.txt + " " + P.u) + "</span>";
+    html += "<br>Calibre: " + p.lib + (p.f === "ohm" ? "Ω" : p.f.startsWith("V") ? (p.cal < 1 ? "V" : " V") : (p.cal === 10 ? "" : "A")) + " — résolution " + fmtSI(m.res, unite(p.f));
+    if (!m.ol && isFinite(m.val)) {
+      const [pp, n] = NOTICE[p.f];
+      const D = pp / 100 * Math.abs(m.val) + n * m.res, u = D / Math.sqrt(3);
+      html += "<br>Δ = " + fmt(pp, 2) + " % × lecture + " + n + " × " + fmtSI(m.res, unite(p.f)) + " = <b>" + fmtSI(D, unite(p.f), 2) + "</b>";
+      html += "<br>Incertitude-type <i>u</i> = Δ/√3 = <b>" + fmtSI(u, unite(p.f), 2) + "</b>";
+      if (isFinite(m.vise) && !m.bizarre) {
+        const ecart = (m.val - (etat.inverse && p.f.endsWith("dc") ? -m.vise : m.vise));
+        html += "<br>Sans appareil, on aurait: " + fmtSI(etat.inverse && p.f.endsWith("dc") ? -m.vise : m.vise, unite(p.f), 4);
+        if (Math.abs(m.vise) > 0) {
+          const rel = ecart / Math.abs(m.vise);
+          const cls = Math.abs(ecart) > 2 * u ? "warn" : "ok";
+          html += "<br>Écart dû à l'appareil: <span class='" + cls + "'>" + (rel >= 0 ? "+" : "") + fmt(100 * rel, 2) + " %</span>" + (Math.abs(ecart) > 2 * u ? " (supérieur à l'incertitude!)" : "");
+        }
+      }
+    } else if (m.ol) html += "<br><span class='warn'>Choisir un calibre plus grand.</span>";
+    infoMes.innerHTML = html;
+  }
+  const c = calculAV(etat.R), e = (c.Rm - etat.R) / etat.R;
+  infoAv.innerHTML = "<i>U</i> = " + fmtSI(c.U, "V", 4) + ", <i>I</i> = " + fmtSI(c.I, "A", 4) + "<br><i>R</i><sub>mes</sub> = <i>U</i>/<i>I</i> = <b>" + fmtSI(c.Rm, "Ω", 4) + "</b><br>Erreur systématique: <b>" + (e >= 0 ? "+" : "") + fmt(100 * e, 2) + " %</b>" +
+    "<br>Montage conseillé: <b>" + (etat.R < Math.sqrt(RA(etat.calA) * R_V) ? "courte dérivation (aval)" : "longue dérivation (amont)") + "</b>";
+  dmm.redessiner(); circ.redessiner(); circ2.redessiner(); err.redessiner();
+}
+majFusibles();
+tout();
+setInterval(() => { if (etat.onglet === "mes" && !etat.hold && POS[etat.pos].f !== "off") { lcd.m = mesurer(); lcd.txt = lcd.m.txt; dmm.redessiner(); circ.redessiner(); } }, 450);
+</script>
+<script src="mobile.js"></script>
+</body>
+</html>
