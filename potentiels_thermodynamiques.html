@@ -1,0 +1,676 @@
+<!doctype html>
+<html lang="fr" data-domaine="thermo">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Potentiels thermodynamiques — MP* Malherbe</title>
+<style>
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body {
+  font-family: system-ui, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  font-size: 13px; color: #222; background: #eef0f3;
+}
+#app { display: flex; height: 100vh; }
+#principal { position: relative; flex: 1; display: flex; flex-direction: column; min-width: 0;
+  padding: 8px; gap: 8px; }
+.ligne-zones { display: flex; gap: 8px; min-height: 0; }
+.zone { position: relative; flex: 1; min-height: 0; min-width: 0; background: #fff;
+  border: 1px solid #d5d9df; border-radius: 6px; overflow: hidden; }
+.zone canvas { position: absolute; left: 0; top: 0; touch-action: none; }
+#panneau { width: 340px; flex: none; overflow-y: auto; background: #fff;
+  border-left: 1px solid #d5d9df; padding: 10px 14px 20px; }
+#panneau h1 { font-size: 16px; margin: 4px 0 2px; }
+.retour { font-size: 12px; color: #4a6fa5; text-decoration: none; }
+.retour:hover { text-decoration: underline; }
+.section { margin: 8px 0; padding-bottom: 8px; border-bottom: 1px solid #eceef1; }
+.section:last-child { border-bottom: none; }
+.titre { font-weight: 600; margin-bottom: 4px; color: #333; }
+.choix { display: flex; align-items: center; gap: 6px; padding: 1px 0; cursor: pointer;
+  user-select: none; }
+.choix input { margin: 0 2px 0 0; }
+.choix.off { color: #aaa; cursor: default; }
+.curseur { margin: 7px 0; }
+.curseur .tete { display: flex; justify-content: space-between; align-items: center;
+  gap: 6px; }
+.curseur .valeur { display: flex; align-items: center; gap: 2px; flex: none; }
+.saisie { width: 66px; text-align: right; font: inherit; padding: 1px 4px;
+  border: 1px solid #c9cdd3; border-radius: 3px; }
+.pm { width: 20px; height: 20px; padding: 0; border: 1px solid #c9cdd3;
+  background: #f5f6f8; border-radius: 3px; cursor: pointer; line-height: 1; }
+.pm:hover { background: #e6e9ee; }
+input[type=range] { width: 100%; margin: 3px 0 0; accent-color: #3b6fb6; }
+.boutons { display: flex; gap: 6px; flex-wrap: wrap; margin: 8px 0; }
+button.b { padding: 5px 10px; border: 1px solid #b8bec8; background: #f3f4f6;
+  border-radius: 4px; cursor: pointer; font: inherit; }
+button.b:hover { background: #e4e7ec; }
+button.b.actif { background: #dce7f7; border-color: #7f9fcf; }
+.info { background: #f6f8fa; border: 1px solid #e1e4e8; border-radius: 4px;
+  padding: 6px 8px; line-height: 1.5; }
+.note { font-size: 11.5px; color: #666; font-style: italic; line-height: 1.4; }
+.dialogue { position: fixed; inset: 0; background: rgba(0,0,0,0.3); display: none;
+  align-items: center; justify-content: center; z-index: 10; }
+.dialogue .boite { background: #fff; border-radius: 8px; padding: 16px 20px;
+  min-width: 340px; box-shadow: 0 6px 30px rgba(0,0,0,0.25); }
+.dialogue table td { padding: 3px 6px; }
+.dialogue input[type=text] { width: 80px; font: inherit; padding: 2px 4px; }
+.erreur { color: #c62828; }
+@media (max-width: 900px) {
+  #app { flex-direction: column; height: auto; }
+  #principal { height: 75vh; }
+  #panneau { width: 100%; border-left: none; border-top: 1px solid #d5d9df; }
+}
+.haut { display: flex; justify-content: space-between; align-items: center; }
+.etiquette { font-size: 11.5px; font-weight: 600; color: #fff; background: #3b5f96;
+  border-radius: 10px; padding: 2px 9px; letter-spacing: 0.02em; }
+.filigrane { position: absolute; right: 16px; bottom: 14px; z-index: 5; pointer-events: none;
+  font-size: 13px; font-weight: 700; color: #3b5f96; background: rgba(255,255,255,0.82);
+  border: 1px solid rgba(59,95,150,0.35); border-radius: 12px; padding: 3px 11px; }
+.etapes { display: flex; flex-direction: column; gap: 3px; margin-bottom: 4px; }
+button.b.etape { text-align: left; padding: 4px 8px; }
+button.b:disabled { opacity: 0.45; cursor: default; }
+.explication { line-height: 1.55; }
+</style>
+<link rel="stylesheet" href="domaines.css">
+</head>
+<body>
+<div id="app">
+  <div id="principal">
+    <div class="zone" id="z_vue" data-mt-nom="Potentiels thermodynamiques" style="flex: 1"></div>
+  </div>
+  <div id="panneau"></div>
+</div>
+<script src="neon.js"></script>
+<script>
+"use strict";
+/* ======================================================================
+   Bibliothèque commune aux applets (aucune dépendance externe)
+   - interface: sections, curseurs (−/+, saisie, molette), boutons radio,
+     cases à cocher, boutons
+   - canvas: adaptation à la taille et à la résolution de l'écran,
+     repères gradués, courbes, flèches, légendes
+   - 3D: projection en perspective, rotation à la souris, tri en profondeur
+   ====================================================================== */
+
+// ---------------------------------------------------------------- DOM
+function el(tag, attrs, parent) {
+  const e = document.createElement(tag);
+  if (attrs) {
+    for (const k in attrs) {
+      const v = attrs[k];
+      if (k === "text") e.textContent = v;
+      else if (k === "html") e.innerHTML = v;
+      else if (k === "class") e.className = v;
+      else if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
+      else e.setAttribute(k, v);
+    }
+  }
+  if (parent) parent.appendChild(e);
+  return e;
+}
+
+/** Nombre écrit avec une virgule décimale. */
+function fmt(v, d) {
+  if (v === Infinity) return "∞";
+  if (v === -Infinity) return "−∞";
+  if (!isFinite(v)) return "—";
+  let s = v.toFixed(d);
+  if (/^-0(\.0*)?$/.test(s)) s = s.slice(1);
+  return s.replace(".", ",").replace("-", "−");
+}
+
+function section(parent, titre) {
+  const s = el("div", { class: "section" }, parent);
+  if (titre) el("div", { class: "titre", html: titre }, s);
+  return s;
+}
+
+/** Curseur avec boutons −/+, saisie au clavier et molette.
+    o = {label, min, max, val, pas, dec, onchange} */
+function curseur(parent, o) {
+  const ligne = el("div", { class: "curseur" }, parent);
+  const tete = el("div", { class: "tete" }, ligne);
+  el("span", { html: o.label }, tete);
+  const zone = el("span", { class: "valeur" }, tete);
+  const moins = el("button", { class: "pm", text: "−", title: "diminuer" }, zone);
+  const saisie = el("input", { type: "text", class: "saisie" }, zone);
+  const plus = el("button", { class: "pm", text: "+", title: "augmenter" }, zone);
+  const r = el("input", { type: "range", min: o.min, max: o.max, step: "any" }, ligne);
+  const dec = o.dec !== undefined ? o.dec
+    : Math.max(0, -Math.floor(Math.log10(o.pas) + 1e-9));
+  let v = o.val;
+  function borne(x) {
+    x = Math.min(Math.max(x, o.min), o.max);
+    return +(o.min + Math.round((x - o.min) / o.pas) * o.pas).toFixed(10);
+  }
+  function afficher() { r.value = v; saisie.value = fmt(v, dec); }
+  function regler(x, silencieux) {
+    x = borne(x);
+    const change = Math.abs(x - v) > 1e-12;
+    v = x;
+    afficher();
+    if (change && !silencieux && o.onchange) o.onchange(v);
+  }
+  r.addEventListener("input", () => regler(parseFloat(r.value)));
+  saisie.addEventListener("change", () => {
+    const x = parseFloat(saisie.value.replace(",", ".").replace("−", "-"));
+    if (isFinite(x)) regler(x); else afficher();
+  });
+  saisie.addEventListener("keydown", (e) => { if (e.key === "Enter") saisie.blur(); });
+  moins.addEventListener("click", () => regler(v - o.pas));
+  plus.addEventListener("click", () => regler(v + o.pas));
+  r.addEventListener("keydown", (e) => {
+    const sauts = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1,
+                    PageUp: 10, PageDown: -10 };
+    if (e.key in sauts) { e.preventDefault(); regler(v + sauts[e.key] * o.pas); }
+  });
+  ligne.addEventListener("wheel", (e) => {
+    e.preventDefault();
+    regler(v + (e.deltaY < 0 ? 1 : -1) * o.pas * (e.shiftKey ? 10 : 1));
+  }, { passive: false });
+  afficher();
+  return {
+    get: () => v,
+    set: (x, silencieux) => regler(x, silencieux),
+    ligne,
+    montrer: (b) => { ligne.style.display = b ? "" : "none"; },
+  };
+}
+
+/** Groupe de boutons radio. onchange(valeur, indice). */
+function radios(parent, titre, options, actif, onchange) {
+  const s = section(parent, titre);
+  const nom = "r" + Math.random().toString(36).slice(2);
+  const items = options.map((opt, i) => {
+    const lab = el("label", { class: "choix" }, s);
+    const inp = el("input", { type: "radio", name: nom }, lab);
+    el("span", { html: opt }, lab);
+    if (i === actif) inp.checked = true;
+    inp.addEventListener("change", () => {
+      if (inp.checked && onchange) onchange(opt, i);
+    });
+    return { inp, lab };
+  });
+  return {
+    indice: () => items.findIndex((o) => o.inp.checked),
+    valeur: () => options[items.findIndex((o) => o.inp.checked)],
+    set: (i, silencieux) => {
+      items[i].inp.checked = true;
+      if (!silencieux && onchange) onchange(options[i], i);
+    },
+    desactiver: (i, b) => {
+      items[i].inp.disabled = b;
+      items[i].lab.classList.toggle("off", b);
+    },
+    section: s,
+  };
+}
+
+/** Cases à cocher. options = [[libellé, coché], ...]. onchange(indice, état). */
+function cases(parent, titre, options, onchange) {
+  const s = section(parent, titre);
+  const items = options.map(([texte, coche], i) => {
+    const lab = el("label", { class: "choix" }, s);
+    const inp = el("input", { type: "checkbox" }, lab);
+    inp.checked = coche;
+    el("span", { html: texte }, lab);
+    inp.addEventListener("change", () => onchange && onchange(i, inp.checked));
+    return inp;
+  });
+  return {
+    get: (i) => items[i].checked,
+    set: (i, b, silencieux) => {
+      items[i].checked = b;
+      if (!silencieux && onchange) onchange(i, b);
+    },
+    section: s,
+  };
+}
+
+function boutons(parent) { return el("div", { class: "boutons" }, parent); }
+function bouton(parent, texte, onclick) {
+  return el("button", { class: "b", html: texte, onclick }, parent);
+}
+
+/** En-tête du panneau de commandes. */
+function entete(panneau, titre) {
+  const haut = el("div", { class: "haut" }, panneau);
+  el("a", { class: "retour", href: "cours.html#t2", text: "← Sommaire" }, haut);
+  el("span", { class: "etiquette", text: "MP* Malherbe" }, haut);
+  // filigrane visible en permanence sur la zone de simulation
+  const principal = document.getElementById("principal");
+  if (principal) el("div", { class: "filigrane", text: "MP* Malherbe" }, principal);
+  el("h1", { html: titre }, panneau);
+}
+
+// ---------------------------------------------------------------- canvas
+/** Canvas qui remplit son conteneur et se redessine quand il change de taille. */
+function canevas(conteneur, dessiner) {
+  const cv = el("canvas", null, conteneur);
+  const ctx = cv.getContext("2d");
+  const obj = { cv, ctx, w: 1, h: 1, dessiner };
+  function taille() {
+    const r = conteneur.getBoundingClientRect();
+    const dpr = window.devicePixelRatio || 1;
+    obj.w = Math.max(10, Math.floor(r.width));
+    obj.h = Math.max(10, Math.floor(r.height));
+    cv.width = Math.round(obj.w * dpr);
+    cv.height = Math.round(obj.h * dpr);
+    cv.style.width = obj.w + "px";
+    cv.style.height = obj.h + "px";
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    if (obj.dessiner) obj.dessiner(obj);
+  }
+  obj.effacer = (fond) => {
+    if (fond && fond !== "#fff") { ctx.fillStyle = nc(fond); ctx.fillRect(0, 0, obj.w, obj.h); }
+    else fondNuit(obj);
+  };
+  neonInscrire(obj);
+  new ResizeObserver(taille).observe(conteneur);
+  taille();
+  return obj;
+}
+
+function boucle(pas) {
+  let t0 = null;
+  function image(t) {
+    const dt = t0 === null ? 0 : Math.min(0.1, (t - t0) / 1000);
+    t0 = t;
+    pas(dt);
+    requestAnimationFrame(image);
+  }
+  requestAnimationFrame(image);
+}
+// ---------------------------------------------------------------- outils communs de dessin
+function texteIndices(ctx, x, y, t, police, aligne) {
+  const morceaux = []; let i = 0;
+  while (i < t.length) {
+    if (t[i] === "_") { if (t[i + 1] === "{") { const j = t.indexOf("}", i); morceaux.push([t.slice(i + 2, j), 1]); i = j + 1; }
+      else { morceaux.push([t[i + 1], 1]); i += 2; } }
+    else { let j = i; while (j < t.length && t[j] !== "_") j++; morceaux.push([t.slice(i, j), 0]); i = j; }
+  }
+  const taille = parseInt((police.match(/(\d+)px/) || [0, 14])[1]), petite = police.replace(/\d+px/, Math.round(taille * 0.7) + "px");
+  let L = 0; morceaux.forEach(([m, ind]) => { ctx.font = ind ? petite : police; L += ctx.measureText(m).width; });
+  let xx = aligne === "g" ? x : aligne === "d" ? x - L : x - L / 2; ctx.textAlign = "left";
+  morceaux.forEach(([m, ind]) => { ctx.font = ind ? petite : police; ctx.fillText(m, xx, y + (ind ? taille * 0.3 : 0)); xx += ctx.measureText(m).width; });
+}
+function txt(ctx, x, y, t, coul, police, aligne) {
+  ctx.save();
+  const n = rgbNeon(coul);
+  if (n) { ctx.shadowColor = "rgba(" + n[0] + ",0.7)"; ctx.shadowBlur = 6; }
+  ctx.fillStyle = ncTexte(coul); texteIndices(ctx, x, y, t, police || "bold 14px system-ui", aligne); ctx.restore();
+}
+function fleche(ctx, x1, y1, x2, y2, coul, larg) {
+  const a = Math.atan2(y2 - y1, x2 - x1), L = Math.hypot(x2 - x1, y2 - y1);
+  if (L < 2) return;
+  const t = Math.min(12, L * 0.6), n = rgbNeon(coul);
+  const tige = new Path2D(); tige.moveTo(x1, y1); tige.lineTo(x2 - 0.7 * t * Math.cos(a), y2 - 0.7 * t * Math.sin(a));
+  const pointe = new Path2D(); pointe.moveTo(x2, y2); pointe.lineTo(x2 - t * Math.cos(a - 0.4), y2 - t * Math.sin(a - 0.4));
+  pointe.lineTo(x2 - t * Math.cos(a + 0.4), y2 - t * Math.sin(a + 0.4)); pointe.closePath();
+  ctx.save();
+  if (n) {
+    traitNeon(ctx, tige, n[0], larg || 2, n[1]);
+    ctx.globalCompositeOperation = "lighter"; ctx.globalAlpha *= Math.min(1, n[1] * 1.3);
+    ctx.shadowColor = "rgb(" + n[0] + ")"; ctx.shadowBlur = 12;
+    ctx.fillStyle = "rgb(" + n[0] + ")"; ctx.fill(pointe);
+    ctx.shadowBlur = 0; ctx.fillStyle = "rgba(255,255,255,0.4)"; ctx.fill(pointe);
+  } else {
+    ctx.strokeStyle = nc(coul); ctx.fillStyle = nc(coul); ctx.lineWidth = larg || 2;
+    ctx.stroke(tige); ctx.fill(pointe);
+  }
+  ctx.restore();
+}
+function trace(ctx, pts, coul, larg, tirets) {
+  if (pts.length < 2) return;
+  const chemin = new Path2D();
+  pts.forEach(([x, y], i) => i ? chemin.lineTo(x, y) : chemin.moveTo(x, y));
+  const n = rgbNeon(coul);
+  ctx.save(); ctx.setLineDash(tirets || []);
+  if (n) traitNeon(ctx, chemin, n[0], larg, n[1] * (tirets ? 0.75 : 1));
+  else { ctx.strokeStyle = nc(coul); ctx.lineWidth = larg; ctx.stroke(chemin); }
+  ctx.restore();
+}
+function seg(ctx, A, B, coul, larg, tirets) { trace(ctx, [A, B], coul, larg, tirets); }
+function point(ctx, P, n, coul, dx, dy, r) {
+  const q = rgbNeon(coul);
+  if (q) pointNeon(ctx, P[0], P[1], (r || 4) * 3, q[0], 0.9);
+  ctx.save(); ctx.fillStyle = nc(coul); ctx.beginPath(); ctx.arc(P[0], P[1], r || 4, 0, 2 * Math.PI); ctx.fill(); ctx.restore();
+  if (n) txt(ctx, P[0] + (dx || 0), P[1] + (dy || 0), n, coul, "bold 14px system-ui");
+}
+/** Glissière sans affichage de valeur numérique. */
+function glissiere(parent, label, min, max, val, onchange) {
+  const l = el("div", { class: "curseur" }, parent);
+  el("div", { html: label }, l);
+  const r = el("input", { type: "range", min, max, step: (max - min) / 500, value: val }, l);
+  r.style.width = "100%"; r.addEventListener("input", () => onchange(parseFloat(r.value)));
+  return { r, l };
+}
+const fr = (u, a, b) => Math.max(0, Math.min(1, (u - a) / (b - a)));
+/** Interface standard des étapes. */
+function interfaceEtapes(titre) {
+  const panneau = document.getElementById("panneau");
+  entete(panneau, titre);
+  const sEt = section(panneau, "Étapes");
+  const liste = el("div", { class: "etapes" }, sEt);
+  const boutonsEt = ETAPES.map((e, k) => el("button", { class: "b etape", html: (k + 1) + ". " + e.titre, onclick: () => aller(k) }, liste));
+  const bt = boutons(sEt);
+  const bPrec = bouton(bt, "◀ Précédente", () => aller(p.etape - 1));
+  bouton(bt, "⟲ Rejouer", () => aller(p.etape));
+  const bSuiv = bouton(bt, "Suivante ▶", () => aller(p.etape + 1));
+  const explication = el("div", { class: "info explication" }, section(panneau, "Raisonnement"));
+  const maj = () => {
+    boutonsEt.forEach((b, k) => b.classList.toggle("actif", k === p.etape));
+    bPrec.disabled = p.etape === 0; bSuiv.disabled = p.etape === ETAPES.length - 1;
+    explication.innerHTML = "<b>" + (p.etape + 1) + ". " + ETAPES[p.etape].titre + "</b><br>" + ETAPES[p.etape].texte;
+  };
+  return { panneau, sEt, bt, explication, maj };
+}
+// ====================================================================== applet
+/* Chap. T2 — Potentiels thermodynamiques.
+   1. Système isolé: deux gaz séparés par un piston diatherme mobile; −S décroît jusqu'au minimum (P1 = P2).
+   2. Évolution monotherme et monobare: G* = U + Ec − T0 S + P0 V décroît (piston bloqué: F* = U − T0 S).
+   3. Changement d'état de l'eau sous P0, au contact d'un thermostat T0: G minimal, phase de plus faible g. */
+
+const R = 8.314;
+const COUL = { G: "#7b2d8e", S: "#2e7d32", T: "#c62828", P: "#1565c0", cree: "#e67e22", eau: "#1565c0", vap: "#90a4ae" };
+const p = { mode: 0, vitesse: 1, cvR: 1.5 };
+
+// ---------------------------------------------------------------- 1. système isolé
+const I = { n1: 1, n2: 2, x0: 0.7, x: 0.7, v: 0, M: 500, lam: 1500, L: 1, A: 0.05, T0: 300, marche: false, h: [], t: 0 };
+function initI() { I.x = I.x0; I.v = 0; I.t = 0; I.h = []; I.U = (I.n1 + I.n2) * p.cvR * R * I.T0; }
+initI();
+const TI = () => (I.U - 0.5 * I.M * I.v * I.v) / ((I.n1 + I.n2) * p.cvR * R);
+function SI(x, T) { return (I.n1 + I.n2) * p.cvR * R * Math.log(T) + I.n1 * R * Math.log(I.A * x) + I.n2 * R * Math.log(I.A * (I.L - x)); }
+function pasI(dt) {
+  if (!I.marche) return;
+  const n = 200, h = dt / n;
+  for (let k = 0; k < n; k++) {
+    const T = TI(), P1 = I.n1 * R * T / (I.A * I.x), P2 = I.n2 * R * T / (I.A * (I.L - I.x));
+    I.v += ((P1 - P2) * I.A - I.lam * I.v) / I.M * h; I.x += I.v * h; I.t += h;
+    if (I.x < 0.03) { I.x = 0.03; I.v = Math.abs(I.v) * 0.5; } if (I.x > I.L - 0.03) { I.x = I.L - 0.03; I.v = -Math.abs(I.v) * 0.5; }
+  }
+  I.h.push([I.t, SI(I.x, TI())]); if (I.h.length > 1500) I.h.shift();
+}
+
+// ---------------------------------------------------------------- 2. monotherme, monobare
+const G = { n: 1, T0: 300, P0: 1e5, A: 0.01, M: 50, lam: 600, K: 8, T: 520, V: 0.012, v: 0, bloque: false, marche: false, h: [], t: 0, scree: 0 };
+const UG = (T) => G.n * p.cvR * R * T;
+const SG = (T, V) => G.n * p.cvR * R * Math.log(T) + G.n * R * Math.log(V);
+const potG = (T, V, Ec) => G.bloque ? UG(T) + (Ec || 0) - G.T0 * SG(T, V) : UG(T) + (Ec || 0) - G.T0 * SG(T, V) + G.P0 * V;
+const Tmin = 150, Tmax = 650, Vmin = 0.004, Vmax = 0.06;
+function pasG(dt) {
+  if (!G.marche) return;
+  const n = 200, h = dt / n, C = G.n * p.cvR * R;
+  for (let k = 0; k < n; k++) {
+    const P = G.n * R * G.T / G.V, Q = G.K * (G.T0 - G.T);
+    if (!G.bloque) { G.v += ((P - G.P0) * G.A - G.lam * G.v) / G.M * h; }
+    const dV = G.A * G.v * h, frot = G.lam * G.v * G.v * h;
+    const dT = (-P * dV + frot + Q * h) / C;
+    G.scree += (frot + Q * h) / G.T - Q * h / G.T0;      // S créée = ΔS − Q/T0
+    G.T += dT; G.V += dV; G.t += h;
+    if (G.V < Vmin * 0.6) { G.V = Vmin * 0.6; G.v = Math.abs(G.v) * 0.3; }
+  }
+  G.h.push([G.t, potG(G.T, G.V, 0.5 * G.M * G.v * G.v), G.scree]); if (G.h.length > 2000) G.h.shift();
+}
+
+// ---------------------------------------------------------------- 3. changement d'état (eau)
+const E = { P0: 1.013e5, T0: 385, x: 0.2, marche: true, dh: 40.7e3, Teb0: 373.15, sl: 70, n: 1 };
+const gl = (T) => -E.sl * (T - E.Teb0);                                    // J/mol (origine arbitraire)
+const dg = (T) => E.dh * (1 - T / E.Teb0) + R * T * Math.log(E.P0 / 1.013e5);   // g_v − g_l
+const gv = (T) => gl(T) + dg(T);
+const Teb = () => E.dh / (E.dh / E.Teb0 - R * Math.log(E.P0 / 1.013e5));
+function pasE(dt) { if (!E.marche) return; const d = dg(E.T0); E.x = Math.max(0, Math.min(1, E.x - dt * 0.6 * Math.tanh(d / 300))); }
+
+// ---------------------------------------------------------------- interface
+const panneau = document.getElementById("panneau");
+entete(panneau, "Potentiels thermodynamiques");
+el("div", { class: "note", html: "Chap. T2 — Potentiels thermodynamiques" }, panneau);
+el("div", { class: "info", html: "Un <b>potentiel thermodynamique</b> 𝓛 d'un système est une fonction qui <b>diminue au cours de toute évolution spontanée</b> et qui est <b>minimale à l'équilibre</b>. Exemple mécanique: l'énergie potentielle d'un point en évolution conservative (avec frottement, il s'arrête au minimum)." }, panneau);
+radios(panneau, "Situation", ["Système isolé: −S", "Monotherme et monobare: G* (ou F*)", "Changement d'état de l'eau: G"], 0,
+  (o, i) => { p.mode = i; blocs.forEach((b, k) => b.style.display = k === i ? "" : "none"); });
+const blocs = [0, 1, 2].map(() => el("div", null, panneau));
+blocs[1].style.display = blocs[2].style.display = "none";
+// ---- 1
+{
+  const b = blocs[0];
+  el("div", { class: "info", html: "Deux gaz parfaits séparés par un <b>piston diatherme mobile</b>, dans une enceinte rigide et calorifugée: le système est isolé.<br>" +
+    "S<sub>éch</sub> = 0, donc <b>Δ(−S) = −S<sub>créée</sub> ≤ 0</b>: la néguentropie −S est un potentiel thermodynamique.<br>" +
+    "À l'équilibre (S maximale à U fixé): <b>T<sub>1</sub> = T<sub>2</sub> et P<sub>1</sub> = P<sub>2</sub></b>." }, b);
+  const s = section(b, "Réglages");
+  curseur(s, { label: "n<sub>1</sub> (mol)", min: 0.2, max: 3, val: I.n1, pas: 0.1, dec: 1, onchange: (v) => { I.n1 = v; initI(); } });
+  curseur(s, { label: "n<sub>2</sub> (mol)", min: 0.2, max: 3, val: I.n2, pas: 0.1, dec: 1, onchange: (v) => { I.n2 = v; initI(); } });
+  curseur(s, { label: "Position initiale du piston x<sub>0</sub>/L", min: 0.1, max: 0.9, val: I.x0, pas: 0.01, dec: 2, onchange: (v) => { I.x0 = v; initI(); } });
+  curseur(s, { label: "Frottement du piston (kg/s)", min: 100, max: 8000, val: I.lam, pas: 100, dec: 0, onchange: (v) => { I.lam = v; } });
+  const bt = boutons(s);
+  I.bouton = bouton(bt, "▶ Libérer le piston", () => { I.marche = !I.marche; });
+  bouton(bt, "⟲ Réinitialiser", () => { I.marche = false; initI(); });
+  el("div", { class: "note", html: "Le frottement dissipe l'énergie cinétique du piston dans les gaz: c'est la source d'entropie créée." }, s);
+  I.sortie = el("div", { class: "info" }, section(b, "État"));
+}
+// ---- 2
+{
+  const b = blocs[1];
+  el("div", { class: "info", html: "Gaz parfait (n = 1 mol) dans un cylindre fermé par un piston (frottement), au contact d'un <b>thermostat T<sub>0</sub></b> et sous la <b>pression extérieure P<sub>0</sub></b>; seul le travail des forces de pression intervient.<br>" +
+    "Avec ΔU + ΔE<sub>c</sub> = −P<sub>0</sub> ΔV + Q et ΔS = Q/T<sub>0</sub> + S<sub>créée</sub>:<br><b>Δ(U + E<sub>c</sub> − T<sub>0</sub> S + P<sub>0</sub> V) = −T<sub>0</sub> S<sub>créée</sub> ≤ 0</b>.<br>" +
+    "<b>G* = U − T<sub>0</sub> S + P<sub>0</sub> V</b> est un potentiel thermodynamique; ce n'est pas une fonction d'état (il contient T<sub>0</sub> et P<sub>0</sub>, grandeurs de l'extérieur).<br>" +
+    "Piston bloqué (évolution isochore): <b>F* = U − T<sub>0</sub> S</b>." }, b);
+  const s = section(b, "Réglages");
+  curseur(s, { label: "Température du thermostat T<sub>0</sub> (K)", min: 200, max: 550, val: G.T0, pas: 5, dec: 0, onchange: (v) => { G.T0 = v; carteCle = ""; } });
+  curseur(s, { label: "Pression extérieure P<sub>0</sub> (bar)", min: 0.5, max: 3, val: 1, pas: 0.05, dec: 2, onchange: (v) => { G.P0 = v * 1e5; carteCle = ""; } });
+  curseur(s, { label: "Conductance thermique des parois (W/K)", min: 1, max: 40, val: G.K, pas: 1, dec: 0, onchange: (v) => { G.K = v; } });
+  curseur(s, { label: "Frottement du piston (kg/s)", min: 50, max: 3000, val: G.lam, pas: 50, dec: 0, onchange: (v) => { G.lam = v; } });
+  cases(s, null, [["Piston bloqué (évolution isochore: potentiel F*)", false]], (i, v) => { G.bloque = v; G.v = 0; carteCle = ""; G.h = []; G.t = 0; G.scree = 0; });
+  const bt = boutons(s);
+  G.bouton = bouton(bt, "▶ Laisser évoluer", () => { G.marche = !G.marche; });
+  bouton(bt, "⟲ État initial", () => { Object.assign(G, { T: 520, V: 0.012, v: 0, marche: false, h: [], t: 0, scree: 0 }); });
+  el("div", { class: "note", html: "Cliquer sur la carte pour choisir l'état initial (T, V), puis laisser évoluer: la trajectoire descend toujours la « pente » de G*." }, s);
+  G.sortie = el("div", { class: "info" }, section(b, "État"));
+}
+// ---- 3
+{
+  const b = blocs[2];
+  el("div", { class: "info", html: "Une mole d'eau sous P<sub>0</sub>, au contact d'un thermostat T<sub>0</sub>: <b>G est un potentiel thermodynamique</b> (évolution isotherme, isobare, travail des seules forces de pression).<br>" +
+    "Avec une fraction x vaporisée: <b>G = n[(1 − x) g<sub>ℓ</sub> + x g<sub>v</sub>]</b>, fonction affine de x: le minimum est en x = 0 si g<sub>ℓ</sub> &lt; g<sub>v</sub>, en x = 1 si g<sub>v</sub> &lt; g<sub>ℓ</sub>.<br>" +
+    "La phase stable est celle de plus faible enthalpie libre molaire; les deux phases coexistent si <b>g<sub>ℓ</sub> = g<sub>v</sub></b>, ce qui définit T<sub>éb</sub>(P<sub>0</sub>)." }, b);
+  const s = section(b, "Réglages");
+  E.cT = curseur(s, { label: "Température du thermostat T<sub>0</sub> (K)", min: 320, max: 430, val: E.T0, pas: 0.5, dec: 1, onchange: (v) => { E.T0 = v; } });
+  curseur(s, { label: "Pression P<sub>0</sub> (bar)", min: 0.1, max: 4, val: 1.013, pas: 0.01, dec: 2, onchange: (v) => { E.P0 = v * 1e5; } });
+  const bt = boutons(s);
+  bouton(bt, "T<sub>0</sub> = T<sub>éb</sub>(P<sub>0</sub>)", () => E.cT.set(Math.round(Teb() * 2) / 2));
+  bouton(bt, "x = 0,5", () => { E.x = 0.5; });
+  el("div", { class: "note", html: "Modèle: vapeur assimilée à un gaz parfait (g<sub>v</sub> = g<sub>v</sub>° + RT ln(P/P°)), Δ<sub>vap</sub>h = 40,7 kJ/mol supposée constante, g<sub>ℓ</sub> indépendant de P." }, s);
+  E.sortie = el("div", { class: "info" }, section(b, "État"));
+}
+radios(panneau, "Gaz", ["Monoatomique (C<sub>V,m</sub> = 3R/2)", "Diatomique (C<sub>V,m</sub> = 5R/2)"], 0, (o, i) => { p.cvR = i ? 2.5 : 1.5; initI(); carteCle = ""; });
+curseur(section(panneau, null), { label: "Vitesse de l'animation", min: 0.1, max: 3, val: 1, pas: 0.1, onchange: (v) => { p.vitesse = v; } });
+
+// ---------------------------------------------------------------- outils de dessin
+function graphe(ctx, Z, xmin, xmax, ymin, ymax, titre, xlab) {
+  const x0 = Z.x + 56, x1 = Z.x + Z.w - 22, y0 = Z.y + 30, y1 = Z.y + Z.h - 34;
+  const X = (u) => x0 + (x1 - x0) * (u - xmin) / (xmax - xmin), Y = (v) => y1 - (y1 - y0) * (v - ymin) / (ymax - ymin);
+  ctx.save(); ctx.strokeStyle = nc("#333"); ctx.lineWidth = 1.2; ctx.strokeRect(x0, y0, x1 - x0, y1 - y0); ctx.restore();
+  txt(ctx, x0, y0 - 10, titre, "#333", "bold 13px system-ui", "g");
+  if (xlab) txt(ctx, x1, y1 + 27, xlab, "#333", "italic 14px 'Times New Roman', serif", "d");
+  return { X, Y, x0, x1, y0, y1, clip: () => { ctx.save(); ctx.beginPath(); ctx.rect(x0, y0, x1 - x0, y1 - y0); ctx.clip(); } };
+}
+function graduations(ctx, g, xs, ys, fx, fy) {
+  for (const u of xs) { seg(ctx, [g.X(u), g.y1], [g.X(u), g.y1 + 4], "#333", 1); txt(ctx, g.X(u), g.y1 + 16, fx(u), "#333", "11px system-ui"); }
+  for (const v of ys) { seg(ctx, [g.x0 - 4, g.Y(v)], [g.x0, g.Y(v)], "#333", 1); txt(ctx, g.x0 - 6, g.Y(v) + 4, fy(v), "#333", "11px system-ui", "d"); }
+}
+function couleurT(T) {            // bleu (froid) -> rouge (chaud)
+  const u = Math.max(0, Math.min(1, (T - 150) / 500));
+  return "rgb(" + Math.round(70 + 185 * u) + "," + Math.round(110 + 40 * Math.sin(Math.PI * u)) + "," + Math.round(230 - 190 * u) + ")";
+}
+function rectGaz(ctx, x, y, w, h, T) { ctx.save(); ctx.globalAlpha = 0.45; ctx.fillStyle = nc(couleurT(T)); ctx.fillRect(x, y, w, h); ctx.restore(); }
+function piston(ctx, x, y, w, h) { ctx.save(); ctx.fillStyle = nc("#888"); ctx.fillRect(x, y, w, h); ctx.strokeStyle = nc("#333"); ctx.strokeRect(x, y, w, h); ctx.restore(); }
+const cv = canevas(document.getElementById("z_vue"), () => {});
+const bar = (P) => fmt(P / 1e5, 3) + " bar";
+
+// ---------------------------------------------------------------- 1. dessin
+function dessinerI() {
+  const ctx = cv.ctx, W = cv.w, H = cv.h;
+  const S = { x: 0, y: 0, w: W, h: H * 0.36 }, G1 = { x: 0, y: H * 0.36, w: W / 2, h: H * 0.64 }, G2 = { x: W / 2, y: H * 0.36, w: W / 2, h: H * 0.64 };
+  const T = TI(), P1 = I.n1 * R * T / (I.A * I.x), P2 = I.n2 * R * T / (I.A * (I.L - I.x));
+  const cx0 = S.x + 60, cx1 = S.x + S.w - 60, cy0 = S.y + 50, cy1 = S.y + S.h - 30, Lp = cx1 - cx0, xp = cx0 + Lp * I.x;
+  ctx.save(); ctx.fillStyle = nc("#d7c9a8"); ctx.fillRect(cx0 - 12, cy0 - 12, Lp + 24, cy1 - cy0 + 24); ctx.restore();
+  rectGaz(ctx, cx0, cy0, xp - cx0, cy1 - cy0, T); rectGaz(ctx, xp, cy0, cx1 - xp, cy1 - cy0, T);
+  piston(ctx, xp - 5, cy0, 10, cy1 - cy0);
+  txt(ctx, (cx0 + xp) / 2, (cy0 + cy1) / 2 - 8, "n_1 = " + fmt(I.n1, 1) + " mol", "#333", "bold 14px system-ui");
+  txt(ctx, (cx0 + xp) / 2, (cy0 + cy1) / 2 + 14, "P_1 = " + bar(P1), COUL.P, "13px system-ui");
+  txt(ctx, (xp + cx1) / 2, (cy0 + cy1) / 2 - 8, "n_2 = " + fmt(I.n2, 1) + " mol", "#333", "bold 14px system-ui");
+  txt(ctx, (xp + cx1) / 2, (cy0 + cy1) / 2 + 14, "P_2 = " + bar(P2), COUL.P, "13px system-ui");
+  txt(ctx, S.x + 16, S.y + 26, "Enceinte rigide et calorifugée (système isolé) — piston diatherme — T = " + fmt(T, 1) + " K", "#333", "bold 13px system-ui", "g");
+  // −S(x) à énergie totale fixée (piston immobile)
+  const xs = [], Tf = I.U / ((I.n1 + I.n2) * p.cvR * R);
+  let mn = Infinity, mx = -Infinity;
+  for (let i = 1; i < 200; i++) { const x = 0.03 + (I.L - 0.06) * i / 200, v = -SI(x, Tf); xs.push([x, v]); mn = Math.min(mn, v); mx = Math.max(mx, v); }
+  const g = graphe(ctx, G1, 0, 1, mn - 0.05 * (mx - mn), mn + 0.6 * (mx - mn), "Néguentropie −S en fonction de x/L (piston immobile, même énergie)", "x/L");
+  graduations(ctx, g, [0, 0.25, 0.5, 0.75, 1], [], (u) => fmt(u, 2), () => "");
+  g.clip(); trace(ctx, xs.map(([x, v]) => [g.X(x), g.Y(v)]), COUL.G, 2.6); ctx.restore();
+  const xeq = I.n1 / (I.n1 + I.n2);
+  seg(ctx, [g.X(xeq), g.y0], [g.X(xeq), g.y1], "#2e7d32", 1.2, [4, 4]); txt(ctx, g.X(xeq) + 4, g.y1 - 8, "équilibre: P_1 = P_2", "#2e7d32", "12px system-ui", "g");
+  point(ctx, [g.X(I.x), Math.max(g.y0, g.Y(-SI(I.x, T)))], "", "#111", 0, 0, 5.5);
+  // S(t)
+  const S0 = I.h.length ? I.h[0][1] : SI(I.x, T), Sf = SI(xeq, Tf);
+  const tm = Math.max(4, I.t);
+  const g2 = graphe(ctx, G2, 0, tm, -0.05, 1.1, "−S(t) − (−S_{eq}) (unités de S_{eq} − S_0)", "t (s)");
+  graduations(ctx, g2, [0, tm / 2, tm], [0, 1], (u) => fmt(u, 1), (v) => fmt(v, 0));
+  const d = Math.max(1e-9, Sf - S0);
+  g2.clip(); trace(ctx, I.h.map(([t, s]) => [g2.X(t), g2.Y((Sf - s) / d)]), COUL.G, 2.4); ctx.restore();
+  txt(ctx, g2.x1 - 6, g2.y0 + 18, "décroissance monotone: S_{créée} ≥ 0", COUL.S, "bold 12px system-ui", "d");
+  I.bouton.innerHTML = I.marche ? "⏸ Pause" : "▶ Libérer le piston";
+  I.sortie.innerHTML = "S − S<sub>0</sub> = S<sub>créée</sub> = <b>" + fmt(SI(I.x, T) - S0, 3) + " J/K</b> (valeur finale: " + fmt(Sf - S0, 3) + " J/K)<br>" +
+    "x/L = " + fmt(I.x, 3) + " → x<sub>éq</sub>/L = n<sub>1</sub>/(n<sub>1</sub> + n<sub>2</sub>) = " + fmt(xeq, 3);
+}
+
+// ---------------------------------------------------------------- 2. dessin
+let carte = null, carteCle = "";
+function dessinerG() {
+  const ctx = cv.ctx, W = cv.w, H = cv.h, cote = W > H * 1.1;
+  const S = cote ? { x: 0, y: 0, w: W * 0.32, h: H * 0.55 } : { x: 0, y: 0, w: W * 0.4, h: H * 0.4 };
+  const M = cote ? { x: W * 0.32, y: 0, w: W * 0.68, h: H * 0.62 } : { x: W * 0.4, y: 0, w: W * 0.6, h: H * 0.4 };
+  const Gt = cote ? { x: 0, y: H * 0.55, w: W * 0.32, h: H * 0.45 } : { x: 0, y: H * 0.4, w: W, h: H * 0.3 };
+  const Gs = cote ? { x: W * 0.32, y: H * 0.62, w: W * 0.68, h: H * 0.38 } : { x: 0, y: H * 0.7, w: W, h: H * 0.3 };
+  // schéma du cylindre (vertical, piston en haut)
+  const cx = S.x + S.w / 2, larg = S.w * 0.36, yb = S.y + S.h - 30, ht = (S.h - 110) * (G.V / Vmax), yp = yb - ht;
+  ctx.save(); ctx.fillStyle = nc("rgba(230,126,34,0.15)"); ctx.fillRect(cx - larg / 2 - 22, S.y + 48, larg + 44, S.h - 70); ctx.restore();
+  txt(ctx, cx, S.y + 44, "thermostat T_0 = " + fmt(G.T0, 0) + " K", "#e67e22", "bold 12px system-ui");
+  rectGaz(ctx, cx - larg / 2, yp, larg, ht, G.T);
+  ctx.save(); ctx.strokeStyle = nc("#333"); ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(cx - larg / 2, S.y + 58); ctx.lineTo(cx - larg / 2, yb); ctx.lineTo(cx + larg / 2, yb); ctx.lineTo(cx + larg / 2, S.y + 58); ctx.stroke(); ctx.restore();
+  piston(ctx, cx - larg / 2, yp - 10, larg, 10);
+  if (G.bloque) { seg(ctx, [cx - larg / 2 - 10, yp - 14], [cx - larg / 2 + 6, yp - 14], "#c62828", 3); seg(ctx, [cx + larg / 2 - 6, yp - 14], [cx + larg / 2 + 10, yp - 14], "#c62828", 3); }
+  else for (const dx of [-0.3, 0, 0.3]) fleche(ctx, cx + dx * larg, yp - 40, cx + dx * larg, yp - 14, COUL.P, 2);
+  txt(ctx, cx + larg / 2 + 6, yp - 30, G.bloque ? "bloqué" : "P_0", G.bloque ? "#c62828" : COUL.P, "bold 13px system-ui", "g");
+  txt(ctx, cx, yb - ht / 2 + 5, "T = " + fmt(G.T, 0) + " K", "#333", "bold 13px system-ui");
+  txt(ctx, S.x + 14, S.y + 22, "P = " + bar(G.n * R * G.T / G.V) + "   V = " + fmt(G.V * 1e3, 1) + " L", "#333", "bold 13px system-ui", "g");
+  // carte de G*(T, V)
+  const g = graphe(ctx, M, Vmin * 1e3, Vmax * 1e3, Tmin, Tmax, (G.bloque ? "F* = U − T_0 S" : "G* = U − T_0 S + P_0 V") + " dans le plan (V, T) — plus foncé = plus faible", "V (L)");
+  const cle = [g.x1 - g.x0, g.y1 - g.y0, G.T0, G.P0, G.bloque, p.cvR, NEON_SOMBRE].join();
+  if (cle !== carteCle) {
+    const nx = 240, ny = 165, off = document.createElement("canvas"); off.width = nx; off.height = ny;
+    const oc = off.getContext("2d"), im = oc.createImageData(nx, ny), vals = [];
+    const Teq = G.T0, Veq = G.n * R * G.T0 / G.P0, ref = potG(Teq, G.bloque ? 0.03 : Veq);
+    for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+      const V = Vmin + (Vmax - Vmin) * (i + 0.5) / nx, T = Tmax - (Tmax - Tmin) * (j + 0.5) / ny;
+      let d = potG(T, V) - (G.bloque ? potG(Teq, V) : ref); if (G.bloque) d = potG(T, V) - potG(Teq, V);
+      const u = Math.max(0, Math.min(1, Math.log10(1 + Math.max(0, d) / 20) / 3.2)), k = 4 * (j * nx + i);
+      const bande = (Math.log10(1 + Math.max(0, d) / 20) * 6) % 1 < 0.11;
+      if (NEON_SOMBRE) { im.data[k] = 30 + 200 * u; im.data[k + 1] = 20 + 90 * u * u; im.data[k + 2] = 60 + 140 * (1 - u); im.data[k + 3] = bande ? 255 : 200; if (bande) { im.data[k] = im.data[k + 1] = im.data[k + 2] = 200; } }
+      else { im.data[k] = 120 + 135 * u; im.data[k + 1] = 70 + 180 * u; im.data[k + 2] = 150 + 100 * u; im.data[k + 3] = 255; if (bande) { im.data[k] = im.data[k + 1] = im.data[k + 2] = 90; } }
+    }
+    oc.putImageData(im, 0, 0); carte = off; carteCle = cle;
+  }
+  ctx.save(); ctx.imageSmoothingEnabled = true; ctx.drawImage(carte, g.x0, g.y0, g.x1 - g.x0, g.y1 - g.y0); ctx.restore();
+  graduations(ctx, g, [10, 20, 30, 40, 50, 60], [200, 300, 400, 500, 600], (u) => String(u), (v) => String(v));
+  txt(ctx, g.x0 - 8, g.y0 - 10, "", "#333", "12px system-ui");
+  txt(ctx, g.x0 + 4, g.y0 + 16, "T (K)", "#fff", "italic bold 13px system-ui", "g");
+  // équilibre
+  const Veq = G.n * R * G.T0 / G.P0;
+  if (!G.bloque) { point(ctx, [g.X(Veq * 1e3), g.Y(G.T0)], "", "#2e7d32", 0, 0, 6); txt(ctx, g.X(Veq * 1e3) + 12, g.Y(G.T0) + 22, "équilibre: T = T_0, P = P_0", "#2e7d32", "bold 13px system-ui", "g"); }
+  else seg(ctx, [g.x0, g.Y(G.T0)], [g.x1, g.Y(G.T0)], "#2e7d32", 1.5, [5, 4]);
+  g.clip(); trace(ctx, G.h.length ? [[g.X(G.h0V * 1e3), g.Y(G.h0T)]].concat(trajet.map(([V, T]) => [g.X(V * 1e3), g.Y(T)])) : [], "#f9a825", 2.8); ctx.restore();
+  point(ctx, [g.X(G.V * 1e3), g.Y(G.T)], "", "#c62828", 0, 0, 6);
+  zoneCarte = g;
+  // G*(t)
+  const tm = Math.max(5, G.t), vals = G.h.map((e) => e[1]), g0 = vals.length ? Math.max(...vals) : 0, g1 = vals.length ? Math.min(...vals) : -1;
+  const gt = graphe(ctx, Gt, 0, tm, g1 - 0.05 * (g0 - g1 + 1), g0 + 0.05 * (g0 - g1 + 1), (G.bloque ? "F*" : "G*") + "(t) (J)", "t (s)");
+  graduations(ctx, gt, [0, tm / 2, tm], [], (u) => fmt(u, 0), () => "");
+  gt.clip(); trace(ctx, G.h.map(([t, v]) => [gt.X(t), gt.Y(v)]), COUL.G, 2.4); ctx.restore();
+  if (vals.length) txt(ctx, gt.x1 - 4, gt.y0 + 16, "Δ = " + fmt(vals[vals.length - 1] - vals[0], 0) + " J", COUL.G, "bold 12px system-ui", "d");
+  // S créée
+  const sm = Math.max(0.1, ...G.h.map((e) => e[2]));
+  const gs = graphe(ctx, Gs, 0, tm, 0, sm * 1.1, "Entropie créée S_{créée}(t) (J/K) — Δ" + (G.bloque ? "F*" : "G*") + " = −T_0 S_{créée}", "t (s)");
+  graduations(ctx, gs, [0, tm / 2, tm], [0, sm], (u) => fmt(u, 0), (v) => fmt(v, 2));
+  gs.clip(); trace(ctx, G.h.map(([t, , s]) => [gs.X(t), gs.Y(s)]), COUL.cree, 2.4); ctx.restore();
+  G.bouton.innerHTML = G.marche ? "⏸ Pause" : "▶ Laisser évoluer";
+  const pot = potG(G.T, G.V, 0.5 * G.M * G.v * G.v);
+  G.sortie.innerHTML = (G.bloque ? "F*" : "G*") + " = " + fmt(pot, 0) + " J (origine arbitraire)<br>S<sub>créée</sub> = " + fmt(G.scree, 3) + " J/K, −T<sub>0</sub> S<sub>créée</sub> = " + fmt(-G.T0 * G.scree, 0) + " J" +
+    (G.h.length ? "<br>Δ" + (G.bloque ? "F*" : "G*") + " depuis le départ: " + fmt(pot - G.h0pot, 0) + " J" : "") +
+    "<br>État final attendu: T = T<sub>0</sub>" + (G.bloque ? " (V inchangé)" : ", P = P<sub>0</sub>, V = nRT<sub>0</sub>/P<sub>0</sub> = " + fmt(Veq * 1e3, 1) + " L");
+}
+let zoneCarte = null, trajet = [];
+const pasGorig = pasG;
+function pasGtrace(dt) {
+  if (G.marche && !G.h.length) { G.h0V = G.V; G.h0T = G.T; G.h0pot = potG(G.T, G.V, 0); trajet = []; }
+  pasGorig(dt);
+  if (G.marche) { trajet.push([G.V, G.T]); if (trajet.length > 2000) trajet.shift(); }
+}
+cv.cv.addEventListener("pointerdown", (e) => {
+  if (p.mode !== 1 || !zoneCarte) return;
+  const r = cv.cv.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top, g = zoneCarte;
+  if (x < g.x0 || x > g.x1 || y < g.y0 || y > g.y1) return;
+  G.V = (Vmin + (Vmax - Vmin) * (x - g.x0) / (g.x1 - g.x0)); G.T = Tmax - (Tmax - Tmin) * (y - g.y0) / (g.y1 - g.y0);
+  Object.assign(G, { v: 0, h: [], t: 0, scree: 0, marche: true }); trajet = [];
+});
+
+// ---------------------------------------------------------------- 3. dessin
+function dessinerE() {
+  const ctx = cv.ctx, W = cv.w, H = cv.h;
+  const S = { x: 0, y: 0, w: W * 0.3, h: H }, G1 = { x: W * 0.3, y: 0, w: W * 0.7, h: H * 0.55 }, G2 = { x: W * 0.3, y: H * 0.55, w: W * 0.7, h: H * 0.45 };
+  // récipient: liquide en bas, vapeur au-dessus (volumes non à l'échelle)
+  const cx = S.x + S.w / 2, larg = S.w * 0.5, yb = S.y + S.h - 60, yh = S.y + 90, hl = (yb - yh) * 0.5 * (1 - E.x);
+  ctx.save(); ctx.fillStyle = nc("rgba(230,126,34,0.15)"); ctx.fillRect(cx - larg / 2 - 22, yh - 30, larg + 44, yb - yh + 52); ctx.restore();
+  ctx.save(); ctx.globalAlpha = 0.35; ctx.fillStyle = nc(COUL.vap); ctx.fillRect(cx - larg / 2, yh, larg, yb - yh - hl); ctx.restore();
+  ctx.save(); ctx.globalAlpha = 0.6; ctx.fillStyle = nc(COUL.eau); ctx.fillRect(cx - larg / 2, yb - hl, larg, hl); ctx.restore();
+  ctx.save(); ctx.strokeStyle = nc("#333"); ctx.lineWidth = 3; ctx.strokeRect(cx - larg / 2, yh, larg, yb - yh); ctx.restore();
+  for (const dx of [-0.3, 0, 0.3]) fleche(ctx, cx + dx * larg, yh - 34, cx + dx * larg, yh - 4, COUL.P, 2);
+  txt(ctx, cx, yh - 42, "P_0 = " + bar(E.P0), COUL.P, "bold 13px system-ui");
+  txt(ctx, cx, yb + 24, "thermostat T_0 = " + fmt(E.T0, 1) + " K", "#e67e22", "bold 13px system-ui");
+  if (hl > 18) txt(ctx, cx, yb - hl / 2 + 5, "liquide", "#fff", "bold 13px system-ui");
+  txt(ctx, cx, yh + 22, "vapeur", "#333", "bold 13px system-ui");
+  txt(ctx, S.x + 14, S.y + 26, "x = " + fmt(E.x, 2) + " (fraction vaporisée)", "#333", "bold 14px system-ui", "g");
+  // g_l(T) et g_v(T)
+  const Te = Teb(), T0 = 320, T1 = 430;
+  const lims = [gl(T0), gl(T1), gv(T0), gv(T1)], ymin = Math.min(...lims), ymax = Math.max(...lims);
+  const g = graphe(ctx, G1, T0, T1, ymin, ymax, "Enthalpies libres molaires sous P_0 (kJ/mol, origine arbitraire)", "T (K)");
+  graduations(ctx, g, [320, 340, 360, 380, 400, 420], [], (u) => String(u), () => "");
+  const pl = [], pv = []; for (let i = 0; i <= 100; i++) { const T = T0 + (T1 - T0) * i / 100; pl.push([g.X(T), g.Y(gl(T))]); pv.push([g.X(T), g.Y(gv(T))]); }
+  g.clip(); trace(ctx, pl, COUL.eau, 2.6); trace(ctx, pv, COUL.vap, 2.6, [7, 4]); ctx.restore();
+  txt(ctx, g.X(T0 + 6), g.Y(gl(T0 + 6)) - 10, "g_ℓ(T)", COUL.eau, "bold 13px system-ui", "g");
+  txt(ctx, g.X(T0 + 6), g.Y(gv(T0 + 6)) + 18, "g_v(T, P_0)", "#607d8b", "bold 13px system-ui", "g");
+  if (Te > T0 && Te < T1) { seg(ctx, [g.X(Te), g.y0], [g.X(Te), g.y1], "#2e7d32", 1.3, [4, 4]); txt(ctx, g.X(Te) + 5, g.y1 - 8, "T_{éb}(P_0) = " + fmt(Te, 1) + " K", "#2e7d32", "bold 12px system-ui", "g"); }
+  seg(ctx, [g.X(E.T0), g.y0], [g.X(E.T0), g.y1], "#e67e22", 1.6);
+  point(ctx, [g.X(E.T0), g.Y(gl(E.T0))], "", COUL.eau, 0, 0, 5); point(ctx, [g.X(E.T0), g.Y(gv(E.T0))], "", "#607d8b", 0, 0, 5);
+  // G(x)
+  const Gl = gl(E.T0), Gv = gv(E.T0), a = Math.min(Gl, Gv), b = Math.max(Gl, Gv), m = Math.max(50, b - a);
+  const g2 = graphe(ctx, G2, 0, 1, a - 0.2 * m, b + 0.2 * m, "G(x) = n[(1 − x) g_ℓ + x g_v] à T_0 et P_0 (kJ)", "x");
+  graduations(ctx, g2, [0, 0.25, 0.5, 0.75, 1], [], (u) => fmt(u, 2), () => "");
+  trace(ctx, [[g2.X(0), g2.Y(Gl)], [g2.X(1), g2.Y(Gv)]], COUL.G, 2.8);
+  point(ctx, [g2.X(E.x), g2.Y(Gl + E.x * (Gv - Gl))], "", "#111", 0, 0, 6);
+  const d = Gv - Gl;
+  txt(ctx, g2.x1 - 6, g2.y0 + 18, Math.abs(d) < 15 ? "g_ℓ ≈ g_v: G indépendant de x, coexistence des deux phases" : d > 0 ? "g_ℓ < g_v: G minimal en x = 0, l'eau se condense" : "g_v < g_ℓ: G minimal en x = 1, l'eau se vaporise", COUL.G, "bold 13px system-ui", "d");
+  E.sortie.innerHTML = "T<sub>éb</sub>(P<sub>0</sub>) = <b>" + fmt(Te, 1) + " K</b> (" + fmt(Te - 273.15, 1) + " °C)<br>g<sub>v</sub> − g<sub>ℓ</sub> = Δ<sub>vap</sub>h (1 − T/T<sub>éb</sub>°) + RT ln(P<sub>0</sub>/P°) = <b>" + fmt(d / 1000, 2) + " kJ/mol</b><br>" +
+    (Math.abs(d) < 15 ? "Équilibre liquide-vapeur: x quelconque." : d > 0 ? "Phase stable: liquide." : "Phase stable: vapeur.");
+}
+
+// ---------------------------------------------------------------- boucle
+boucle((dt) => {
+  dt *= p.vitesse;
+  if (p.mode === 0) pasI(dt); else if (p.mode === 1) pasGtrace(dt); else pasE(dt);
+  cv.effacer("#fff");
+  if (p.mode === 0) dessinerI(); else if (p.mode === 1) dessinerG(); else dessinerE();
+});
+</script>
+<script src="mobile.js"></script>
+</body>
+</html>
