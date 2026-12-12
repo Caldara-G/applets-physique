@@ -36,7 +36,7 @@ const COUPLES = [
   { k: "i2", ox: "I₂", red: "I⁻", E0: 0.54, n: 2, m: 0, type: "sol", eta: 0.03, coul: [150, 75, 20] },
   { k: "br", ox: "Br₂", red: "Br⁻", E0: 1.09, n: 2, m: 0, type: "sol", eta: 0.08, coul: [190, 90, 30] },
   { k: "hq", ox: "quinone", red: "hydroquinone", E0: 0.70, n: 2, m: 2, type: "sol", eta: 0.08, coul: [200, 170, 90] },
-  { k: "ce", ox: "Ce⁴⁺", red: "Ce³⁺", E0: 1.44, n: 1, m: 0, type: "sol", eta: 0.28, coul: [235, 200, 30] },
+  { k: "ce", ox: "Ce⁴⁺", red: "Ce³⁺", E0: 1.44, n: 1, m: 0, type: "sol", eta: 0.16, coul: [235, 200, 30] },
   { k: "mno4", ox: "MnO₄⁻", red: "Mn²⁺", E0: 1.51, n: 5, m: 8, type: "sol", eta: 0.45, coul: [130, 30, 150] },
   { k: "cr", ox: "Cr₂O₇²⁻", red: "Cr³⁺", E0: 1.33, n: 6, m: 14, type: "sol", eta: 0.5, coul: [230, 120, 20] },
   { k: "cl", ox: "Cl₂", red: "Cl⁻", E0: 1.36, n: 2, m: 0, type: "gaz", eta: 0.12, coul: [200, 230, 120] },
@@ -51,7 +51,7 @@ const COUPLES = [
 const CPL = {}; COUPLES.forEach(c => CPL[c.k] = c);
 // électrodes de travail: surpotentiels seuils de l'eau (réduction, oxydation), du dioxygène dissous, métal éventuel
 const METAUX = {
-  Pt: { nom: "platine", hRed: -0.05, oOx: 0.50, o2: -0.30, met: null, coul: ["#f4f6f9", "#b9c0ca"] },
+  Pt: { nom: "platine", hRed: -0.05, oOx: 0.68, o2: -0.30, met: null, coul: ["#f4f6f9", "#b9c0ca"] },
   Au: { nom: "or", hRed: -0.22, oOx: 0.55, o2: -0.45, met: null, coul: ["#ffe58a", "#c9a227"] },
   C: { nom: "graphite", hRed: -0.55, oOx: 0.60, o2: -0.60, met: null, coul: ["#6a6f77", "#2b2e33"] },
   Cu: { nom: "cuivre", hRed: -0.45, oOx: 0.5, o2: -0.55, met: "cu", coul: ["#f0a070", "#9a4a22"] },
