@@ -1,0 +1,648 @@
+<!doctype html>
+<html lang="fr" data-domaine="chimie">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Conductimétrie et spectrophotométrie — MP* Malherbe</title>
+<link rel="stylesheet" href="outils.css">
+<link rel="stylesheet" href="domaines.css">
+<style>
+#z_mont { flex: 0 0 min(460px, 40%); background: linear-gradient(180deg, #f6f8fb 0%, #e8edf3 100%); }
+table.gamme input { width: 64px; font: inherit; font-size: 12px; padding: 1px 3px; border: 1px solid #c9cfd8; border-radius: 3px; text-align: right; }
+table.gamme td, table.gamme th { padding: 2px 4px; }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="principal"></div>
+  <div id="panneau"></div>
+</div>
+<script src="outils.js"></script>
+<script>
+"use strict";
+// =================================================================== couleurs (CIE 1931, approximation de Wyman et al.)
+function g3(l, m, s1, s2) { const t = (l - m) / (l < m ? s1 : s2); return Math.exp(-0.5 * t * t); }
+function cmf(l) {
+  return [1.056 * g3(l, 599.8, 37.9, 31.0) + 0.362 * g3(l, 442.0, 16.0, 26.7) - 0.065 * g3(l, 501.1, 20.4, 26.2),
+    0.821 * g3(l, 568.8, 46.9, 40.5) + 0.286 * g3(l, 530.9, 16.3, 31.1),
+    1.217 * g3(l, 437.0, 11.8, 36.0) + 0.681 * g3(l, 459.0, 26.0, 13.8)];
+}
+const gam = c => { c = Math.max(0, Math.min(1, c)); return 255 * (c <= 0.0031308 ? 12.92 * c : 1.055 * Math.pow(c, 1 / 2.4) - 0.055); };
+function xyz2rgb([X, Y, Z]) {
+  return [gam(3.2406 * X - 1.5372 * Y - 0.4986 * Z), gam(-0.9689 * X + 1.8758 * Y + 0.0415 * Z), gam(0.0557 * X - 0.2040 * Y + 1.0570 * Z)].map(Math.round);
+}
+let BLANC = [0, 0, 0];
+for (let l = 380; l <= 780; l += 2) { const c = cmf(l); BLANC[0] += c[0]; BLANC[1] += c[1]; BLANC[2] += c[2]; }
+/** Couleur perçue d'une solution d'absorbance A(λ) (fonction) en lumière blanche. */
+function couleurTransmise(Afun, facteur) {
+  let X = 0, Y = 0, Z = 0;
+  for (let l = 380; l <= 780; l += 2) { const c = cmf(l), T = Math.pow(10, -facteur * Afun(l)); X += c[0] * T; Y += c[1] * T; Z += c[2] * T; }
+  return xyz2rgb([X / BLANC[1] * 0.95, Y / BLANC[1] * 0.95, Z / BLANC[1] * 0.95].map((v, i) => v * [0.9505, 1, 1.089][i] / (BLANC[i] / BLANC[1])));
+}
+function couleurLambda(l) {
+  const c = cmf(l); let r = 3.2406 * c[0] - 1.5372 * c[1] - 0.4986 * c[2], g = -0.9689 * c[0] + 1.8758 * c[1] + 0.0415 * c[2], b = 0.0557 * c[0] - 0.2040 * c[1] + 1.0570 * c[2];
+  const m = Math.max(r, g, b, 1e-9); r = Math.max(0, r / m); g = Math.max(0, g / m); b = Math.max(0, b / m);
+  const att = l < 420 ? 0.3 + 0.7 * (l - 380) / 40 : l > 700 ? 0.3 + 0.7 * (780 - l) / 80 : 1;
+  return [r, g, b].map(v => Math.round(255 * Math.pow(v * att, 0.8)));
+}
+const rgb = c => "rgb(" + c.join(",") + ")";
+
+// =================================================================== conductimétrie
+// conductivités molaires ioniques limites (mS·m²/mol), pour l'ion (charge comprise)
+const LAMBDA = { "H₃O⁺": 35.0, "HO⁻": 19.9, "Na⁺": 5.01, "K⁺": 7.35, "Cl⁻": 7.63, "CH₃COO⁻": 4.09, "NH₄⁺": 7.34, "Ag⁺": 6.19, "NO₃⁻": 7.14, "Ba²⁺": 12.7, "SO₄²⁻": 16.0 };
+const COUL_ION = { "H₃O⁺": "#e53935", "HO⁻": "#1e88e5", "Na⁺": "#8e24aa", "K⁺": "#5e35b1", "Cl⁻": "#43a047", "CH₃COO⁻": "#fb8c00", "NH₄⁺": "#6d4c41", "Ag⁺": "#78909c", "NO₃⁻": "#00897b", "Ba²⁺": "#c0ca33", "SO₄²⁻": "#f4511e" };
+const TITRAGES = [
+  { k: "hcl", nom: "Acide chlorhydrique par la soude", titrant: "soude (Na⁺ + HO⁻)", ca: 0.01, cb: 0.1, v0: 20, reac: "H₃O⁺ + HO⁻ → 2 H₂O" },
+  { k: "ach", nom: "Acide éthanoïque par la soude", titrant: "soude (Na⁺ + HO⁻)", ca: 0.01, cb: 0.1, v0: 20, reac: "CH₃COOH + HO⁻ → CH₃COO⁻ + H₂O" },
+  { k: "mel", nom: "Mélange HCl + acide éthanoïque par la soude", titrant: "soude (Na⁺ + HO⁻)", ca: 0.01, ca2: 0.01, cb: 0.1, v0: 20, reac: "d'abord H₃O⁺ + HO⁻, puis CH₃COOH + HO⁻" },
+  { k: "nh4", nom: "Chlorure d'ammonium par la soude", titrant: "soude (Na⁺ + HO⁻)", ca: 0.01, cb: 0.1, v0: 20, reac: "NH₄⁺ + HO⁻ → NH₃ + H₂O" },
+  { k: "agcl", nom: "Ions chlorure par le nitrate d'argent (précipitation)", titrant: "nitrate d'argent (Ag⁺ + NO₃⁻)", ca: 0.01, cb: 0.1, v0: 20, reac: "Ag⁺ + Cl⁻ → AgCl(s)" },
+  { k: "baso4", nom: "Ions sulfate par le chlorure de baryum (précipitation)", titrant: "chlorure de baryum (Ba²⁺ + 2 Cl⁻)", ca: 0.005, cb: 0.05, v0: 20, reac: "Ba²⁺ + SO₄²⁻ → BaSO₄(s)" }
+];
+const C = {
+  t: 0, ca: 0.01, ca2: 0.01, cb: 0.1, v0: 20, eau: 0, V: 0, pts: [], correction: false, contrib: true, z1: [0, 0], z2: [0, 0], vMax: 20, fit: false
+};
+/** Concentrations (mol/L) des ions dans le bécher pour un volume versé V (mL). */
+function compo(V) {
+  const T = TITRAGES[C.t], Vt = (C.v0 + C.eau + V) / 1000, na = C.ca * C.v0 / 1000, nb = C.cb * V / 1000, n2 = (T.k === "mel" ? C.ca2 : 0) * C.v0 / 1000;
+  const ions = {};
+  const Kw = 1e-14;
+  const pHsolve = (fixe, acides) => {   // fixe: charge positive des ions forts (mol/L); acides: [{tot, Ka, charge du conjugué}]
+    let a = -15, b = 1;
+    for (let k = 0; k < 80; k++) {
+      const m = (a + b) / 2, h = Math.pow(10, m);
+      let q = h - Kw / h + fixe;
+      for (const ac of acides) { const fb = ac.Ka / (ac.Ka + h); q += ac.type === "acide" ? -ac.tot * fb : ac.tot * (1 - fb); }
+      if (q > 0) b = m; else a = m;
+    }
+    return Math.pow(10, (a + b) / 2);
+  };
+  if (T.k === "hcl" || T.k === "ach" || T.k === "mel" || T.k === "nh4") {
+    const Na = nb / Vt;
+    let Cl = 0, acides = [];
+    if (T.k === "hcl") Cl = na / Vt;
+    if (T.k === "mel") { Cl = na / Vt; acides.push({ tot: n2 / Vt, Ka: Math.pow(10, -4.76), type: "acide" }); }
+    if (T.k === "ach") acides.push({ tot: na / Vt, Ka: Math.pow(10, -4.76), type: "acide" });
+    let NH4tot = 0;
+    if (T.k === "nh4") { Cl = na / Vt; NH4tot = na / Vt; acides.push({ tot: NH4tot, Ka: Math.pow(10, -9.25), type: "cation" }); }
+    const h = pHsolve(Na - Cl, acides);
+    ions["H₃O⁺"] = h; ions["HO⁻"] = Kw / h; ions["Na⁺"] = Na; if (Cl) ions["Cl⁻"] = Cl;
+    if (T.k === "ach" || T.k === "mel") { const tot = acides[0].tot, Ka = acides[0].Ka; ions["CH₃COO⁻"] = tot * Ka / (Ka + h); }
+    if (T.k === "nh4") ions["NH₄⁺"] = NH4tot * h / (h + Math.pow(10, -9.25));
+    ions.pH = -Math.log10(h);
+  } else if (T.k === "agcl") {
+    const Ag = nb / Vt, Cl = na / Vt, Ks = 1.8e-10;
+    let x = 0; if (Ag * Cl > Ks) { const s = Ag + Cl; x = (s - Math.sqrt(s * s - 4 * (Ag * Cl - Ks))) / 2; }
+    ions["Na⁺"] = Cl; ions["NO₃⁻"] = Ag; ions["Ag⁺"] = Ag - x; ions["Cl⁻"] = Cl - x; ions.precip = x;
+  } else {
+    const Ba = nb / Vt, SO4 = na / Vt, Ks = 1.1e-10;
+    let x = 0; if (Ba * SO4 > Ks) { const s = Ba + SO4; x = (s - Math.sqrt(s * s - 4 * (Ba * SO4 - Ks))) / 2; }
+    ions["Na⁺"] = 2 * SO4; ions["Cl⁻"] = 2 * Ba; ions["Ba²⁺"] = Ba - x; ions["SO₄²⁻"] = SO4 - x; ions.precip = x;
+  }
+  return ions;
+}
+/** Conductivité (S/m) et contributions. */
+function sigma(V) {
+  const ions = compo(V), parts = {};
+  let s = 0;
+  for (const k in LAMBDA) if (ions[k] !== undefined) { const v = LAMBDA[k] * 1e-3 * ions[k] * 1000; parts[k] = v; s += v; }
+  return { s, parts, ions };
+}
+const VE = () => { const T = TITRAGES[C.t]; return (C.ca + (T.k === "mel" ? C.ca2 : 0)) * C.v0 / C.cb; };
+
+// =================================================================== spectrophotométrie
+const ESPECES = [
+  { k: "mno4", nom: "Permanganate de potassium", mere: 5e-4, pics: [[526, 2400, 11], [546, 2350, 11], [507, 1650, 12], [565, 1250, 12], [490, 600, 14], [311, 1800, 25]] },
+  { k: "e131", nom: "Bleu patenté V (E131)", mere: 1e-5, pics: [[638, 106000, 26], [600, 30000, 30], [410, 9000, 30]] },
+  { k: "e102", nom: "Tartrazine (E102)", mere: 4e-5, pics: [[427, 26000, 42], [258, 15000, 30]] },
+  { k: "cv", nom: "Cristal violet", mere: 1e-5, pics: [[590, 87000, 30], [545, 32000, 28], [300, 15000, 30]] },
+  { k: "cu", nom: "Sulfate de cuivre", mere: 0.1, pics: [[810, 12, 140]] },
+  { k: "cunh3", nom: "Complexe tétraammine cuivre(II)", mere: 0.02, pics: [[605, 52, 95]] },
+  { k: "i3", nom: "Diiode (I₃⁻ dans KI)", mere: 2e-4, pics: [[353, 26000, 28], [288, 40000, 22], [440, 900, 60]] },
+  { k: "fescn", nom: "Thiocyanatofer(III) FeSCN²⁺", mere: 2e-4, pics: [[460, 4700, 55]] }
+];
+const SP = { esp: 0, lambda: 526, mode: "spectre", blanc: true, lumiereParasite: true, cuve: 1, gamme: [0.2, 0.4, 0.6, 0.8, 1.0], ptsC: [], inconnu: null, Ainc: null, Csel: 0.5 };
+const eps = (e, l) => e.pics.reduce((s, [m, a, w]) => s + a * Math.exp(-0.5 * ((l - m) / w) ** 2), 0);
+function absorbance(e, Cc, l, bruit) {
+  let A = eps(e, l) * Cc * SP.cuve;
+  if (SP.lumiereParasite) { const T = Math.pow(10, -A); A = -Math.log10((T + 0.004) / 1.004); }
+  if (!SP.blanc) A += 0.06 + 0.03 * Math.sin(l / 37);
+  if (bruit) A += (Math.random() - 0.5) * 0.004;
+  return A;
+}
+function nouvelInconnu() { SP.inconnu = ESPECES[SP.esp].mere * (0.25 + 0.65 * Math.random()); SP.Ainc = null; }
+
+// =================================================================== cinétique
+const CINE = [
+  { k: "cv", nom: "Cristal violet + HO⁻ (décoloration)", esp: 3, lam: 590, kref: 0.21, Ea: 60e3, ordre: "1 par rapport au cristal violet (HO⁻ en excès)", c0: 1e-5, cx: 0.05, nomx: "[HO⁻]₀" },
+  { k: "i3", nom: "I⁻ + S₂O₈²⁻ → I₂ (coloration)", esp: 6, lam: 440, kref: 0.012, Ea: 52e3, ordre: "1 par rapport à S₂O₈²⁻ (I⁻ en excès)", c0: 1e-3, cx: 0.5, nomx: "[I⁻]₀" }
+];
+const K = { r: 0, T: 25, cx: 0.05, t: 0, run: false, acc: 10, pts: [], vue: "A", dernier: -1 };
+function kApp() { const R = CINE[K.r], k = R.kref * Math.exp(-R.Ea / 8.314 * (1 / (273.15 + K.T) - 1 / 298.15)); return k * K.cx; }
+function AdeT(t) {
+  const R = CINE[K.r], e = ESPECES[R.esp], kp = kApp();
+  if (R.k === "cv") return absorbance(e, R.c0 * Math.exp(-kp * t), R.lam, true);
+  // I₂ formé (sous forme I₃⁻), réactif limitant S₂O₈²⁻
+  return absorbance(e, R.c0 * (1 - Math.exp(-kp * t)), R.lam, true);
+}
+
+// =================================================================== interface
+const principal = document.getElementById("principal");
+const panneau = document.getElementById("panneau");
+const ligne = el("div", { class: "ligne-zones" }, principal);
+const zMont = zone(ligne, "Montage"); zMont.id = "z_mont";
+const zGr = zone(ligne, "");
+const titreGr = zGr.querySelector(".titre-zone") || el("div", { class: "titre-zone" }, zGr);
+entete(panneau, "Conductimétrie et spectrophotométrie");
+const ong = onglets(panneau, [["cond", "Conductimétrie"], ["spec", "Spectrophotométrie"], ["cine", "Suivi cinétique"]], "cond", k => { onglet = k; majOnglet(); });
+let onglet = "cond";
+
+// ---------- conductimétrie
+const pC = el("div", {}, panneau);
+let s = section(pC, "Titrage");
+liste(s, TITRAGES.map((t, i) => [String(i), t.nom]), "0", v => { C.t = +v; const T = TITRAGES[C.t]; cCa.fixer(T.ca, true); C.ca = T.ca; cCb.fixer(T.cb, true); C.cb = T.cb; cCa2.montrer(T.k === "mel"); C.ca2 = T.ca2 || 0; effacerC(); });
+const reacC = el("div", { class: "note", style: "margin-top:4px" }, s);
+const cCa = curseur(s, { nom: "Concentration à doser <i>C</i>", min: 0.001, max: 0.1, log: true, val: 0.01, unite: "mol/L", change: v => { C.ca = v; effacerC(); } });
+const cCa2 = curseur(s, { nom: "Concentration en CH₃COOH", min: 0.001, max: 0.1, log: true, val: 0.01, unite: "mol/L", change: v => { C.ca2 = v; effacerC(); } });
+cCa2.montrer(false);
+const cCb = curseur(s, { nom: "Concentration du titrant <i>C</i><sub>t</sub>", min: 0.01, max: 1, log: true, val: 0.1, unite: "mol/L", change: v => { C.cb = v; effacerC(); } });
+curseur(s, { nom: "Prise d'essai <i>V</i><sub>0</sub>", min: 5, max: 50, pas: 1, val: 20, unite: "mL", change: v => { C.v0 = v; effacerC(); } });
+curseur(s, { nom: "Eau distillée ajoutée", min: 0, max: 200, pas: 5, val: 0, unite: "mL", change: v => { C.eau = v; effacerC(); } });
+s = section(pC, "Burette");
+const bB = el("div", { class: "boutons" }, s);
+bouton(bB, "+ 0,2 mL", () => verser(0.2)); bouton(bB, "+ 0,5 mL", () => verser(0.5)); bouton(bB, "+ 1 mL", () => verser(1));
+const bAutoC = bouton(bB, "▶ Verser jusqu'à 2 V<sub>E</sub>", () => { autoC = !autoC; bAutoC.innerHTML = autoC ? "⏸ Arrêter" : "▶ Verser jusqu'à 2 V<sub>E</sub>"; }, "pri");
+bouton(bB, "Vider et recommencer", effacerC);
+s = section(pC, "Exploitation");
+caseACocher(s, "Corriger la dilution: tracer σ(V₀+V)/V₀", false, v => { C.correction = v; dessinerTout(); });
+caseACocher(s, "Contributions des ions (théorie)", true, v => { C.contrib = v; dessinerTout(); });
+caseACocher(s, "Droites de régression (deux zones)", false, v => { C.fit = v; zonesBox.style.display = v ? "" : "none"; dessinerTout(); });
+const zonesBox = el("div", { style: "display:none" }, s);
+const cZ1a = curseur(zonesBox, { nom: "Zone 1: début", min: 0, max: 40, pas: 0.1, val: 0, unite: "mL", change: v => { C.z1[0] = v; dessinerTout(); } });
+const cZ1b = curseur(zonesBox, { nom: "Zone 1: fin", min: 0, max: 40, pas: 0.1, val: 0, unite: "mL", change: v => { C.z1[1] = v; dessinerTout(); } });
+const cZ2a = curseur(zonesBox, { nom: "Zone 2: début", min: 0, max: 40, pas: 0.1, val: 0, unite: "mL", change: v => { C.z2[0] = v; dessinerTout(); } });
+const cZ2b = curseur(zonesBox, { nom: "Zone 2: fin", min: 0, max: 40, pas: 0.1, val: 0, unite: "mL", change: v => { C.z2[1] = v; dessinerTout(); } });
+const infoC = el("div", { class: "info" }, s);
+s = section(pC, "Comprendre");
+comprendre(s, "Loi de Kohlrausch", "Pour une solution diluée, σ = Σ λ<sub>i</sub> [X<sub>i</sub>], avec λ<sub>i</sub> la conductivité molaire ionique (concentrations en mol/m³). H₃O⁺ et HO⁻ conduisent beaucoup mieux que les autres ions (mécanisme de Grotthuss).<br><table class='t'>" + Object.keys(LAMBDA).map(k => "<tr><td>" + k + "</td><td>" + fmt(LAMBDA[k], 3) + " mS·m²·mol⁻¹</td></tr>").join("") + "</table>");
+comprendre(s, "Interpréter les pentes", "Avant l'équivalence, on remplace un ion par un autre (par exemple H₃O⁺ par Na⁺): la pente dépend de la différence de leurs conductivités. Après l'équivalence, on ajoute simplement des ions du titrant: la pente est positive. L'équivalence est à l'intersection des deux droites.");
+comprendre(s, "Pourquoi diluer ou corriger?", "L'ajout de titrant dilue la solution: les portions ne sont des droites que si le volume versé reste faible devant V₀ (titrant concentré) ou si l'on trace σ(V₀+V)/V₀. On ajoute souvent un grand volume d'eau distillée au départ.");
+comprendre(s, "Le conductimètre", "La cellule (deux plaques de platine de surface S distantes de ℓ) mesure une conductance G = σ S/ℓ: l'appareil, étalonné avec une solution de KCl de conductivité connue, affiche directement σ. Il travaille en courant alternatif pour éviter l'électrolyse.");
+
+// ---------- spectrophotométrie
+const pS = el("div", { style: "display:none" }, panneau);
+s = section(pS, "Solution");
+liste(s, ESPECES.map((e, i) => [String(i), e.nom]), "0", v => { SP.esp = +v; const e = ESPECES[SP.esp]; SP.lambda = lambdaMax(e); cLam.fixer(SP.lambda, true); SP.ptsC = []; nouvelInconnu(); majGamme(); dessinerTout(); });
+const cSel = curseur(s, { nom: "Concentration dans la cuve (en part de la solution mère)", min: 0.02, max: 2, pas: 0.01, val: 0.5, change: v => { SP.Csel = v; dessinerTout(); } });
+const infoMere = el("div", { class: "note" }, s);
+s = section(pS, "Spectrophotomètre");
+const cLam = curseur(s, { nom: "Longueur d'onde λ", min: 300, max: 900, pas: 1, val: 526, unite: "nm", change: v => { SP.lambda = v; dessinerTout(); } });
+const bL = el("div", { class: "boutons" }, s);
+bouton(bL, "Aller à λ<sub>max</sub>", () => { SP.lambda = lambdaMax(ESPECES[SP.esp]); cLam.fixer(SP.lambda, true); dessinerTout(); });
+const cbBlanc = caseACocher(s, "Blanc fait avec le solvant", true, v => { SP.blanc = v; dessinerTout(); });
+caseACocher(s, "Lumière parasite (écart à la linéarité aux fortes absorbances)", true, v => { SP.lumiereParasite = v; dessinerTout(); });
+s = section(pS, "Graphique");
+const rVueS = radios(s, "vueS", [["spectre", "Spectre d'absorption A(λ)"], ["etal", "Courbe d'étalonnage A = f(C)"]], "spectre", v => { SP.mode = v; dessinerTout(); });
+s = section(pS, "Gamme étalon et dosage");
+el("div", { class: "note", html: "Solutions filles (fraction de la solution mère), mesurées à la longueur d'onde choisie:" , style: "font-style:normal"}, s);
+const tGamme = el("table", { class: "t gamme" }, s);
+const bG = el("div", { class: "boutons" }, s);
+bouton(bG, "Mesurer toute la gamme", () => { SP.ptsC = SP.gamme.map(f => [f * ESPECES[SP.esp].mere, absorbance(ESPECES[SP.esp], f * ESPECES[SP.esp].mere, SP.lambda, true)]); SP.mode = "etal"; rVueS.fixer("etal"); dessinerTout(); }, "pri");
+bouton(bG, "Mesurer la solution inconnue", () => { SP.Ainc = absorbance(ESPECES[SP.esp], SP.inconnu, SP.lambda, true); SP.mode = "etal"; rVueS.fixer("etal"); dessinerTout(); });
+bouton(bG, "Nouvelle inconnue", () => { nouvelInconnu(); dessinerTout(); });
+const infoS = el("div", { class: "info" }, s);
+s = section(pS, "Comprendre");
+comprendre(s, "Loi de Beer-Lambert", "<i>A</i> = log(<i>I</i><sub>0</sub>/<i>I</i>) = ε(λ) ℓ <i>C</i>, avec ε le coefficient d'absorption molaire (L·mol⁻¹·cm⁻¹) et ℓ la longueur de la cuve. Elle n'est vérifiée que pour des solutions diluées et une lumière monochromatique.");
+comprendre(s, "Choisir la longueur d'onde", "On se place au maximum d'absorption λ<sub>max</sub>: la sensibilité est maximale et A varie peu si λ est un peu décalée (tangente horizontale).");
+comprendre(s, "Couleur et absorption", "Une solution a la couleur <b>complémentaire</b> de celle qu'elle absorbe: le permanganate absorbe le vert et paraît violet, la tartrazine absorbe le bleu-violet et paraît jaune.");
+comprendre(s, "Le blanc", "On règle A = 0 avec une cuve remplie de solvant: on élimine ainsi l'absorption de la cuve, du solvant et la réflexion sur les parois. Sans blanc, toutes les absorbances sont décalées.");
+comprendre(s, "Domaine de linéarité", "Aux fortes absorbances (A &gt; 1,5 environ), la lumière parasite du monochromateur fait plafonner la mesure: la courbe d'étalonnage s'incurve. Il faut diluer.");
+
+// ---------- cinétique
+const pK = el("div", { style: "display:none" }, panneau);
+s = section(pK, "Réaction");
+liste(s, CINE.map((r, i) => [String(i), r.nom]), "0", v => { K.r = +v; K.cx = CINE[K.r].cx; cCx.fixer(K.cx, true); reinitK(); });
+const noteK = el("div", { class: "note", style: "margin-top:4px" }, s);
+const cCx = curseur(s, { nom: "Réactif en excès", min: 0.005, max: 1, log: true, val: 0.05, unite: "mol/L", change: v => { K.cx = v; reinitK(); } });
+curseur(s, { nom: "Température", min: 10, max: 50, pas: 1, val: 25, unite: "°C", change: v => { K.T = v; reinitK(); } });
+curseur(s, { nom: "Accélération du temps", min: 1, max: 50, pas: 1, val: 10, unite: "×", change: v => { K.acc = v; } });
+const bK = el("div", { class: "boutons" }, s);
+const bGoK = bouton(bK, "▶ Mélanger et lancer", () => { if (!K.run && K.t > 0 && !K.pause) reinitK(); K.run = !K.run; K.pause = !K.run; bGoK.innerHTML = K.run ? "⏸ Pause" : "▶ Reprendre"; }, "pri");
+bouton(bK, "Recommencer", reinitK);
+s = section(pK, "Exploitation");
+radios(s, "vueK", [["A", "A en fonction de t"], ["ln", "Test d'ordre 1: ln|A − A∞| en fonction de t"], ["inv", "Test d'ordre 2: 1/|A − A∞| en fonction de t"]], "A", v => { K.vue = v; dessinerTout(); });
+const infoK = el("div", { class: "info" }, s);
+s = section(pK, "Comprendre");
+comprendre(s, "Dégénérescence de l'ordre", "Le second réactif est introduit en large excès: sa concentration reste quasi constante et la loi de vitesse se réduit à <i>v</i> = <i>k</i>' [R]<sup>α</sup> avec <i>k</i>' = <i>k</i> [excès]<sup>β</sup>. En changeant la concentration de l'excès, on peut déterminer β.");
+comprendre(s, "Méthode intégrale", "Pour un ordre 1, ln[R] est une fonction affine du temps de pente −<i>k</i>'. Comme <i>A</i> est proportionnelle à la concentration de l'espèce colorée, on trace ln|<i>A</i> − <i>A</i><sub>∞</sub>|. Pour un ordre 2, c'est 1/[R] qui est affine.");
+comprendre(s, "Loi d'Arrhenius", "<i>k</i> = <i>A</i> exp(−<i>E</i><sub>a</sub>/<i>RT</i>): recommencer à plusieurs températures et tracer ln <i>k</i>' en fonction de 1/<i>T</i> pour obtenir l'énergie d'activation.");
+
+function majOnglet() {
+  pC.style.display = onglet === "cond" ? "" : "none"; pS.style.display = onglet === "spec" ? "" : "none"; pK.style.display = onglet === "cine" ? "" : "none";
+  titreGr.textContent = onglet === "cond" ? "Conductivité en fonction du volume versé" : onglet === "spec" ? (SP.mode === "spectre" ? "Spectre d'absorption" : "Courbe d'étalonnage") : "Suivi cinétique";
+  zMont.querySelector(".titre-zone").textContent = onglet === "cond" ? "Titrage conductimétrique" : onglet === "spec" ? "Spectrophotomètre" : "Spectrophotomètre en mode cinétique";
+  dessinerTout();
+}
+function lambdaMax(e) { let lb = 400, am = -1; for (let l = 380; l <= 900; l++) { const a = eps(e, l); if (a > am) { am = a; lb = l; } } return lb; }
+function majGamme() {
+  tGamme.innerHTML = "<tr><th>Fille</th><th>fraction</th><th>C (mol/L)</th></tr>";
+  SP.gamme.forEach((fr, i) => {
+    const tr = el("tr", {}, tGamme);
+    el("td", { text: "S" + (i + 1) }, tr);
+    const td = el("td", {}, tr), inp = el("input", { type: "text", value: String(fr).replace(".", ",") }, td);
+    const tc = el("td", { text: sci(fr * ESPECES[SP.esp].mere, 3) }, tr);
+    inp.addEventListener("change", () => { const x = lireNombre(inp.value); if (x > 0) { SP.gamme[i] = x; tc.textContent = sci(x * ESPECES[SP.esp].mere, 3); SP.ptsC = []; dessinerTout(); } });
+  });
+}
+majGamme(); nouvelInconnu();
+
+// =================================================================== conductimétrie: actions
+let autoC = false, gouttes = [];
+function verser(dv) {
+  C.V = Math.round((C.V + dv) * 100) / 100;
+  const sg = sigma(C.V).s * (1 + (Math.random() - 0.5) * 0.004);
+  C.pts.push([C.V, sg]);
+  gouttes.push({ y: 0, v: 0 });
+  majZonesAuto(); dessinerTout();
+}
+function effacerC() {
+  C.V = 0; C.pts = [[0, sigma(0).s]]; autoC = false; bAutoC.innerHTML = "▶ Verser jusqu'à 2 V<sub>E</sub>";
+  C.vMax = Math.max(10, Math.ceil(2.2 * VE()));
+  [cZ1a, cZ1b, cZ2a, cZ2b].forEach(c => { c.el.querySelector("input[type=range]"); });
+  majZonesAuto(true); dessinerTout();
+}
+function majZonesAuto(force) {
+  const ve = VE();
+  if (force || C.z1[1] === 0) { C.z1 = [0, 0.8 * ve]; C.z2 = [1.2 * ve, 2 * ve]; }
+  if (TITRAGES[C.t].k === "mel") { const v1 = C.ca * C.v0 / C.cb; C.z1 = [0, 0.8 * v1]; C.z2 = [1.15 * ve, 2 * ve]; }
+  cZ1a.fixer(C.z1[0], true); cZ1b.fixer(C.z1[1], true); cZ2a.fixer(C.z2[0], true); cZ2b.fixer(C.z2[1], true);
+}
+function regression(pts) {
+  const n = pts.length; if (n < 2) return null;
+  let sx = 0, sy = 0, sxx = 0, sxy = 0, syy = 0;
+  pts.forEach(([x, y]) => { sx += x; sy += y; sxx += x * x; sxy += x * y; syy += y * y; });
+  const d = n * sxx - sx * sx; if (Math.abs(d) < 1e-30) return null;
+  const a = (n * sxy - sx * sy) / d, b = (sy - a * sx) / n;
+  const r2 = (n * sxy - sx * sy) ** 2 / (d * (n * syy - sy * sy) || 1);
+  const res = pts.reduce((q, [x, y]) => q + (y - a * x - b) ** 2, 0);
+  const sa = n > 2 ? Math.sqrt(res / (n - 2) * n / d) : 0, sb = n > 2 ? Math.sqrt(res / (n - 2) * sxx / d) : 0;
+  return { a, b, r2, sa, sb, n };
+}
+
+// =================================================================== dessin du montage
+const mont = canevas(zMont, (ctx, w, h) => { if (onglet === "cond") dessinCond(ctx, w, h); else dessinSpectro(ctx, w, h); });
+function bechier(ctx, x, y, w, h, coul, niveau) {
+  const yl = y + h * (1 - niveau);
+  const g = ctx.createLinearGradient(0, yl, 0, y + h);
+  g.addColorStop(0, "rgba(" + coul + ",0.55)"); g.addColorStop(1, "rgba(" + coul + ",0.8)");
+  ctx.fillStyle = g; ctx.beginPath(); ctx.moveTo(x + 3, yl); ctx.lineTo(x + w - 3, yl); ctx.lineTo(x + w - 3, y + h - 10); ctx.quadraticCurveTo(x + w - 3, y + h - 2, x + w - 12, y + h - 2); ctx.lineTo(x + 12, y + h - 2); ctx.quadraticCurveTo(x + 3, y + h - 2, x + 3, y + h - 10); ctx.closePath(); ctx.fill();
+  ctx.strokeStyle = "rgba(255,255,255,0.75)"; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.ellipse(x + w / 2, yl, w / 2 - 3, 4, 0, 0, 7); ctx.stroke();
+  ctx.strokeStyle = "rgba(120,140,165,0.9)"; ctx.lineWidth = 2.5;
+  ctx.beginPath(); ctx.moveTo(x - 5, y - 3); ctx.lineTo(x, y); ctx.lineTo(x, y + h - 12); ctx.quadraticCurveTo(x, y + h, x + 12, y + h); ctx.lineTo(x + w - 12, y + h); ctx.quadraticCurveTo(x + w, y + h, x + w, y + h - 12); ctx.lineTo(x + w, y); ctx.stroke();
+  ctx.strokeStyle = "rgba(255,255,255,0.7)"; ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(x + 8, y + 14); ctx.lineTo(x + 8, y + h - 20); ctx.stroke();
+}
+function dessinCond(ctx, w, h) {
+  const cx = w / 2, T = TITRAGES[C.t];
+  // potence et burette
+  const bx = cx + 10, btop = 40, bbas = h * 0.52, bw = 18;
+  ctx.fillStyle = "#9aa5b4"; ctx.fillRect(cx - 150, btop - 10, 8, h - btop - 30); ctx.fillRect(cx - 150, btop + 40, bx - cx + 150, 7);
+  ctx.fillStyle = "#4b5563"; ctx.fillRect(bx - 16, btop + 36, 32, 15);
+  const vmax = 25, Vb = Math.min(vmax, C.V % (vmax + 0.0001));
+  const frac = 1 - (C.V % vmax) / vmax;
+  // tube
+  let g = ctx.createLinearGradient(bx - bw / 2, 0, bx + bw / 2, 0); g.addColorStop(0, "rgba(200,215,230,0.6)"); g.addColorStop(0.5, "rgba(255,255,255,0.8)"); g.addColorStop(1, "rgba(190,205,222,0.6)");
+  ctx.fillStyle = g; ctx.fillRect(bx - bw / 2, btop, bw, bbas - btop);
+  const liq = btop + 8 + (1 - frac) * (bbas - btop - 20);
+  ctx.fillStyle = T.k === "agcl" ? "rgba(225,232,240,0.8)" : "rgba(200,220,245,0.85)"; ctx.fillRect(bx - bw / 2 + 2, liq, bw - 4, bbas - liq);
+  ctx.strokeStyle = "rgba(90,110,140,0.8)"; ctx.lineWidth = 1.2; ctx.strokeRect(bx - bw / 2, btop, bw, bbas - btop);
+  ctx.fillStyle = "#4b5563"; ctx.font = "9px system-ui"; ctx.textAlign = "right";
+  for (let k = 0; k <= 25; k++) { const y = btop + 8 + k / 25 * (bbas - btop - 20); ctx.fillRect(bx + bw / 2 - (k % 5 ? 4 : 8), y, k % 5 ? 4 : 8, 1); if (k % 5 === 0) ctx.fillText(k, bx - bw / 2 - 3, y + 3); }
+  // robinet et pointe
+  ctx.fillStyle = "#3b6ea5"; ctx.fillRect(bx - 14, bbas + 4, 28, 8); ctx.fillStyle = "rgba(200,215,230,0.9)"; ctx.fillRect(bx - 3, bbas, 6, 30);
+  ctx.beginPath(); ctx.moveTo(bx - 3, bbas + 30); ctx.lineTo(bx + 3, bbas + 30); ctx.lineTo(bx, bbas + 40); ctx.fill();
+  ctx.fillStyle = "#1e2733"; ctx.font = "600 11px system-ui"; ctx.textAlign = "left"; ctx.fillText(T.titrant, bx + bw / 2 + 12, btop + 70);
+  ctx.fillText("C = " + fmt(C.cb, 3) + " mol/L", bx + bw / 2 + 12, btop + 86);
+  // bécher
+  const bw2 = Math.min(w * 0.6, 240), bh2 = Math.min(h * 0.3, 190), bx2 = cx - bw2 / 2 + 20, by2 = h - bh2 - 60;
+  const Vtot = C.v0 + C.eau + C.V, niveau = Math.min(0.92, 0.25 + Vtot / 320);
+  const precip = T.k === "agcl" || T.k === "baso4" ? Math.min(1, (compo(C.V).precip || 0) / 0.005 * 6) : 0;
+  const coulSol = precip > 0 ? [235 - 15 * precip, 238 - 15 * precip, 242 - 12 * precip] : [205, 225, 245];
+  // agitateur
+  g = ctx.createLinearGradient(0, h - 58, 0, h - 18); g.addColorStop(0, "#e9edf2"); g.addColorStop(1, "#aab3bf");
+  ctx.fillStyle = g; rectArrondi(ctx, bx2 - 30, h - 58, bw2 + 60, 38, 8); ctx.fill();
+  bechier(ctx, bx2, by2, bw2, bh2, coulSol.join(","), niveau);
+  if (precip > 0) { ctx.fillStyle = "rgba(255,255,255," + (0.5 * precip) + ")"; for (let k = 0; k < 120 * precip; k++) { const px = bx2 + 8 + ((k * 73) % (bw2 - 16)), py = by2 + bh2 * (1 - niveau) + 6 + ((k * 37) % (bh2 * niveau - 12)); ctx.fillRect(px, py, 2, 2); } }
+  // gouttes
+  ctx.fillStyle = "rgba(120,160,220,0.9)";
+  gouttes.forEach(d => { ctx.beginPath(); ctx.ellipse(bx, bbas + 44 + d.y, 2.5, 3.5, 0, 0, 7); ctx.fill(); });
+  // cellule conductimétrique
+  const cx2 = bx2 + bw2 * 0.28, ctop = by2 - 70;
+  ctx.fillStyle = "#2b2f36"; ctx.fillRect(cx2 - 8, ctop - 30, 16, 50);
+  g = ctx.createLinearGradient(cx2 - 11, 0, cx2 + 11, 0); g.addColorStop(0, "rgba(190,205,220,0.85)"); g.addColorStop(0.5, "rgba(250,252,255,0.9)"); g.addColorStop(1, "rgba(185,200,218,0.85)");
+  ctx.fillStyle = g; ctx.fillRect(cx2 - 11, ctop + 20, 22, by2 + bh2 - 30 - ctop - 20);
+  ctx.fillStyle = "#c9ced6"; ctx.fillRect(cx2 - 9, by2 + bh2 - 60, 3, 26); ctx.fillRect(cx2 + 6, by2 + bh2 - 60, 3, 26);
+  ctx.fillStyle = "rgba(60,60,60,0.5)"; ctx.fillRect(cx2 - 9, by2 + bh2 - 60, 3, 26); ctx.fillRect(cx2 + 6, by2 + bh2 - 60, 3, 26);
+  // conductimètre
+  const mx = 18, my = h * 0.18, mw = Math.min(170, w * 0.36), mh = 92;
+  ctx.strokeStyle = "#333"; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.moveTo(cx2, ctop - 30); ctx.bezierCurveTo(cx2, ctop - 80, mx + mw / 2, my + mh + 60, mx + mw / 2, my + mh); ctx.stroke();
+  ctx.save(); ctx.shadowColor = "rgba(20,30,50,0.25)"; ctx.shadowBlur = 10; ctx.shadowOffsetY = 4;
+  g = ctx.createLinearGradient(0, my, 0, my + mh); g.addColorStop(0, "#f2f4f7"); g.addColorStop(1, "#d3d9e1");
+  ctx.fillStyle = g; rectArrondi(ctx, mx, my, mw, mh, 10); ctx.fill(); ctx.restore();
+  ctx.fillStyle = "#1e2733"; ctx.font = "700 10.5px system-ui"; ctx.textAlign = "left"; ctx.fillText("CONDUCTIMÈTRE", mx + 10, my + 16);
+  ctx.fillStyle = "#1b2a1b"; rectArrondi(ctx, mx + 10, my + 24, mw - 20, 40, 5); ctx.fill();
+  const sg = C.pts.length ? C.pts[C.pts.length - 1][1] : 0;
+  ctx.fillStyle = "#7dff9a"; ctx.font = "600 19px ui-monospace, Consolas, monospace"; ctx.textAlign = "right";
+  ctx.fillText((sg * 10).toFixed(sg * 10 < 10 ? 3 : 2).replace(".", ","), mx + mw - 54, my + 51);
+  ctx.font = "11px system-ui"; ctx.fillText("mS/cm", mx + mw - 14, my + 51);
+  ctx.fillStyle = "#4b5563"; ctx.font = "10px system-ui"; ctx.textAlign = "left"; ctx.fillText("25,0 °C   K = 1,00 cm⁻¹", mx + 10, my + 80);
+  // légende bécher
+  ctx.fillStyle = "#1e2733"; ctx.font = "600 11px system-ui"; ctx.textAlign = "center";
+  ctx.fillText("V₀ = " + fmt(C.v0, 3) + " mL" + (C.eau ? " + " + fmt(C.eau, 3) + " mL d'eau" : ""), bx2 + bw2 / 2, h - 66 - bh2 - 6);
+  ctx.fillText("V versé = " + C.V.toFixed(2).replace(".", ",") + " mL", bx + 70, bbas + 30);
+}
+function dessinSpectro(ctx, w, h) {
+  const e = ESPECES[SP.esp], l = onglet === "cine" ? CINE[K.r].lam : SP.lambda;
+  let Cc, A;
+  if (onglet === "cine") { A = K.pts.length ? K.pts[K.pts.length - 1][1] : AdeT(0); Cc = null; }
+  else { Cc = SP.Csel * e.mere; A = absorbance(e, Cc, l, false); }
+  const espV = onglet === "cine" ? ESPECES[CINE[K.r].esp] : e;
+  // boîtier
+  const x0 = 16, y0 = 50, W = w - 32, H = Math.min(h * 0.46, 300);
+  ctx.save(); ctx.shadowColor = "rgba(20,30,50,0.2)"; ctx.shadowBlur = 14; ctx.shadowOffsetY = 5;
+  let g = ctx.createLinearGradient(0, y0, 0, y0 + H); g.addColorStop(0, "#38404b"); g.addColorStop(1, "#20252c");
+  ctx.fillStyle = g; rectArrondi(ctx, x0, y0, W, H, 14); ctx.fill(); ctx.restore();
+  const yb = y0 + H * 0.45;
+  // lampe
+  const xl = x0 + 40;
+  g = ctx.createRadialGradient(xl, yb, 2, xl, yb, 30); g.addColorStop(0, "rgba(255,255,240,1)"); g.addColorStop(0.4, "rgba(255,240,200,0.7)"); g.addColorStop(1, "rgba(255,240,200,0)");
+  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(xl, yb, 30, 0, 7); ctx.fill();
+  ctx.fillStyle = "#fffbe6"; ctx.beginPath(); ctx.arc(xl, yb, 7, 0, 7); ctx.fill();
+  // faisceau blanc vers le réseau
+  const xr = x0 + W * 0.3;
+  ctx.fillStyle = "rgba(255,255,240,0.55)"; ctx.beginPath(); ctx.moveTo(xl + 8, yb - 3); ctx.lineTo(xr, yb - 6); ctx.lineTo(xr, yb + 6); ctx.lineTo(xl + 8, yb + 3); ctx.fill();
+  // réseau et éventail
+  ctx.save(); ctx.globalCompositeOperation = "lighter";
+  for (let ll = 380; ll <= 780; ll += 4) {
+    const a = (ll - 580) / 400 * 0.9, c = couleurLambda(ll);
+    ctx.strokeStyle = "rgba(" + c + ",0.5)"; ctx.lineWidth = 2.2;
+    ctx.beginPath(); ctx.moveTo(xr, yb); ctx.lineTo(xr + 70 * Math.cos(a), yb + 70 * Math.sin(a)); ctx.stroke();
+  }
+  ctx.restore();
+  ctx.fillStyle = "#9fb3c8"; ctx.fillRect(xr - 3, yb - 18, 6, 36);
+  // fente de sortie et faisceau monochromatique
+  const xf = xr + 70, cl = couleurLambda(Math.max(380, Math.min(780, l)));
+  ctx.fillStyle = "#11151a"; ctx.fillRect(xf - 2, yb - 40, 4, 34); ctx.fillRect(xf - 2, yb + 6, 4, 34);
+  const xc = x0 + W * 0.6, xd = x0 + W - 46;
+  const T = Math.pow(10, -A);
+  ctx.save(); ctx.globalCompositeOperation = "lighter";
+  ctx.fillStyle = l < 380 || l > 780 ? "rgba(160,160,200,0.35)" : "rgba(" + cl + ",0.85)";
+  ctx.fillRect(xf, yb - 4, xc - 18 - xf, 8);
+  ctx.fillStyle = l < 380 || l > 780 ? "rgba(160,160,200," + (0.35 * T) + ")" : "rgba(" + cl + "," + (0.85 * Math.max(0.03, T)) + ")";
+  ctx.fillRect(xc + 18, yb - 4, xd - xc - 18, 8);
+  ctx.restore();
+  // cuve
+  const col = couleurTransmise(ll => eps(espV, ll) * (onglet === "cine" ? concCine() : Cc), 1);
+  g = ctx.createLinearGradient(xc - 16, 0, xc + 16, 0); g.addColorStop(0, "rgba(" + col + ",0.95)"); g.addColorStop(0.5, "rgba(" + col + ",0.8)"); g.addColorStop(1, "rgba(" + col + ",0.95)");
+  ctx.fillStyle = "rgba(230,240,250,0.35)"; ctx.fillRect(xc - 18, yb - 50, 36, 92);
+  ctx.fillStyle = g; ctx.fillRect(xc - 16, yb - 36, 32, 76);
+  ctx.strokeStyle = "rgba(220,230,240,0.9)"; ctx.lineWidth = 1.5; ctx.strokeRect(xc - 18, yb - 50, 36, 92);
+  // détecteur
+  ctx.fillStyle = "#5a6470"; rectArrondi(ctx, xd, yb - 18, 20, 36, 4); ctx.fill();
+  ctx.fillStyle = "#1e2733"; ctx.fillRect(xd + 2, yb - 10, 4, 20);
+  // libellés
+  ctx.fillStyle = "#c6d1de"; ctx.font = "10.5px system-ui"; ctx.textAlign = "center";
+  ctx.fillText("lampe", xl, yb + 40); ctx.fillText("réseau", xr, yb + 40); ctx.fillText("fente", xf, yb + 50); ctx.fillText("cuve (ℓ = 1 cm)", xc, yb + 58); ctx.fillText("détecteur", xd + 10, yb + 40);
+  ctx.fillText("I₀", (xf + xc) / 2, yb - 12); ctx.fillText("I", (xc + xd) / 2, yb - 12);
+  // écran
+  const ex0 = x0 + 16, ey0 = y0 + H - 70;
+  ctx.fillStyle = "#0a1a24"; rectArrondi(ctx, ex0, ey0, W - 32, 54, 6); ctx.fill();
+  ctx.font = "600 17px ui-monospace, Consolas, monospace"; ctx.textAlign = "left"; ctx.fillStyle = "#59f0ff";
+  ctx.fillText("λ = " + Math.round(l) + " nm", ex0 + 12, ey0 + 23);
+  ctx.fillStyle = "#ffd36b"; ctx.fillText("A = " + (A < 0 ? "−" : "") + Math.abs(A).toFixed(3).replace(".", ","), ex0 + 12, ey0 + 45);
+  ctx.fillStyle = "#9fdcae"; ctx.textAlign = "right"; ctx.fillText("T = " + (100 * T).toFixed(1).replace(".", ",") + " %", ex0 + W - 44, ey0 + 34);
+  // tubes et grand bécher de la solution
+  const by = y0 + H + 30, bh = h - by - 26;
+  if (bh > 90) {
+    const n = onglet === "spec" ? SP.gamme.length : 0;
+    if (n) {
+      const tw = Math.min(34, (W - 140) / (n + 1) - 10);
+      SP.gamme.forEach((fr, i) => {
+        const tx = x0 + 20 + i * (tw + 14), cc = couleurTransmise(ll => eps(e, ll) * fr * e.mere, 1.2);
+        tube(ctx, tx, by + 10, tw, bh - 30, cc); ctx.fillStyle = "#334"; ctx.font = "11px system-ui"; ctx.textAlign = "center"; ctx.fillText("S" + (i + 1), tx + tw / 2, by + bh - 6);
+      });
+      const tx = x0 + 20 + n * (tw + 14) + 10, cc = couleurTransmise(ll => eps(e, ll) * SP.inconnu, 1.2);
+      tube(ctx, tx, by + 10, tw, bh - 30, cc); ctx.fillStyle = "#b71c1c"; ctx.font = "700 11px system-ui"; ctx.textAlign = "center"; ctx.fillText("?", tx + tw / 2, by + bh - 6);
+      // cercle chromatique
+      roue(ctx, x0 + W - 58, by + bh / 2 - 4, Math.min(52, bh / 2 - 8), l);
+    } else {
+      // cinétique: chronomètre
+      ctx.fillStyle = "#1e2733"; ctx.font = "700 30px ui-monospace, Consolas, monospace"; ctx.textAlign = "center";
+      const t = K.t; ctx.fillText(String(Math.floor(t / 60)).padStart(2, "0") + ":" + String(Math.floor(t % 60)).padStart(2, "0"), w / 2, by + bh / 2);
+      ctx.font = "12px system-ui"; ctx.fillStyle = "#5b6675"; ctx.fillText("temps écoulé depuis le mélange (accéléré ×" + K.acc + ")", w / 2, by + bh / 2 + 22);
+    }
+  }
+}
+function tube(ctx, x, y, w, h, c) {
+  ctx.fillStyle = "rgba(" + c + ",0.92)"; ctx.beginPath(); ctx.moveTo(x, y + h * 0.25); ctx.lineTo(x, y + h - w / 2); ctx.arc(x + w / 2, y + h - w / 2, w / 2, Math.PI, 0, true); ctx.lineTo(x + w, y + h * 0.25); ctx.closePath(); ctx.fill();
+  ctx.strokeStyle = "rgba(120,140,165,0.9)"; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x, y + h - w / 2); ctx.arc(x + w / 2, y + h - w / 2, w / 2, Math.PI, 0, true); ctx.lineTo(x + w, y); ctx.stroke();
+  ctx.strokeStyle = "rgba(255,255,255,0.7)"; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(x + 5, y + h * 0.3); ctx.lineTo(x + 5, y + h - w * 0.7); ctx.stroke();
+}
+function roue(ctx, cx, cy, r, l) {
+  for (let k = 0; k < 360; k += 3) {
+    const ll = 400 + (k / 360) * 300, a0 = (k - 90) * Math.PI / 180, a1 = (k + 4 - 90) * Math.PI / 180;
+    ctx.fillStyle = rgb(couleurLambda(ll)); ctx.beginPath(); ctx.moveTo(cx, cy); ctx.arc(cx, cy, r, a0, a1); ctx.closePath(); ctx.fill();
+  }
+  ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(cx, cy, r * 0.45, 0, 7); ctx.fill();
+  if (l >= 400 && l <= 700) {
+    const a = ((l - 400) / 300 * 360 - 90) * Math.PI / 180;
+    ctx.strokeStyle = "#1e2733"; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(cx + r * 0.5 * Math.cos(a), cy + r * 0.5 * Math.sin(a)); ctx.lineTo(cx - r * 0.5 * Math.cos(a), cy - r * 0.5 * Math.sin(a)); ctx.stroke();
+    ctx.fillStyle = "#1e2733"; ctx.beginPath(); ctx.arc(cx + r * 1.08 * Math.cos(a), cy + r * 1.08 * Math.sin(a), 3.5, 0, 7); ctx.fill();
+  }
+  ctx.fillStyle = "#4b5563"; ctx.font = "10px system-ui"; ctx.textAlign = "center"; ctx.fillText("absorbée ↔ perçue", cx, cy + r + 13);
+}
+function concCine() { const R = CINE[K.r], kp = kApp(); return R.k === "cv" ? R.c0 * Math.exp(-kp * K.t) : R.c0 * (1 - Math.exp(-kp * K.t)); }
+
+// =================================================================== graphes
+const G = Graphe({ xmin: 0, xmax: 1, ymin: 0, ymax: 1 });
+const graphe = canevas(zGr, (ctx, w, h) => { if (onglet === "cond") grCond(ctx, w, h); else if (onglet === "spec") grSpec(ctx, w, h); else grCine(ctx, w, h); });
+function grCond(ctx, w, h) {
+  const corr = V => C.correction ? (C.v0 + C.eau + V) / (C.v0 + C.eau) : 1;
+  const xs = [], ys = [], parts = {};
+  for (let k = 0; k <= 300; k++) { const V = C.vMax * k / 300, sg = sigma(V); xs.push(V); ys.push(sg.s * 10 * corr(V)); for (const i in sg.parts) (parts[i] = parts[i] || []).push(sg.parts[i] * 10 * corr(V)); }
+  G.xmin = 0; G.xmax = C.vMax; G.ymin = 0; G.ymax = Math.max(...ys, ...C.pts.map(p => p[1] * 10 * corr(p[0]))) * 1.12;
+  G.xlabel = "V (mL)"; G.ylabel = C.correction ? "σ (V₀+V)/V₀ (mS/cm)" : "σ (mS/cm)"; G.logx = G.logy = false;
+  G.cadre(ctx, w, h);
+  if (C.contrib) {
+    // aires empilées
+    let base = xs.map(() => 0);
+    Object.keys(parts).forEach(i => {
+      const top = base.map((b, k) => b + parts[i][k]);
+      G.clip(ctx); ctx.fillStyle = COUL_ION[i] + "30"; ctx.strokeStyle = COUL_ION[i] + "aa"; ctx.lineWidth = 1;
+      ctx.beginPath(); xs.forEach((x, k) => k ? ctx.lineTo(G.X(x), G.Y(top[k])) : ctx.moveTo(G.X(x), G.Y(top[k])));
+      for (let k = xs.length - 1; k >= 0; k--) ctx.lineTo(G.X(xs[k]), G.Y(base[k])); ctx.closePath(); ctx.fill();
+      ctx.beginPath(); xs.forEach((x, k) => k ? ctx.lineTo(G.X(x), G.Y(top[k])) : ctx.moveTo(G.X(x), G.Y(top[k]))); ctx.stroke(); ctx.restore();
+      base = top;
+    });
+    const L = Object.keys(parts).map(i => [i, COUL_ION[i]]);
+    G.legende(ctx, L, "gauche");
+  }
+  // équivalence théorique
+  const ve = VE();
+  ctx.strokeStyle = "#8a96a6"; ctx.setLineDash([4, 4]); ctx.lineWidth = 1;
+  if (ve < C.vMax) { ctx.beginPath(); ctx.moveTo(G.X(ve), G.y0); ctx.lineTo(G.X(ve), G.y1); ctx.stroke(); }
+  ctx.setLineDash([]);
+  // mesures
+  const P = C.pts.map(p => [p[0], p[1] * 10 * corr(p[0])]);
+  G.points(ctx, P.map(p => p[0]), P.map(p => p[1]), "#1e2733", 3.6, "croix");
+  // régressions
+  let html = "Volume versé: <b>" + fmt(C.V, 3) + " mL</b>, σ = <b>" + fmt(C.pts[C.pts.length - 1][1] * 10, 4) + " mS/cm</b>";
+  const ions = compo(C.V); if (ions.pH !== undefined) html += ", pH = " + fmt(ions.pH, 3);
+  if (C.fit) {
+    const r1 = regression(P.filter(p => p[0] >= C.z1[0] && p[0] <= C.z1[1])), r2 = regression(P.filter(p => p[0] >= C.z2[0] && p[0] <= C.z2[1]));
+    [[r1, "#1565c0", C.z1], [r2, "#c62828", C.z2]].forEach(([r, c, z]) => {
+      ctx.fillStyle = c + "0c"; ctx.fillRect(G.X(z[0]), G.y1, G.X(z[1]) - G.X(z[0]), G.y0 - G.y1);
+      ctx.fillStyle = c + "aa"; ctx.fillRect(G.X(z[0]), G.y0 - 6, G.X(z[1]) - G.X(z[0]), 6);
+      if (r) G.courbe(ctx, [0, C.vMax], [r.b, r.a * C.vMax + r.b], c, 1.8);
+    });
+    if (r1 && r2 && Math.abs(r1.a - r2.a) > 1e-12) {
+      const vE = (r2.b - r1.b) / (r1.a - r2.a);
+      G.points(ctx, [vE], [r1.a * vE + r1.b], "#2e7d32", 6);
+      // incertitude par Monte-Carlo sur les paramètres
+      let s1 = 0, s2 = 0; const N = 2000;
+      for (let k = 0; k < N; k++) { const a1 = r1.a + r1.sa * gauss(), b1 = r1.b + r1.sb * gauss(), a2 = r2.a + r2.sa * gauss(), b2 = r2.b + r2.sb * gauss(); const v = (b2 - b1) / (a1 - a2); s1 += v; s2 += v * v; }
+      const uV = Math.sqrt(Math.max(0, s2 / N - (s1 / N) ** 2));
+      const T = TITRAGES[C.t], coef = T.k === "baso4" ? 1 : 1;
+      html += "<br>Intersection: <b>V<sub>E</sub> = " + fmt(vE, 4) + " mL</b>" + (uV > 0 ? " (u ≈ " + fmt(uV, 2) + " mL)" : "") +
+        "<br>Concentration dosée: C = C<sub>t</sub>V<sub>E</sub>/V₀ = <b>" + fmt(C.cb * vE / C.v0, 4) + " mol/L</b>" +
+        "<br>Pentes: " + fmt(r1.a, 3) + " et " + fmt(r2.a, 3) + " mS·cm⁻¹·mL⁻¹";
+      if (T.k === "mel") html += "<br><span class='note'>Pour le mélange, placer la zone 1 avant la première équivalence et la zone 2 entre les deux, puis après la seconde.</span>";
+    }
+  }
+  html += "<br>Équivalence théorique: " + fmt(ve, 4) + " mL";
+  infoC.innerHTML = html;
+  reacC.innerHTML = "Réaction support: " + TITRAGES[C.t].reac;
+}
+function gauss() { let u = 0, v = 0; while (u === 0) u = Math.random(); v = Math.random(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); }
+function grSpec(ctx, w, h) {
+  const e = ESPECES[SP.esp];
+  titreGr.textContent = SP.mode === "spectre" ? "Spectre d'absorption" : "Courbe d'étalonnage";
+  infoMere.innerHTML = "Solution mère: C<sub>m</sub> = " + sci(e.mere, 3) + " mol/L; dans la cuve: " + sci(SP.Csel * e.mere, 3) + " mol/L. λ<sub>max</sub> = " + lambdaMax(e) + " nm.";
+  if (SP.mode === "spectre") {
+    G.logx = G.logy = false; G.xmin = 300; G.xmax = 900; G.xlabel = "λ (nm)"; G.ylabel = "A";
+    const xs = [], ys = [];
+    for (let l = 300; l <= 900; l += 1) { xs.push(l); ys.push(absorbance(e, SP.Csel * e.mere, l, false)); }
+    G.ymin = Math.min(0, ...ys) - 0.02; G.ymax = Math.max(0.3, ...ys) * 1.12;
+    G.cadre(ctx, w, h);
+    // bande du visible
+    G.clip(ctx);
+    for (let l = 380; l < 780; l += 2) { ctx.fillStyle = "rgba(" + couleurLambda(l) + ",0.09)"; ctx.fillRect(Math.floor(G.X(l)), G.y1, Math.ceil(G.X(l + 2) - G.X(l)) + 1, G.y0 - G.y1); }
+    ctx.restore();
+    // remplissage sous la courbe coloré
+    G.clip(ctx);
+    for (let k = 0; k < xs.length - 1; k++) {
+      const l = xs[k]; if (l < 380 || l > 780) continue;
+      ctx.fillStyle = "rgba(" + couleurLambda(l) + ",0.55)"; ctx.fillRect(G.X(l), G.Y(Math.max(0, ys[k])), G.X(l + 1) - G.X(l) + 0.6, G.Y(0) - G.Y(Math.max(0, ys[k])));
+    }
+    ctx.restore();
+    G.courbe(ctx, xs, ys, "#1e2733", 2.2);
+    ctx.strokeStyle = "#d81b60"; ctx.lineWidth = 1.5; ctx.setLineDash([5, 4]);
+    ctx.beginPath(); ctx.moveTo(G.X(SP.lambda), G.y0); ctx.lineTo(G.X(SP.lambda), G.y1); ctx.stroke(); ctx.setLineDash([]);
+    G.points(ctx, [SP.lambda], [absorbance(e, SP.Csel * e.mere, SP.lambda, false)], "#d81b60", 5);
+    ctx.fillStyle = "#4b5563"; ctx.font = "11px system-ui"; ctx.textAlign = "center"; ctx.fillText("UV", G.X(340), G.y1 + 14); ctx.fillText("IR", G.X(840), G.y1 + 14);
+    infoS.innerHTML = "À λ = " + SP.lambda + " nm: ε = " + fmt(eps(e, SP.lambda), 3) + " L·mol⁻¹·cm⁻¹, A = " + fmt(absorbance(e, SP.Csel * e.mere, SP.lambda, false), 3);
+  } else {
+    G.logx = G.logy = false; G.xmin = 0; G.xmax = e.mere * Math.max(1.1, ...SP.gamme) * 1.05; G.xlabel = "C (mol/L)"; G.ylabel = "A";
+    const amax = Math.max(0.3, ...SP.ptsC.map(p => p[1]), SP.Ainc || 0);
+    G.ymin = 0; G.ymax = amax * 1.2;
+    G.fmtx = x => sci(x, 2);
+    G.cadre(ctx, w, h); G.fmtx = null;
+    const xs = [], ys = [];
+    for (let k = 0; k <= 200; k++) { const c = G.xmax * k / 200; xs.push(c); ys.push(absorbance(e, c, SP.lambda, false)); }
+    G.courbe(ctx, xs, ys, "rgba(120,130,150,0.35)", 1.5, [4, 4]);
+    let html = "Longueur d'onde de travail: " + SP.lambda + " nm.";
+    if (SP.ptsC.length >= 2) {
+      const r = regression(SP.ptsC.map(p => [p[0], p[1]]));
+      // droite passant par l'origine
+      let sxy = 0, sxx = 0; SP.ptsC.forEach(([x, y]) => { sxy += x * y; sxx += x * x; });
+      const k = sxy / sxx, res = SP.ptsC.reduce((q, [x, y]) => q + (y - k * x) ** 2, 0), uk = Math.sqrt(res / Math.max(1, SP.ptsC.length - 1) / sxx);
+      G.courbe(ctx, [0, G.xmax], [0, k * G.xmax], "#1565c0", 2);
+      G.points(ctx, SP.ptsC.map(p => p[0]), SP.ptsC.map(p => p[1]), "#1e2733", 4.2, "croix");
+      html += "<br>Modèle A = kC: k = <b>" + sci(k, 4) + " L/mol</b> (u = " + sci(uk, 2) + "), soit ε = " + fmt(k / SP.cuve, 4) + " L·mol⁻¹·cm⁻¹";
+      html += "<br>Régression affine: R² = " + r.r2.toFixed(5).replace(".", ",") + ", ordonnée à l'origine " + fmt(r.b, 2);
+      const resMax = Math.max(...SP.ptsC.map(([x, y]) => Math.abs(y - k * x)));
+      if (resMax > 0.03) html += "<br><span class='warn'>Les points s'écartent de la droite: domaine de linéarité dépassé ou blanc mal fait?</span>";
+      if (SP.Ainc !== null) {
+        const Cx = SP.Ainc / k, uC = Cx * Math.sqrt((0.003 / SP.Ainc) ** 2 + (uk / k) ** 2);
+        G.points(ctx, [Cx], [SP.Ainc], "#d81b60", 6);
+        ctx.strokeStyle = "#d81b60"; ctx.setLineDash([4, 4]); ctx.lineWidth = 1.3; ctx.beginPath(); ctx.moveTo(G.x0, G.Y(SP.Ainc)); ctx.lineTo(G.X(Cx), G.Y(SP.Ainc)); ctx.lineTo(G.X(Cx), G.y0); ctx.stroke(); ctx.setLineDash([]);
+        const z = Math.abs(Cx - SP.inconnu) / uC;
+        html += "<br>Inconnue: A = " + fmt(SP.Ainc, 3) + " ⇒ <b>C = " + sci(Cx, 3) + " mol/L</b> (u ≈ " + sci(uC, 1) + ")" +
+          "<br>Valeur vraie: " + sci(SP.inconnu, 3) + " mol/L, écart normalisé z = " + fmt(z, 2) + " <span class='" + (z < 2 ? "ok" : "warn") + "'>" + (z < 2 ? "(compatible)" : "(non compatible)") + "</span>";
+      }
+    } else html += "<br>Mesurer la gamme étalon pour tracer la droite d'étalonnage.";
+    infoS.innerHTML = html;
+  }
+}
+function grCine(ctx, w, h) {
+  const R = CINE[K.r], e = ESPECES[R.esp];
+  const Ainf = R.k === "cv" ? absorbance(e, 0, R.lam, false) : absorbance(e, R.c0, R.lam, false);
+  const tmax = Math.max(60, 5 / kApp());
+  G.logx = G.logy = false; G.xmin = 0; G.xmax = tmax; G.xlabel = "t (s)";
+  let P = K.pts;
+  if (K.vue === "A") {
+    G.ylabel = "A"; G.ymin = 0; G.ymax = Math.max(0.2, ...P.map(p => p[1]), absorbance(e, R.c0, R.lam, false)) * 1.12;
+    G.cadre(ctx, w, h);
+    G.points(ctx, P.map(p => p[0]), P.map(p => p[1]), "#d81b60", 2.6);
+    ctx.strokeStyle = "#8a96a6"; ctx.setLineDash([4, 4]); ctx.beginPath(); ctx.moveTo(G.x0, G.Y(Ainf)); ctx.lineTo(G.x1, G.Y(Ainf)); ctx.stroke(); ctx.setLineDash([]);
+    ctx.fillStyle = "#5b6675"; ctx.font = "11px system-ui"; ctx.textAlign = "right"; ctx.fillText("A∞", G.x1 - 6, G.Y(Ainf) - 6);
+  } else {
+    const tr = p => K.vue === "ln" ? Math.log(Math.abs(p[1] - Ainf)) : 1 / Math.abs(p[1] - Ainf);
+    const Q = P.filter(p => Math.abs(p[1] - Ainf) > 0.01).map(p => [p[0], tr(p)]);
+    G.ylabel = K.vue === "ln" ? "ln|A − A∞|" : "1/|A − A∞|";
+    if (Q.length) { const ys = Q.map(q => q[1]); const a = Math.min(...ys), b = Math.max(...ys), m = 0.1 * (b - a || 1); G.ymin = a - m; G.ymax = b + m; } else { G.ymin = -3; G.ymax = 1; }
+    G.cadre(ctx, w, h);
+    G.points(ctx, Q.map(q => q[0]), Q.map(q => q[1]), "#d81b60", 2.6);
+    const r = regression(Q);
+    if (r) {
+      G.courbe(ctx, [0, tmax], [r.b, r.a * tmax + r.b], "#1565c0", 2);
+      ctx.fillStyle = "#1565c0"; ctx.font = "600 12.5px system-ui"; ctx.textAlign = "left";
+      ctx.fillText("pente = " + fmt(r.a, 3) + " · R² = " + r.r2.toFixed(4).replace(".", ","), G.x0 + 12, G.y1 + 40);
+    }
+  }
+  let html = "Constante apparente (modèle): <i>k</i>' = " + sci(kApp(), 3) + " s⁻¹, t<sub>1/2</sub> = " + fmt(Math.LN2 / kApp(), 3) + " s";
+  const Q = P.filter(p => Math.abs(p[1] - Ainf) > 0.01).map(p => [p[0], Math.log(Math.abs(p[1] - Ainf))]);
+  const r = regression(Q);
+  if (r && Q.length > 5) html += "<br>Mesure (ordre 1): <i>k</i>' = −pente = <b>" + sci(-r.a, 3) + " s⁻¹</b> (R² = " + r.r2.toFixed(4).replace(".", ",") + ")";
+  html += "<br>Suivi à λ = " + R.lam + " nm, " + (R.k === "cv" ? "le cristal violet disparaît" : "le diiode apparaît") + ".";
+  infoK.innerHTML = html;
+  noteK.innerHTML = "Ordre attendu: " + R.ordre + ". " + R.nomx + " en excès.";
+}
+function reinitK() { K.t = 0; K.run = false; K.pause = false; K.pts = []; K.dernier = -1; bGoK.innerHTML = "▶ Mélanger et lancer"; dessinerTout(); }
+
+// =================================================================== boucle
+function dessinerTout() { mont.redessiner(); graphe.redessiner(); }
+let tp = performance.now(), cAuto = 0;
+function boucle(t) {
+  const dt = Math.min(0.05, (t - tp) / 1000); tp = t;
+  let redo = false;
+  if (gouttes.length) { gouttes.forEach(d => { d.v += 900 * dt; d.y += d.v * dt; }); for (let k = gouttes.length - 1; k >= 0; k--) if (gouttes[k].y > 120) gouttes.splice(k, 1); redo = true; }
+  if (onglet === "cond" && autoC) {
+    cAuto += dt; if (cAuto > 0.12) { cAuto = 0; const pas = Math.max(0.1, Math.round(VE() / 25 * 10) / 10); verser(pas); if (C.V >= 2 * VE()) { autoC = false; bAutoC.innerHTML = "▶ Verser jusqu'à 2 V<sub>E</sub>"; } }
+  }
+  if (onglet === "cine" && K.run) {
+    K.t += dt * K.acc;
+    const pas = Math.max(0.5, 0.02 / kApp());
+    if (K.t - K.dernier >= pas) { K.pts.push([K.t, AdeT(K.t)]); K.dernier = K.t; }
+    if (K.t > Math.max(60, 5 / kApp())) { K.run = false; bGoK.innerHTML = "▶ Mélanger et lancer"; }
+    redo = true;
+  }
+  if (redo) { if (onglet === "cond") mont.redessiner(); else dessinerTout(); }
+  requestAnimationFrame(boucle);
+}
+effacerC();
+majOnglet();
+requestAnimationFrame(boucle);
+</script>
+<script src="mobile.js"></script>
+</body>
+</html>
