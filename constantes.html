@@ -1,0 +1,250 @@
+<!doctype html>
+<html lang="fr" data-domaine="outils">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Constantes et ordres de grandeur — MP* Malherbe</title>
+<link rel="stylesheet" href="outils.css">
+<link rel="stylesheet" href="domaines.css">
+<style>
+#zT { overflow-y: auto; padding: 14px 16px; }
+.grilleC { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 10px; }
+.cst { border: 1px solid #e0e6ee; border-radius: 10px; padding: 9px 12px; background: linear-gradient(180deg, #fff, #f8fafc); position: relative; cursor: pointer; transition: box-shadow .15s, transform .15s; }
+.cst:hover { box-shadow: 0 6px 16px rgba(20,35,60,0.1); transform: translateY(-1px); }
+.cst .nom { font-size: 12px; color: #5b6675; padding-right: 64px; }
+.cst .sym { font: italic 600 20px "Cambria Math", Georgia, serif; color: var(--dom); position: absolute; right: 12px; top: 8px; }
+.cst .val { font: 600 15.5px ui-monospace, Consolas, monospace; color: #1e2733; margin-top: 3px; }
+.cst .inc { font-size: 11.5px; color: #6b7684; margin-top: 2px; }
+.cst .exact { color: #15803d; font-weight: 700; }
+.cst.copie::after { content: "copié!"; position: absolute; right: 10px; bottom: 6px; font-size: 11px; color: #15803d; font-weight: 700; }
+h3.cat { font-size: 13px; text-transform: uppercase; letter-spacing: 0.06em; color: #6b7684; margin: 14px 0 6px; }
+.conv { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 12px; }
+.conv div { font: 14px ui-monospace, Consolas, monospace; padding: 4px 8px; background: #f5f8fb; border-radius: 6px; }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="principal"></div>
+  <div id="panneau"></div>
+</div>
+<script src="outils.js"></script>
+<script>
+"use strict";
+// =================================================================== données (CODATA 2018; SI de 2019)
+const CONST = [
+  { cat: "Constantes fixées par la définition du SI (valeurs exactes)", l: [
+    ["Vitesse de la lumière dans le vide", "c", "299 792 458", "m·s⁻¹", null],
+    ["Constante de Planck", "h", "6,626 070 15 × 10⁻³⁴", "J·s", null],
+    ["Charge élémentaire", "e", "1,602 176 634 × 10⁻¹⁹", "C", null],
+    ["Constante de Boltzmann", "k_B", "1,380 649 × 10⁻²³", "J·K⁻¹", null],
+    ["Constante d'Avogadro", "N_A", "6,022 140 76 × 10²³", "mol⁻¹", null],
+    ["Fréquence de la transition hyperfine du césium 133", "Δν_Cs", "9 192 631 770", "Hz", null]] },
+  { cat: "Constantes dérivées exactes", l: [
+    ["Constante de Planck réduite h/2π", "ħ", "1,054 571 817… × 10⁻³⁴", "J·s", null],
+    ["Constante des gaz parfaits R = N_A k_B", "R", "8,314 462 618…", "J·mol⁻¹·K⁻¹", null],
+    ["Constante de Faraday F = N_A e", "F", "96 485,332 12…", "C·mol⁻¹", null],
+    ["Constante de Stefan-Boltzmann", "σ", "5,670 374 419… × 10⁻⁸", "W·m⁻²·K⁻⁴", null],
+    ["Constante de Wien", "b", "2,897 771 955… × 10⁻³", "m·K", null],
+    ["Électronvolt", "eV", "1,602 176 634 × 10⁻¹⁹", "J", null],
+    ["Volume molaire d'un gaz parfait (0 °C, 1 atm)", "V_m", "22,413 969 54… × 10⁻³", "m³·mol⁻¹", null]] },
+  { cat: "Constantes mesurées", l: [
+    ["Constante de gravitation universelle", "G", "6,674 30 × 10⁻¹¹", "m³·kg⁻¹·s⁻²", "2,2 × 10⁻⁵"],
+    ["Perméabilité magnétique du vide", "μ₀", "1,256 637 062 12 × 10⁻⁶", "N·A⁻²", "1,5 × 10⁻¹⁰"],
+    ["Permittivité diélectrique du vide", "ε₀", "8,854 187 8128 × 10⁻¹²", "F·m⁻¹", "1,5 × 10⁻¹⁰"],
+    ["1/(4πε₀)", "1/4πε₀", "8,987 551 7923 × 10⁹", "m·F⁻¹", "1,5 × 10⁻¹⁰"],
+    ["Masse de l'électron", "m_e", "9,109 383 7015 × 10⁻³¹", "kg", "3,0 × 10⁻¹⁰"],
+    ["Masse du proton", "m_p", "1,672 621 923 69 × 10⁻²⁷", "kg", "3,1 × 10⁻¹⁰"],
+    ["Masse du neutron", "m_n", "1,674 927 498 04 × 10⁻²⁷", "kg", "5,7 × 10⁻¹⁰"],
+    ["Unité de masse atomique", "u", "1,660 539 066 60 × 10⁻²⁷", "kg", "3,0 × 10⁻¹⁰"],
+    ["Constante de structure fine", "α", "7,297 352 5693 × 10⁻³ ≈ 1/137,036", "", "1,5 × 10⁻¹⁰"],
+    ["Constante de Rydberg", "R_∞", "10 973 731,568 160", "m⁻¹", "1,9 × 10⁻¹²"],
+    ["Énergie d'ionisation de l'hydrogène", "E_I", "13,605 693 122 994", "eV", "1,9 × 10⁻¹²"],
+    ["Rayon de Bohr", "a₀", "5,291 772 109 03 × 10⁻¹¹", "m", "1,5 × 10⁻¹⁰"],
+    ["Magnéton de Bohr", "μ_B", "9,274 010 0783 × 10⁻²⁴", "J·T⁻¹", "3,0 × 10⁻¹⁰"]] }
+];
+const DONNEES = [
+  { cat: "Terre, Lune, Soleil", l: [
+    ["Accélération de la pesanteur (normale)", "g₀", "9,806 65", "m·s⁻²", "conventionnelle"],
+    ["Masse de la Terre", "M_T", "5,972 × 10²⁴", "kg", ""], ["Rayon moyen de la Terre", "R_T", "6 371", "km", ""],
+    ["Masse de la Lune", "M_L", "7,342 × 10²²", "kg", ""], ["Distance moyenne Terre-Lune", "d_TL", "3,844 × 10⁸", "m", ""],
+    ["Masse du Soleil", "M_S", "1,989 × 10³⁰", "kg", ""], ["Rayon du Soleil", "R_S", "6,957 × 10⁸", "m", ""],
+    ["Unité astronomique", "ua", "1,495 978 707 × 10¹¹", "m", "exacte"], ["Luminosité du Soleil", "L_S", "3,828 × 10²⁶", "W", ""],
+    ["Constante solaire", "", "1 361", "W·m⁻²", ""], ["Année-lumière", "al", "9,461 × 10¹⁵", "m", ""], ["Parsec", "pc", "3,086 × 10¹⁶", "m", ""],
+    ["Jour sidéral", "", "86 164", "s", ""], ["Année", "", "3,156 × 10⁷", "s", ""]] },
+  { cat: "Eau et air (conditions usuelles)", l: [
+    ["Pression atmosphérique normale", "P₀", "101 325", "Pa", "exacte"], ["Masse volumique de l'eau liquide", "ρ", "1,00 × 10³", "kg·m⁻³", ""],
+    ["Capacité thermique massique de l'eau", "c", "4,18 × 10³", "J·kg⁻¹·K⁻¹", ""], ["Enthalpie de vaporisation de l'eau (100 °C)", "Δ_vap h", "2,26 × 10⁶", "J·kg⁻¹", ""],
+    ["Enthalpie de fusion de la glace", "Δ_fus h", "3,34 × 10⁵", "J·kg⁻¹", ""], ["Viscosité dynamique de l'eau (20 °C)", "η", "1,0 × 10⁻³", "Pa·s", ""],
+    ["Tension superficielle eau-air (20 °C)", "γ", "7,3 × 10⁻²", "N·m⁻¹", ""], ["Conductivité thermique de l'eau", "λ", "0,60", "W·m⁻¹·K⁻¹", ""],
+    ["Masse volumique de l'air (20 °C)", "ρ", "1,2", "kg·m⁻³", ""], ["Vitesse du son dans l'air (20 °C)", "c_s", "343", "m·s⁻¹", ""],
+    ["Viscosité dynamique de l'air", "η", "1,8 × 10⁻⁵", "Pa·s", ""], ["Masse molaire de l'air", "M", "29", "g·mol⁻¹", ""],
+    ["Indice de réfraction de l'eau", "n", "1,33", "", ""], ["Permittivité relative de l'eau", "ε_r", "80", "", ""]] },
+  { cat: "Matériaux", l: [
+    ["Conductivité électrique du cuivre", "σ", "5,96 × 10⁷", "S·m⁻¹", ""], ["Conductivité thermique du cuivre", "λ", "400", "W·m⁻¹·K⁻¹", ""],
+    ["Masse volumique du fer", "ρ", "7,87 × 10³", "kg·m⁻³", ""], ["Module d'Young de l'acier", "E", "2,1 × 10¹¹", "Pa", ""],
+    ["Diffusivité thermique d'un métal (ordre de grandeur)", "D", "10⁻⁴", "m²·s⁻¹", ""], ["Indice d'un verre courant", "n", "1,5", "", ""]] }
+];
+const UNITES_CONV = {
+  "Énergie": { base: "J", u: [["J", 1], ["eV", 1.602176634e-19], ["keV", 1.602176634e-16], ["MeV", 1.602176634e-13], ["cal", 4.184], ["kcal", 4184], ["kWh", 3.6e6], ["erg", 1e-7], ["tep (tonne équivalent pétrole)", 4.1868e10]] },
+  "Longueur": { base: "m", u: [["m", 1], ["nm", 1e-9], ["Å", 1e-10], ["µm", 1e-6], ["km", 1e3], ["ua", 1.495978707e11], ["al", 9.4607e15], ["pc", 3.0857e16], ["pouce", 0.0254], ["mile", 1609.344]] },
+  "Pression": { base: "Pa", u: [["Pa", 1], ["hPa", 100], ["bar", 1e5], ["atm", 101325], ["mmHg", 133.322], ["psi", 6894.76]] },
+  "Masse": { base: "kg", u: [["kg", 1], ["g", 1e-3], ["t", 1e3], ["u", 1.66053906660e-27], ["MeV/c²", 1.78266192e-30], ["livre", 0.45359237]] },
+  "Champ magnétique": { base: "T", u: [["T", 1], ["mT", 1e-3], ["µT", 1e-6], ["G (gauss)", 1e-4]] },
+  "Volume": { base: "m³", u: [["m³", 1], ["L", 1e-3], ["mL", 1e-6], ["cm³", 1e-6]] },
+  "Puissance": { base: "W", u: [["W", 1], ["kW", 1e3], ["MW", 1e6], ["ch", 735.5]] },
+  "Angle": { base: "rad", u: [["rad", 1], ["°", Math.PI / 180], ["′ (minute d'arc)", Math.PI / 10800], ["″ (seconde d'arc)", Math.PI / 648000], ["tour", 2 * Math.PI]] }
+};
+const ORDRES = {
+  "Longueurs": { u: "m", coul: "#1565c0", l: [["Longueur de Planck", 1.6e-35], ["Rayon du proton", 8.4e-16], ["Noyau d'uranium", 1.5e-14], ["Rayon de Bohr", 5.3e-11], ["Liaison C–C", 1.5e-10], ["Largeur de l'ADN", 2e-9], ["Virus de la grippe", 1e-7], ["Lumière verte (λ)", 5.5e-7], ["Bactérie", 2e-6], ["Globule rouge", 7.5e-6], ["Épaisseur d'un cheveu", 7e-5], ["Fourmi", 3e-3], ["Être humain", 1.75], ["Tour Eiffel", 330], ["Everest", 8849], ["Rayon de la Terre", 6.37e6], ["Distance Terre–Lune", 3.84e8], ["Rayon du Soleil", 6.96e8], ["Distance Terre–Soleil", 1.5e11], ["Année-lumière", 9.46e15], ["Étoile la plus proche", 4.0e16], ["Diamètre de la Voie lactée", 9.5e20], ["Galaxie d'Andromède", 2.4e22], ["Univers observable (rayon)", 4.4e26]] },
+  "Masses": { u: "kg", coul: "#6a1b9a", l: [["Électron", 9.1e-31], ["Proton", 1.67e-27], ["Molécule d'eau", 3.0e-26], ["Protéine (hémoglobine)", 1.1e-22], ["Virus", 1e-18], ["Bactérie", 1e-15], ["Grain de pollen", 1e-11], ["Grain de sable", 1e-6], ["Fourmi", 3e-6], ["Souris", 0.02], ["Être humain", 70], ["Voiture", 1.3e3], ["Baleine bleue", 1.5e5], ["Tour Eiffel", 7.3e6], ["Grande pyramide", 6e9], ["Eau des océans", 1.4e21], ["Lune", 7.3e22], ["Terre", 5.97e24], ["Jupiter", 1.9e27], ["Soleil", 1.99e30], ["Voie lactée", 3e42], ["Univers observable", 1e53]] },
+  "Durées": { u: "s", coul: "#2e7d32", l: [["Temps de Planck", 5.4e-44], ["Lumière traversant un noyau", 1e-23], ["Période de la lumière visible", 1.8e-15], ["Vibration d'une liaison", 1e-14], ["Cycle d'horloge d'un processeur", 3e-10], ["Période d'un son aigu", 1e-4], ["Battement d'ailes de mouche", 5e-3], ["Battement de cœur", 0.9], ["Jour", 8.64e4], ["Année", 3.16e7], ["Vie humaine", 2.5e9], ["Pyramides de Gizeh", 1.4e11], ["Homo sapiens", 9.5e12], ["Disparition des dinosaures", 2.1e15], ["Âge de la Terre", 1.44e17], ["Âge de l'Univers", 4.35e17], ["Demi-vie de l'uranium 238", 1.4e17]] },
+  "Énergies": { u: "J", coul: "#ef6c00", l: [["Agitation thermique k_BT (300 K)", 4.1e-21], ["Photon visible", 3.6e-19], ["Liaison chimique", 6e-19], ["Énergie de masse de l'électron", 8.2e-14], ["Fission d'un noyau d'uranium", 3.2e-11], ["Moustique en vol", 1e-7], ["Pomme tombant de 1 m", 1], ["Calorie alimentaire (kcal)", 4.18e3], ["Ration alimentaire journalière", 1e7], ["Litre d'essence", 3.4e7], ["Éclair", 1e9], ["Bombe d'Hiroshima", 6.3e13], ["Séisme de magnitude 9", 2e18], ["Consommation mondiale annuelle", 6e20], ["Énergie solaire reçue par la Terre en un an", 5.5e24], ["Énergie de masse de la Terre", 5.4e41], ["Supernova", 1e44]] },
+  "Températures": { u: "K", coul: "#c62828", l: [["Record de froid en laboratoire", 3.8e-11], ["Condensat de Bose-Einstein", 1e-7], ["Fond diffus cosmologique", 2.7], ["Hélium liquide", 4.2], ["Azote liquide", 77], ["Fusion de la glace", 273.15], ["Corps humain", 310], ["Flamme d'une bougie", 1.6e3], ["Fusion du fer", 1.8e3], ["Surface du Soleil", 5.8e3], ["Arc électrique", 2e4], ["Cœur du Soleil", 1.5e7], ["Plasma de fusion (ITER)", 1.5e8], ["Collisions au LHC", 5e12]] },
+  "Puissances": { u: "W", coul: "#00838f", l: [["Signal capté par un téléphone", 1e-13], ["Montre à quartz", 1e-6], ["DEL témoin", 2e-2], ["Cerveau humain", 20], ["Métabolisme humain", 1e2], ["Bouilloire", 2e3], ["Voiture", 1e5], ["TGV", 9e6], ["Réacteur nucléaire", 1e9], ["Consommation mondiale", 2e13], ["Puissance solaire reçue par la Terre", 1.7e17], ["Soleil", 3.8e26]] }
+};
+
+// =================================================================== interface
+const principal = document.getElementById("principal");
+const panneau = document.getElementById("panneau");
+const zT = zone(principal, ""); zT.id = "zT"; zT.setAttribute("data-mt-nom", "Tableau");
+const zE = zone(principal, "Échelle des ordres de grandeur"); zE.style.display = "none";
+const bulle = el("div", { class: "bulle" }, principal);
+entete(panneau, "Constantes et ordres de grandeur", "Valeurs de référence (CODATA 2018), données usuelles, conversions et échelle des ordres de grandeur.");
+let onglet = "const";
+onglets(panneau, [["const", "Constantes"], ["donnees", "Données"], ["conv", "Conversions"], ["ordres", "Ordres de grandeur"]], "const", k => { onglet = k; maj(); });
+let s = section(panneau, "");
+const recherche = el("input", { class: "texte", type: "text", placeholder: "Rechercher (nom, symbole, unité)…" }, s);
+recherche.addEventListener("input", maj);
+const boxConv = el("div", { style: "display:none" }, s);
+const boxOrd = el("div", { style: "display:none" }, s);
+el("div", { class: "note", html: "Cliquer sur une carte copie la valeur (au format décimal, prête pour Python).", style: "margin-top:6px" }, s);
+// conversions
+el("div", { class: "note", text: "Grandeur:", style: "font-style:normal;margin-top:6px" }, boxConv);
+const lCat = liste(boxConv, Object.keys(UNITES_CONV).map(k => [k, k]), "Énergie", () => { majUnites(); maj(); });
+const ligneC = el("div", { style: "display:flex;gap:6px;margin-top:6px" }, boxConv);
+const inVal = el("input", { class: "texte", type: "text", value: "1", style: "flex:1" }, ligneC);
+const lU = el("select", { class: "liste", style: "flex:1" }, ligneC);
+inVal.addEventListener("input", maj); lU.addEventListener("change", maj);
+function majUnites() { lU.innerHTML = ""; UNITES_CONV[lCat.value].u.forEach(([n]) => { const o = el("option", { value: n }, lU); o.textContent = n; }); if (lCat.value === "Énergie") lU.value = "eV"; }
+majUnites();
+// ordres
+el("div", { class: "note", text: "Catégorie:", style: "font-style:normal;margin-top:6px" }, boxOrd);
+const lOrd = liste(boxOrd, Object.keys(ORDRES).map(k => [k, k]), "Longueurs", () => { vueE = null; maj(); });
+el("div", { class: "note", html: "Molette pour zoomer, glisser pour se déplacer. Survoler un objet pour voir sa valeur.", style: "margin-top:4px" }, boxOrd);
+const bOrd = el("div", { class: "boutons" }, boxOrd);
+bouton(bOrd, "Vue d'ensemble", () => { vueE = null; cvE.redessiner(); });
+s = section(panneau, "Comprendre");
+comprendre(s, "Le SI depuis 2019", "Depuis le 20 mai 2019, les sept unités de base sont définies en fixant la valeur numérique exacte de sept constantes: Δν<sub>Cs</sub>, <i>c</i>, <i>h</i>, <i>e</i>, <i>k</i><sub>B</sub>, <i>N</i><sub>A</sub> et l'efficacité lumineuse <i>K</i><sub>cd</sub>. Le kilogramme est ainsi défini à partir de <i>h</i>. En contrepartie, μ₀ et ε₀ ne sont plus exactes: elles se mesurent (via α).");
+comprendre(s, "Incertitude relative", "Pour une constante mesurée, l'incertitude-type relative <i>u</i>(<i>x</i>)/<i>x</i> indique la précision de la valeur recommandée par le CODATA. La constante de gravitation <i>G</i> est de loin la moins bien connue (2 × 10⁻⁵).");
+comprendre(s, "Raisonner en ordres de grandeur", "Une estimation à un facteur 10 près suffit souvent pour valider un modèle ou repérer une erreur. Sur une échelle logarithmique, chaque graduation correspond à une multiplication par 10: l'atome et l'être humain sont séparés de 10 ordres de grandeur, l'être humain et l'Univers observable de 26.");
+
+// =================================================================== tableau
+const nomAff = s => s.replace(/_\{?([^}\s]+)\}?/g, "<sub>$1</sub>");
+const versDecimal = v => v.replace(/…/g, "").replace(/ ≈.*$/, "").replace(/\s/g, "").replace(",", ".").replace(/×10([⁻⁰¹²³⁴⁵⁶⁷⁸⁹]+)/, (m, e) => "e" + e.split("").map(c => ({ "⁻": "-", "⁰": 0, "¹": 1, "²": 2, "³": 3, "⁴": 4, "⁵": 5, "⁶": 6, "⁷": 7, "⁸": 8, "⁹": 9 }[c])).join(""));
+function cartes(groupes, mesuree) {
+  const f = recherche.value.toLowerCase().trim();
+  zT.innerHTML = "";
+  groupes.forEach(g => {
+    const L = g.l.filter(([n, sy, v, u]) => !f || (n + " " + sy + " " + u).toLowerCase().includes(f));
+    if (!L.length) return;
+    el("h3", { class: "cat", text: g.cat }, zT);
+    const gr = el("div", { class: "grilleC" }, zT);
+    L.forEach(([n, sy, v, u, inc]) => {
+      const c = el("div", { class: "cst" }, gr);
+      el("div", { class: "nom", text: n }, c);
+      if (sy) el("div", { class: "sym", html: nomAff(sy) }, c);
+      el("div", { class: "val", html: v + " <span style='font-weight:400;color:#5b6675'>" + u + "</span>" }, c);
+      if (mesuree) el("div", { class: "inc", html: inc === null ? "<span class='exact'>valeur exacte</span>" : inc ? "incertitude relative: " + inc : "" }, c);
+      else if (inc) el("div", { class: "inc", text: inc }, c);
+      c.addEventListener("click", () => { const t = versDecimal(v); navigator.clipboard && navigator.clipboard.writeText(t).catch(() => {}); c.classList.add("copie"); setTimeout(() => c.classList.remove("copie"), 1100); });
+    });
+  });
+  if (!zT.children.length) el("p", { class: "note", text: "Aucun résultat." }, zT);
+}
+function conversions() {
+  zT.innerHTML = "";
+  const C = UNITES_CONV[lCat.value], v = lireNombre(inVal.value), fu = C.u.find(x => x[0] === lU.value)[1];
+  el("h3", { class: "cat", text: lCat.value + ": " + (isFinite(v) ? inVal.value + " " + lU.value + " =" : "…") }, zT);
+  const g = el("div", { class: "conv" }, zT);
+  if (isFinite(v)) C.u.forEach(([n, fac]) => el("div", { html: "<b>" + fmtLong(v * fu / fac) + "</b> " + n }, g));
+  el("h3", { class: "cat", text: "Températures" }, zT);
+  const g2 = el("div", { class: "conv" }, zT);
+  el("div", { html: "T (K) = θ (°C) + 273,15" }, g2); el("div", { html: "θ (°F) = 1,8 θ (°C) + 32" }, g2);
+  el("h3", { class: "cat", text: "Équivalences utiles" }, zT);
+  const g3 = el("div", { class: "conv" }, zT);
+  [["1 eV ↔ λ", "photon de 1 eV: λ = 1,240 µm"], ["k_B T à 300 K", "25,9 meV"], ["hc", "1 239,84 eV·nm"], ["m_e c²", "0,511 MeV"], ["m_p c²", "938,27 MeV"], ["1 u c²", "931,49 MeV"], ["R T à 298 K", "2,48 kJ/mol"], ["F/(RT) ln 10 à 298 K", "1/(0,0592 V)"]].forEach(([a, b]) => el("div", { html: "<b>" + a + "</b>: " + b }, g3));
+}
+function fmtLong(x) { if (x === 0) return "0"; const a = Math.abs(x); if (a >= 1e-3 && a < 1e7) return String(+x.toPrecision(10)).replace(".", ","); return sci(x, 8); }
+
+// =================================================================== échelle logarithmique
+let vueE = null;   // {a, b} en log10
+const cvE = canevas(zE, dessinerEchelle);
+let cibles = [];
+function dessinerEchelle(ctx, w, h) {
+  const O = ORDRES[lOrd.value];
+  const vals = O.l.map(x => Math.log10(x[1]));
+  if (!vueE) { const a = Math.min(...vals), b = Math.max(...vals); vueE = { a: Math.floor(a) - 1, b: Math.ceil(b) + 1 }; }
+  const { a, b } = vueE, x0 = 40, x1 = w - 40, X = v => x0 + (v - a) / (b - a) * (x1 - x0);
+  // fond dégradé
+  const g = ctx.createLinearGradient(0, 0, w, 0); g.addColorStop(0, "#f7f9fc"); g.addColorStop(1, "#eef2f8"); ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
+  const ya = h * 0.62;
+  // bande
+  const gb = ctx.createLinearGradient(x0, 0, x1, 0); gb.addColorStop(0, O.coul + "33"); gb.addColorStop(1, O.coul + "aa");
+  ctx.fillStyle = gb; ctx.fillRect(x0, ya - 6, x1 - x0, 12);
+  // graduations
+  const pas = Math.max(1, Math.ceil((b - a) / ((x1 - x0) / 46)));
+  ctx.textAlign = "center"; ctx.textBaseline = "top";
+  for (let e = Math.ceil(a); e <= Math.floor(b); e++) {
+    const x = X(e), maj = e % pas === 0;
+    ctx.strokeStyle = maj ? "#334" : "#9aa5b4"; ctx.lineWidth = maj ? 1.5 : 1;
+    ctx.beginPath(); ctx.moveTo(x, ya + 6); ctx.lineTo(x, ya + (maj ? 18 : 11)); ctx.stroke();
+    if (maj) { ctx.fillStyle = "#1e2733"; ctx.font = "600 13px system-ui"; ctx.fillText("10" + exposant(e), x, ya + 22); }
+    if ((b - a) < 8) for (let k = 2; k < 10; k++) { const xx = X(e + Math.log10(k)); if (xx > x1) break; ctx.strokeStyle = "#c3cad4"; ctx.beginPath(); ctx.moveTo(xx, ya + 6); ctx.lineTo(xx, ya + 10); ctx.stroke(); }
+  }
+  ctx.fillStyle = "#4b5563"; ctx.font = "13px system-ui"; ctx.textAlign = "right"; ctx.fillText("en " + O.u, x1, ya + 42);
+  // objets: placement en couches pour éviter les chevauchements
+  ctx.font = "600 12.5px system-ui";
+  const items = O.l.map(([n, v]) => ({ n, v, x: X(Math.log10(v)), w: ctx.measureText(n).width + 14 })).filter(it => it.x > x0 - 50 && it.x < x1 + 50).sort((p, q) => p.x - q.x);
+  const couches = [];
+  items.forEach(it => { let k = 0; while (couches[k] !== undefined && couches[k] > it.x - it.w / 2 - 4) k++; couches[k] = it.x + it.w / 2; it.k = k; });
+  cibles = [];
+  const nc = Math.max(1, couches.length), dy = Math.min(46, (ya - 60) / nc);
+  items.forEach(it => {
+    const y = ya - 30 - it.k * dy;
+    const xl = Math.max(it.w / 2 + 4, Math.min(w - it.w / 2 - 4, it.x));
+    ctx.strokeStyle = O.coul + "88"; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.moveTo(it.x, ya - 6); ctx.lineTo(it.x, y + 14); ctx.lineTo(xl, y + 10); ctx.stroke();
+    ctx.fillStyle = O.coul; ctx.beginPath(); ctx.arc(it.x, ya, 5, 0, 7); ctx.fill();
+    ctx.fillStyle = "#fff"; ctx.strokeStyle = O.coul; ctx.lineWidth = 1.4; rectArrondi(ctx, xl - it.w / 2, y - 10, it.w, 21, 10); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = "#1e2733"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(it.n, xl, y + 0.5);
+    cibles.push({ x: xl, y, w: it.w, it });
+  });
+  // rapport entre extrêmes visibles
+  ctx.fillStyle = "#6b7684"; ctx.font = "12px system-ui"; ctx.textAlign = "left"; ctx.textBaseline = "top";
+  ctx.fillText("Fenêtre: de 10" + exposant(Math.round(a)) + " à 10" + exposant(Math.round(b)) + " " + O.u + " — " + Math.round(b - a) + " ordres de grandeur", x0, ya + 60);
+  zE.querySelector(".titre-zone").textContent = "Échelle des ordres de grandeur — " + lOrd.value.toLowerCase();
+}
+let glisse = null;
+cvE.cv.addEventListener("wheel", e => {
+  e.preventDefault(); const [px] = cvE.pos(e), x0 = 40, x1 = cvE.w - 40, u = (px - x0) / (x1 - x0), m = vueE.a + u * (vueE.b - vueE.a), f = e.deltaY > 0 ? 1.15 : 1 / 1.15;
+  const L = Math.max(2, Math.min(100, (vueE.b - vueE.a) * f)); vueE = { a: m - u * L, b: m + (1 - u) * L }; cvE.redessiner();
+}, { passive: false });
+cvE.cv.addEventListener("pointerdown", e => { glisse = { x: cvE.pos(e)[0], v: Object.assign({}, vueE) }; cvE.cv.setPointerCapture(e.pointerId); });
+cvE.cv.addEventListener("pointermove", e => {
+  const [px, py] = cvE.pos(e);
+  if (glisse) { const d = (px - glisse.x) / (cvE.w - 80) * (glisse.v.b - glisse.v.a); vueE = { a: glisse.v.a - d, b: glisse.v.b - d }; cvE.redessiner(); return; }
+  const c = cibles.find(c => Math.abs(px - c.x) < c.w / 2 && Math.abs(py - c.y) < 11);
+  if (c) { const O = ORDRES[lOrd.value]; bulle.innerHTML = c.it.n + ": " + fmt(c.it.v, 2) + " " + O.u + " ≈ 10" + exposant(Math.round(Math.log10(c.it.v))) + " " + O.u; const pr = principal.getBoundingClientRect(); bulle.style.left = (e.clientX - pr.left + 12) + "px"; bulle.style.top = (e.clientY - pr.top + 12) + "px"; bulle.style.display = "block"; }
+  else bulle.style.display = "none";
+});
+cvE.cv.addEventListener("pointerup", () => glisse = null);
+
+function maj() {
+  boxConv.style.display = onglet === "conv" ? "" : "none"; boxOrd.style.display = onglet === "ordres" ? "" : "none"; recherche.style.display = onglet === "const" || onglet === "donnees" ? "" : "none";
+  zT.style.display = onglet === "ordres" ? "none" : ""; zE.style.display = onglet === "ordres" ? "" : "none";
+  if (onglet === "const") cartes(CONST, true); else if (onglet === "donnees") cartes(DONNEES, false); else if (onglet === "conv") conversions(); else { window.dispatchEvent(new Event("resize")); cvE.redessiner(); }
+}
+maj();
+</script>
+<script src="mobile.js"></script>
+</body>
+</html>

@@ -1,0 +1,390 @@
+<!doctype html>
+<html lang="fr" data-domaine="outils">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Analyse dimensionnelle — MP* Malherbe</title>
+<link rel="stylesheet" href="outils.css">
+<link rel="stylesheet" href="domaines.css">
+<style>
+#principal { overflow-y: auto; }
+.carteA { background: #fff; border: 1px solid #d3d9e2; border-radius: 12px; padding: 16px 20px; box-shadow: 0 6px 18px rgba(20,35,60,0.06); }
+.carteA h2 { margin: 0 0 10px; font-size: 16px; color: var(--dom); }
+.saisieExpr { width: 100%; font: 20px "Cambria Math", "STIX Two Math", Georgia, serif; padding: 10px 14px; border: 2px solid #c9cfd8; border-radius: 10px; }
+.saisieExpr:focus { outline: none; border-color: var(--dom-vif); }
+.verdict { margin-top: 12px; font-size: 17px; font-weight: 700; padding: 10px 14px; border-radius: 10px; }
+.verdict.ok { background: #e8f5e9; color: #1b5e20; } .verdict.ko { background: #ffebee; color: #b71c1c; } .verdict.neutre { background: #f3f6fa; color: #334; }
+.arbre { margin-top: 12px; font-family: "Cambria Math", Georgia, serif; font-size: 16px; line-height: 2.1; }
+.terme { display: inline-block; border-radius: 8px; padding: 2px 8px; margin: 2px; border: 2px solid; position: relative; }
+.terme .dim { display: block; font-family: system-ui; font-size: 11.5px; line-height: 1.3; font-weight: 600; text-align: center; }
+.exemples { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.exemples button { font: 13px "Cambria Math", Georgia, serif; padding: 4px 10px; border: 1px solid #c9cfd8; border-radius: 14px; background: #f7f9fb; cursor: pointer; }
+.exemples button:hover { background: #eef2f7; }
+table.dico { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+table.dico td { padding: 2px 4px; border-bottom: 1px solid #eef1f5; }
+table.dico input { width: 100%; font: inherit; border: 1px solid transparent; border-radius: 4px; padding: 1px 3px; background: transparent; }
+table.dico input:hover, table.dico input:focus { border-color: #c9cfd8; background: #fff; }
+table.dico td.sym { font-family: "Cambria Math", Georgia, serif; font-weight: 700; width: 58px; }
+table.dico td.dimc { color: #5b6675; font-size: 11.5px; white-space: nowrap; }
+.mat { border-collapse: collapse; margin: 8px 0; font-size: 13.5px; }
+.mat td, .mat th { border: 1px solid #dfe5ec; padding: 4px 9px; text-align: center; }
+.mat th { background: #f3f6fa; }
+.resultat-loi { font: 24px "Cambria Math", "STIX Two Math", Georgia, serif; margin: 10px 0; padding: 12px 16px; background: linear-gradient(90deg, #f3f0ff, #fff); border-left: 4px solid var(--dom-vif); border-radius: 8px; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { border: 1px solid #c9cfd8; border-radius: 16px; padding: 3px 10px; cursor: pointer; font: 14px "Cambria Math", Georgia, serif; background: #fff; user-select: none; }
+.chip.on { background: var(--dom); color: #fff; border-color: var(--dom); }
+.chip.cible { background: #d81b60; color: #fff; border-color: #d81b60; }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="principal"></div>
+  <div id="panneau"></div>
+</div>
+<script src="outils.js"></script>
+<script>
+"use strict";
+// =================================================================== dimensions
+const BASES = ["M", "L", "T", "I", "Θ", "N", "J"];
+const UBASE = ["kg", "m", "s", "A", "K", "mol", "cd"];
+const D0 = () => [0, 0, 0, 0, 0, 0, 0];
+const dmul = (a, b) => a.map((v, i) => v + b[i]), ddiv = (a, b) => a.map((v, i) => v - b[i]), dpow = (a, n) => a.map(v => v * n);
+const deq = (a, b) => a.every((v, i) => Math.abs(v - b[i]) < 1e-9), dnul = a => a.every(v => Math.abs(v) < 1e-9);
+// unités pour l'analyse des définitions
+const UNITES = {
+  kg: [1, 0, 0, 0, 0, 0, 0], g: [1, 0, 0, 0, 0, 0, 0], m: [0, 1, 0, 0, 0, 0, 0], s: [0, 0, 1, 0, 0, 0, 0], A: [0, 0, 0, 1, 0, 0, 0], K: [0, 0, 0, 0, 1, 0, 0], mol: [0, 0, 0, 0, 0, 1, 0], cd: [0, 0, 0, 0, 0, 0, 1],
+  N: [1, 1, -2, 0, 0, 0, 0], J: [1, 2, -2, 0, 0, 0, 0], W: [1, 2, -3, 0, 0, 0, 0], Pa: [1, -1, -2, 0, 0, 0, 0], C: [0, 0, 1, 1, 0, 0, 0], V: [1, 2, -3, -1, 0, 0, 0],
+  ohm: [1, 2, -3, -2, 0, 0, 0], "Ω": [1, 2, -3, -2, 0, 0, 0], S: [-1, -2, 3, 2, 0, 0, 0], F: [-1, -2, 4, 2, 0, 0, 0], H: [1, 2, -2, -2, 0, 0, 0], T: [1, 0, -2, -1, 0, 0, 0], Wb: [1, 2, -2, -1, 0, 0, 0],
+  Hz: [0, 0, -1, 0, 0, 0, 0], rad: D0(), sr: D0(), eV: [1, 2, -2, 0, 0, 0, 0], L: [0, 3, 0, 0, 0, 0, 0], lm: [0, 0, 0, 0, 0, 0, 1], lx: [0, -2, 0, 0, 0, 0, 1]
+};
+const DERIVEES = [["N", "newton"], ["J", "joule"], ["W", "watt"], ["Pa", "pascal"], ["C", "coulomb"], ["V", "volt"], ["Ω", "ohm"], ["F", "farad"], ["H", "henry"], ["T", "tesla"], ["Wb", "weber"], ["S", "siemens"], ["Hz", "hertz"]];
+function lireUnite(s) {   // "kg.m/s^2", "N·m²", "J/(mol.K)"
+  let i = 0; s = s.replace(/·|\*/g, ".").replace(/²/g, "^2").replace(/³/g, "^3").replace(/\s+/g, "");
+  const err = m => { throw new Error(m); };
+  function facteur() {
+    if (s[i] === "(") { i++; const d = produit(); if (s[i] !== ")") err(")"); i++; return exposantDe(d); }
+    if (s[i] === "1") { i++; return D0(); }
+    const m = s.slice(i).match(/^(ohm|Ω|mol|cd|kg|Pa|Wb|Hz|rad|sr|eV|lm|lx|[mgsAKNJWCVSFHTL])/);
+    if (!m) err("unité inconnue près de « " + s.slice(i) + " »");
+    i += m[0].length; return exposantDe(UNITES[m[0]].slice());
+  }
+  function exposantDe(d) { if (s[i] === "^") { i++; const m = s.slice(i).match(/^-?\d+(\.\d+)?/); if (!m) err("exposant"); i += m[0].length; return dpow(d, parseFloat(m[0])); } return d; }
+  function produit() { let d = facteur(); for (;;) { if (s[i] === ".") { i++; d = dmul(d, facteur()); } else if (s[i] === "/") { i++; d = ddiv(d, facteur()); } else break; } return d; }
+  if (!s.length) return D0();
+  const d = produit(); if (i < s.length) err("caractère inattendu « " + s[i] + " »"); return d;
+}
+function frac(x) {
+  if (Math.abs(x - Math.round(x)) < 1e-9) return String(Math.round(x));
+  for (let q = 2; q <= 12; q++) { const p = Math.round(x * q); if (Math.abs(p / q - x) < 1e-9) return p + "/" + q; }
+  return fmt(x, 3);
+}
+const EXPO = { "-": "⁻", "/": "ᐟ", 0: "⁰", 1: "¹", 2: "²", 3: "³", 4: "⁴", 5: "⁵", 6: "⁶", 7: "⁷", 8: "⁸", 9: "⁹" };
+const sup = t => t === "1" ? "" : t.split("").map(c => EXPO[c] || c).join("");
+function texteDim(d) {
+  if (dnul(d)) return "sans dimension";
+  return BASES.map((b, k) => d[k] ? b + sup(frac(d[k])) : "").filter(Boolean).join("·");
+}
+function texteSI(d) {
+  if (dnul(d)) return "1";
+  const s = UBASE.map((u, k) => d[k] ? u + sup(frac(d[k])) : "").filter(Boolean).join("·");
+  for (const [u, nom] of DERIVEES) if (deq(UNITES[u === "Ω" ? "ohm" : u], d)) return u + " (" + nom + ") = " + s;
+  // multiple simple d'une unité dérivée
+  for (const [u, nom] of DERIVEES) { const r = ddiv(d, UNITES[u === "Ω" ? "ohm" : u]); const nz = r.filter(v => Math.abs(v) > 1e-9).length; if (nz === 1 && r.every(v => Math.abs(v - Math.round(v)) < 1e-9)) { const k = r.findIndex(v => Math.abs(v) > 1e-9); if (Math.abs(r[k]) === 1) return s + "  (= " + u + "·" + UBASE[k] + sup(frac(r[k])) + ")"; } }
+  return s;
+}
+
+// =================================================================== dictionnaire des grandeurs
+const DICO_DEF = [
+  ["m", "kg", "masse"], ["M", "kg", "masse"], ["l", "m", "longueur"], ["L", "m", "longueur"], ["x", "m", "position"], ["y", "m", "position"], ["z", "m", "position"], ["d", "m", "distance"], ["r", "m", "rayon"], ["h", "m", "hauteur"], ["lambda", "m", "longueur d'onde"], ["S", "m^2", "surface"], ["V", "m^3", "volume"],
+  ["t", "s", "temps"], ["tau", "s", "durée, constante de temps"], ["T", "s", "période"], ["f", "Hz", "fréquence"], ["w", "rad/s", "pulsation ω"], ["k", "N/m", "raideur"], ["kw", "1/m", "nombre d'onde"],
+  ["v", "m/s", "vitesse"], ["c", "m/s", "célérité de la lumière"], ["a", "m/s^2", "accélération"], ["g", "m/s^2", "champ de pesanteur"], ["F", "N", "force"], ["p", "kg.m/s", "quantité de mouvement"], ["P", "Pa", "pression"], ["Pw", "W", "puissance"],
+  ["E", "J", "énergie"], ["Ec", "J", "énergie cinétique"], ["Ep", "J", "énergie potentielle"], ["W", "J", "travail"], ["Lm", "kg.m^2/s", "moment cinétique"], ["J", "kg.m^2", "moment d'inertie"], ["G", "N.m^2/kg^2", "constante de gravitation"],
+  ["rho", "kg/m^3", "masse volumique"], ["eta", "Pa.s", "viscosité dynamique"], ["nu", "m^2/s", "viscosité cinématique"], ["gamma", "N/m", "tension superficielle"], ["D", "m^2/s", "coefficient de diffusion"],
+  ["Theta", "K", "température"], ["n", "mol", "quantité de matière"], ["Rg", "J/(mol.K)", "constante des gaz parfaits"], ["kB", "J/K", "constante de Boltzmann"], ["cp", "J/(kg.K)", "capacité thermique massique"], ["lth", "W/(m.K)", "conductivité thermique λ"], ["jth", "W/m^2", "flux thermique surfacique"], ["hcc", "W/(m^2.K)", "coefficient conducto-convectif"],
+  ["q", "C", "charge"], ["Q", "C", "charge"], ["I", "A", "intensité"], ["i", "A", "intensité"], ["U", "V", "tension"], ["u", "V", "tension"], ["R", "ohm", "résistance"], ["C", "F", "capacité"], ["Li", "H", "inductance"],
+  ["Ee", "V/m", "champ électrique"], ["B", "T", "champ magnétique"], ["Phi", "Wb", "flux magnétique"], ["eps0", "F/m", "permittivité du vide ε₀"], ["mu0", "H/m", "perméabilité du vide μ₀"], ["sigma", "S/m", "conductivité électrique"], ["j", "A/m^2", "densité de courant"], ["rhoq", "C/m^3", "densité de charge"],
+  ["hP", "J.s", "constante de Planck"], ["hbar", "J.s", "constante de Planck réduite ħ"], ["e", "C", "charge élémentaire"], ["NA", "1/mol", "constante d'Avogadro"], ["N", "1", "nombre (sans dimension)"], ["alpha", "1", "angle, nombre"]
+];
+let DICO = DICO_DEF.map(([s, u, d]) => ({ s, u, d, dim: lireUnite(u) }));
+const dimDe = s => { const e = DICO.find(x => x.s === s); return e ? e.dim : null; };
+
+// =================================================================== analyse d'une expression
+// analyse d'un membre (fonctions locales indépendantes)
+function analyserMembre(src, erreurs) {
+  const s = src; let i = 0;
+  const err = m => { throw new Error(m); };
+  const FONCS = ["exp", "ln", "log", "sin", "cos", "tan", "sqrt", "cosh", "sinh", "tanh", "arctan", "atan"];
+  const termesNiveau0 = [];
+  function prim() {
+    if (s[i] === "(") { i++; const n = somme(false); if (s[i] !== ")") err("parenthèse fermante manquante"); i++; return { dim: n.dim, html: "(" + n.html + ")", num: n.num }; }
+    const m = s.slice(i).match(/^(\d+\.?\d*|\.\d+)(e[+-]?\d+)?/);
+    if (m) { i += m[0].length; return { dim: D0(), html: m[0].replace(".", ","), num: parseFloat(m[0]) }; }
+    const nm = s.slice(i).match(/^[a-zA-Z_][a-zA-Z_0-9]*/);
+    if (!nm) err("expression incomplète");
+    const nom = nm[0]; i += nom.length;
+    if (FONCS.includes(nom)) {
+      if (s[i] !== "(") err("parenthèse attendue après " + nom); i++;
+      const a = somme(false); if (s[i] !== ")") err("parenthèse fermante manquante"); i++;
+      if (nom === "sqrt") return { dim: dpow(a.dim, 0.5), html: "√(" + a.html + ")" };
+      if (!dnul(a.dim)) erreurs.push("L'argument de " + nom + " doit être sans dimension, or il a la dimension " + texteDim(a.dim) + ".");
+      return { dim: D0(), html: nom + "(" + a.html + ")" };
+    }
+    if (nom === "pi") return { dim: D0(), html: "π", num: Math.PI };
+    const d = dimDe(nom);
+    if (!d) err("symbole inconnu « " + nom + " »: l'ajouter au dictionnaire");
+    const aff = { lambda: "λ", tau: "τ", rho: "ρ", eta: "η", gamma: "γ", nu: "ν", w: "ω", mu0: "μ₀", eps0: "ε₀", hbar: "ħ", Theta: "Θ", Phi: "Φ", alpha: "α", sigma: "σ", lth: "λ<sub>th</sub>", Ee: "E", Pw: "P", Li: "L", kw: "k", Lm: "L", hP: "h", rhoq: "ρ<sub>q</sub>", hcc: "h<sub>cc</sub>", jth: "j<sub>th</sub>" }[nom] || nom;
+    return { dim: d.slice(), html: "<i>" + aff + "</i>" };
+  }
+  function puis() {
+    let a = prim();
+    if (s[i] === "^") {
+      i++; let e;
+      if (s[i] === "(") { i++; const b = somme(false); if (s[i] !== ")") err("parenthèse fermante manquante"); i++; if (!dnul(b.dim)) erreurs.push("Un exposant doit être sans dimension."); e = b.num; if (e === undefined) err("exposant numérique attendu"); }
+      else { const m = s.slice(i).match(/^-?\d+(\.\d+)?/); if (!m) err("exposant attendu"); i += m[0].length; e = parseFloat(m[0]); }
+      a = { dim: dpow(a.dim, e), html: a.html + "<sup>" + frac(e) + "</sup>", num: a.num !== undefined ? Math.pow(a.num, e) : undefined };
+    }
+    return a;
+  }
+  function un() { if (s[i] === "-") { i++; const a = un(); return { dim: a.dim, html: "−" + a.html, num: a.num !== undefined ? -a.num : undefined }; } if (s[i] === "+") { i++; return un(); } return puis(); }
+  function prod() {
+    let a = un();
+    for (;;) {
+      if (s[i] === "*") { i++; const b = un(); a = { dim: dmul(a.dim, b.dim), html: a.html + "·" + b.html, num: a.num !== undefined && b.num !== undefined ? a.num * b.num : undefined }; }
+      else if (s[i] === "/") { i++; const b = un(); a = { dim: ddiv(a.dim, b.dim), html: a.html + "/" + b.html, num: a.num !== undefined && b.num !== undefined ? a.num / b.num : undefined }; }
+      else if (s[i] && /[a-zA-Z(]/.test(s[i])) { const b = un(); a = { dim: dmul(a.dim, b.dim), html: a.html + " " + b.html }; }
+      else break;
+    }
+    return a;
+  }
+  function somme(niveau0) {
+    const termes = [prod()], ops = [];
+    while (s[i] === "+" || s[i] === "-") { ops.push(s[i]); i++; termes.push(prod()); }
+    if (niveau0) termes.forEach((t, k) => termesNiveau0.push({ t, op: k ? ops[k - 1] : null }));
+    if (termes.length === 1) return termes[0];
+    const d0 = termes[0].dim;
+    if (!termes.every(t => deq(t.dim, d0))) erreurs.push("Somme de termes de dimensions différentes: " + termes.map(t => texteDim(t.dim)).join(" ; ") + ".");
+    return { dim: d0, html: termes.map((t, k) => (k ? " " + (ops[k - 1] === "-" ? "−" : "+") + " " : "") + t.html).join("") };
+  }
+  const r = somme(true);
+  if (i < s.length) err("caractère inattendu « " + s[i] + " »");
+  r.termes = termesNiveau0;
+  return r;
+}
+function verifier(src) {
+  const s = src.replace(/\s+/g, "").replace(/·/g, "*").replace(/²/g, "^2").replace(/³/g, "^3").replace(/π/g, "pi").replace(/,/g, ".").replace(/ω/g, "w").replace(/λ/g, "lambda").replace(/τ/g, "tau").replace(/ρ/g, "rho").replace(/η/g, "eta").replace(/γ/g, "gamma").replace(/ħ/g, "hbar");
+  const parties = s.split("=");
+  if (parties.length > 2) throw new Error("un seul signe = au plus");
+  const erreurs = [];
+  const membres = parties.map(p => analyserMembre(p, erreurs));
+  return { membres, erreurs };
+}
+
+// =================================================================== méthode de Rayleigh / théorème Π
+function noyau(A) {  // A: lignes = dimensions, colonnes = grandeurs; renvoie une base du noyau (exposants)
+  const m = A.length, n = A[0].length, M = A.map(r => r.slice());
+  const piv = []; let r = 0;
+  for (let c = 0; c < n && r < m; c++) {
+    let p = r; for (let k = r + 1; k < m; k++) if (Math.abs(M[k][c]) > Math.abs(M[p][c])) p = k;
+    if (Math.abs(M[p][c]) < 1e-10) continue;
+    [M[r], M[p]] = [M[p], M[r]];
+    const v = M[r][c]; for (let j = 0; j < n; j++) M[r][j] /= v;
+    for (let k = 0; k < m; k++) if (k !== r && Math.abs(M[k][c]) > 1e-12) { const f = M[k][c]; for (let j = 0; j < n; j++) M[k][j] -= f * M[r][j]; }
+    piv.push(c); r++;
+  }
+  const libres = []; for (let c = 0; c < n; c++) if (!piv.includes(c)) libres.push(c);
+  return { base: libres.map(fc => { const v = new Array(n).fill(0); v[fc] = 1; piv.forEach((pc, k) => v[pc] = -M[k][fc]); return v; }), rang: piv.length, libres };
+}
+const LOIS = [
+  { nom: "Période d'un pendule simple", cible: "T", par: ["l", "g", "m"] },
+  { nom: "Vitesse des vagues en eau profonde", cible: "v", par: ["g", "lambda", "rho"] },
+  { nom: "Ondes capillaires (rides à la surface)", cible: "v", par: ["gamma", "rho", "lambda"] },
+  { nom: "Vitesse du son dans un gaz", cible: "v", par: ["P", "rho"] },
+  { nom: "Fréquence d'une corde vibrante", cible: "f", par: ["L", "F", "rho", "S"] },
+  { nom: "Épaisseur de peau", cible: "d", par: ["mu0", "sigma", "w"] },
+  { nom: "Rayon de l'explosion (G. I. Taylor)", cible: "r", par: ["E", "rho", "t"] },
+  { nom: "Longueur de diffusion", cible: "L", par: ["D", "t"] },
+  { nom: "Période d'une masse sur un ressort", cible: "T", par: ["m", "k", "g"] },
+  { nom: "Traînée d'une sphère: nombre de Reynolds", cible: "F", par: ["rho", "v", "r", "eta"] },
+  { nom: "Énergie d'un photon", cible: "E", par: ["hP", "f"] },
+  { nom: "Fréquence d'un circuit LC", cible: "f", par: ["Li", "C"] },
+  { nom: "Temps de chute libre", cible: "t", par: ["h", "g", "m"] },
+  { nom: "Ordre de grandeur du rayon de Bohr", cible: "r", par: ["hbar", "m", "e", "eps0"] }
+];
+const R = { cible: "T", par: ["l", "g", "m"] };
+
+// =================================================================== interface
+const principal = document.getElementById("principal");
+const panneau = document.getElementById("panneau");
+principal.style.display = "block";
+entete(panneau, "Analyse dimensionnelle", "Vérifier l'homogénéité d'une formule et retrouver une loi physique par analyse dimensionnelle.");
+let onglet = "homog";
+const ong = onglets(panneau, [["homog", "Homogénéité"], ["loi", "Trouver une loi"]], "homog", k => { onglet = k; cA.style.display = cBal.style.display = k === "homog" ? "" : "none"; cB.style.display = k === "loi" ? "" : "none"; pH.style.display = k === "homog" ? "" : "none"; pR.style.display = k === "loi" ? "" : "none"; });
+
+// ---- carte homogénéité
+const cA = el("div", { class: "carteA" }, principal);
+el("h2", { text: "Cette formule est-elle homogène?" }, cA);
+const inExpr = el("input", { class: "saisieExpr", type: "text", value: "Ec = 1/2*m*v^2", spellcheck: "false" }, cA);
+const ex = el("div", { class: "exemples" }, cA);
+["Ec = 1/2*m*v^2", "T = 2*pi*sqrt(l/g)", "x = v*t + a*t", "U = R*I^2", "tau = R*C", "f = 1/(2*pi*sqrt(Li*C))", "q = C*U*exp(-t/(R*C))", "u = U*exp(-t/R)", "Pw = U*I", "F = q*(Ee + v*B)", "E = hP*c/lambda", "v = sqrt(gamma/(rho*lambda))", "d = sqrt(2/(mu0*sigma*w))", "jth = -lth*Theta/x", "P = rho*g*h + 1/2*rho*v^2", "Ep = -G*m*M/r", "F = 6*pi*eta*r*v", "E = kB*Theta + p*c"].forEach(t => el("button", { text: t, onclick: () => { inExpr.value = t; analyse(); } }, ex));
+const verdict = el("div", { class: "verdict neutre" }, cA);
+const arbre = el("div", { class: "arbre" }, cA);
+const details = el("div", { class: "note", style: "margin-top:8px;font-style:normal;font-size:13px;line-height:1.6" }, cA);
+const cBal = el("div", { class: "carteA", style: "margin-top:12px" }, principal);
+el("h2", { text: "Balance des dimensions (exposants de chaque dimension de base)" }, cBal);
+const bal = el("div", { style: "display:flex;gap:18px;align-items:flex-end;justify-content:center;flex-wrap:wrap;padding:6px 0 4px" }, cBal);
+inExpr.addEventListener("input", analyse);
+
+// ---- carte loi
+const cB = el("div", { class: "carteA", style: "display:none" }, principal);
+el("h2", { text: "Méthode de Rayleigh et théorème Π de Vaschy-Buckingham" }, cB);
+const boxLoi = el("div", {}, cB);
+
+// ---- panneau homogénéité
+const pH = el("div", {}, panneau);
+let s = section(pH, "Dictionnaire des grandeurs");
+el("div", { class: "note", html: "Chaque symbole utilisé dans la formule doit figurer ici. On peut modifier l'unité (ex. <span class='kbd'>kg.m/s^2</span>, <span class='kbd'>J/(mol.K)</span>, <span class='kbd'>ohm</span>) ou ajouter un symbole.", style: "font-style:normal" }, s);
+const filtre = el("input", { class: "texte", type: "text", placeholder: "Filtrer…", style: "margin:5px 0" }, s);
+const tDico = el("table", { class: "dico" }, s);
+const bAjS = el("div", { class: "boutons" }, s);
+bouton(bAjS, "+ Ajouter un symbole", () => { DICO.unshift({ s: "X", u: "1", d: "nouvelle grandeur", dim: D0() }); majDico(); });
+bouton(bAjS, "Rétablir", () => { DICO = DICO_DEF.map(([s, u, d]) => ({ s, u, d, dim: lireUnite(u) })); majDico(); analyse(); });
+filtre.addEventListener("input", majDico);
+s = section(pH, "Comprendre");
+comprendre(s, "Dimensions de base", "Le Système international repose sur sept dimensions: masse M (kg), longueur L (m), temps T (s), intensité électrique I (A), température Θ (K), quantité de matière N (mol), intensité lumineuse J (cd). Toute grandeur a pour dimension un produit de puissances de celles-ci.");
+comprendre(s, "Règles d'homogénéité", "On ne peut additionner, soustraire ou comparer que des grandeurs de même dimension. Les arguments des fonctions exp, ln, sin, cos… doivent être sans dimension. Un résultat inhomogène est forcément faux; un résultat homogène n'est pas forcément juste (les constantes numériques comme 1/2 ou 2π échappent à l'analyse).");
+comprendre(s, "Astuces", "[<i>RC</i>] = T, [<i>L</i>/<i>R</i>] = T, [√(<i>LC</i>)] = T. Une énergie peut s'écrire <i>mv</i>², <i>qU</i>, <i>LI</i>², <i>CU</i>², <i>k</i><sub>B</sub><i>T</i>, <i>hν</i>, <i>pc</i>.");
+
+// ---- panneau loi
+const pR = el("div", { style: "display:none" }, panneau);
+s = section(pR, "Exemples");
+liste(s, [["", "— Choisir —"]].concat(LOIS.map((l, k) => [String(k), l.nom])), "", v => { if (v === "") return; R.cible = LOIS[+v].cible; R.par = LOIS[+v].par.slice(); majLoi(); });
+s = section(pR, "Grandeur cherchée (clic) et paramètres (clic droit ou double clic)");
+el("div", { class: "note", html: "Clic: choisir la grandeur cherchée (en rose). Double clic: ajouter ou retirer un paramètre dont elle dépend.", style: "font-style:normal" }, s);
+const chips = el("div", { class: "chips", style: "max-height:300px;overflow:auto" }, s);
+s = section(pR, "Comprendre");
+comprendre(s, "Méthode de Rayleigh", "On suppose que la grandeur cherchée s'écrit <i>X</i> = <i>K</i> · <i>a</i><sup>α</sup><i>b</i><sup>β</sup><i>c</i><sup>γ</sup>… avec <i>K</i> sans dimension. L'égalité des dimensions donne un système linéaire sur les exposants. S'il a une solution unique, la loi est trouvée à une constante près.");
+comprendre(s, "Théorème Π", "Si le problème fait intervenir <i>n</i> grandeurs et que la matrice des dimensions est de rang <i>r</i>, on peut former <i>n</i> − <i>r</i> nombres sans dimension indépendants Π₁, Π₂… et la loi physique s'écrit Π₁ = φ(Π₂, …). Exemple: la traînée d'une sphère dépend du nombre de Reynolds.");
+comprendre(s, "La masse n'intervient pas!", "Pour le pendule, l'analyse donne un exposant nul pour la masse: la période ne dépend pas de la masse. Encore faut-il avoir pensé à toutes les grandeurs pertinentes (l'amplitude, sans dimension, peut intervenir dans la constante).");
+
+function majDico() {
+  tDico.innerHTML = "";
+  const f = filtre.value.toLowerCase();
+  DICO.filter(e => !f || e.s.toLowerCase().includes(f) || e.d.toLowerCase().includes(f) || e.u.toLowerCase().includes(f)).forEach(e => {
+    const tr = el("tr", {}, tDico);
+    const ts = el("td", { class: "sym" }, tr), is = el("input", { value: e.s }, ts);
+    const tu = el("td", {}, tr), iu = el("input", { value: e.u, title: "unité SI" }, tu);
+    const td = el("td", { class: "dimc", text: texteDim(e.dim) }, tr);
+    el("td", { class: "note", text: e.d, style: "font-size:11px" }, tr);
+    is.addEventListener("change", () => { e.s = is.value.trim(); analyse(); majLoi(); });
+    iu.addEventListener("change", () => { try { e.dim = lireUnite(iu.value); e.u = iu.value; iu.style.color = ""; td.textContent = texteDim(e.dim); } catch (er) { iu.style.color = "#c62828"; } analyse(); majLoi(); });
+  });
+}
+const COULS = ["#1565c0", "#2e7d32", "#6a1b9a", "#ef6c00", "#00838f", "#ad1457", "#5d4037"];
+function analyse() {
+  let r;
+  try { r = verifier(inExpr.value); } catch (e) { verdict.className = "verdict neutre"; verdict.textContent = "⚠ " + e.message; arbre.innerHTML = ""; details.innerHTML = ""; return; }
+  const { membres, erreurs } = r;
+  if (membres.length === 2 && !deq(membres[0].dim, membres[1].dim)) erreurs.push("Les deux membres n'ont pas la même dimension: " + texteDim(membres[0].dim) + " à gauche, " + texteDim(membres[1].dim) + " à droite.");
+  const ok = !erreurs.length;
+  verdict.className = "verdict " + (ok ? "ok" : "ko");
+  verdict.innerHTML = ok ? "✓ Formule homogène" + (membres.length === 2 ? "" : " — dimension: " + texteDim(membres[0].dim)) : "✗ Formule non homogène";
+  // termes colorés par dimension
+  const dimsVues = [];
+  const coul = d => { let k = dimsVues.findIndex(x => deq(x, d)); if (k < 0) { dimsVues.push(d); k = dimsVues.length - 1; } return COULS[k % COULS.length]; };
+  arbre.innerHTML = membres.map(m => m.termes.map(({ t, op }) => (op ? " " + (op === "-" ? "−" : "+") + " " : "") + "<span class='terme' style='border-color:" + coul(t.dim) + "55;background:" + coul(t.dim) + "0f'>" + t.html + "<span class='dim' style='color:" + coul(t.dim) + "'>" + texteDim(t.dim) + "</span></span>").join("")).join(" <span style='font-size:22px'>=</span> ");
+  let html = erreurs.map(e => "<span class='ko'>• " + e + "</span>").join("<br>");
+  html += (html ? "<br>" : "") + membres.map((m, k) => (membres.length === 2 ? (k ? "Membre de droite" : "Membre de gauche") : "Expression") + ": dimension <b>" + texteDim(m.dim) + "</b>, unité SI <b>" + texteSI(m.dim) + "</b>").join("<br>");
+  details.innerHTML = html;
+  // balance
+  bal.innerHTML = "";
+  const g = membres[0].dim, d = membres[1] ? membres[1].dim : null;
+  const mx = Math.max(2, ...g.map(Math.abs), ...(d || []).map(Math.abs));
+  BASES.forEach((nom, k) => {
+    const col = el("div", { style: "display:flex;flex-direction:column;align-items:center;gap:4px" }, bal);
+    const zoneB = el("div", { style: "position:relative;height:150px;width:" + (d ? 58 : 34) + "px;border-bottom:none" }, col);
+    el("div", { style: "position:absolute;left:0;right:0;top:75px;border-top:1.5px solid #8a96a6" }, zoneB);
+    const barre = (v, x, c) => { const hpx = 70 * Math.abs(v) / mx; el("div", { style: "position:absolute;left:" + x + "px;width:22px;border-radius:4px;background:" + c + ";top:" + (v >= 0 ? 75 - hpx : 75) + "px;height:" + hpx + "px;transition:all .25s" }, zoneB); if (Math.abs(v) > 1e-9) el("div", { text: frac(v), style: "position:absolute;left:" + x + "px;width:22px;text-align:center;font-size:11px;font-weight:700;color:" + c + ";top:" + (v >= 0 ? 75 - hpx - 15 : 75 + hpx + 1) + "px" }, zoneB); };
+    barre(g[k], d ? 4 : 6, "#1565c0");
+    if (d) barre(d[k], 32, deq(g, d) || Math.abs(g[k] - d[k]) < 1e-9 ? "#2e7d32" : "#c62828");
+    el("div", { html: "<b>" + nom + "</b><br><span style='font-size:10.5px;color:#6b7684'>" + UBASE[k] + "</span>", style: "text-align:center;line-height:1.2" }, col);
+  });
+  if (d) el("div", { html: "<span style='color:#1565c0'>■</span> membre de gauche &nbsp; <span style='color:#2e7d32'>■</span> membre de droite (en rouge si différent)", class: "note", style: "width:100%;text-align:center" }, bal);
+}
+function majLoi() {
+  chips.innerHTML = "";
+  DICO.forEach(e => {
+    const c = el("span", { class: "chip" + (e.s === R.cible ? " cible" : R.par.includes(e.s) ? " on" : ""), html: e.s, title: e.d + " (" + e.u + ")" }, chips);
+    c.addEventListener("click", () => { R.cible = e.s; R.par = R.par.filter(p => p !== e.s); majLoi(); });
+    c.addEventListener("dblclick", () => { if (e.s === R.cible) return; R.par = R.par.includes(e.s) ? R.par.filter(p => p !== e.s) : R.par.concat([e.s]); majLoi(); });
+    c.addEventListener("contextmenu", ev => { ev.preventDefault(); if (e.s === R.cible) return; R.par = R.par.includes(e.s) ? R.par.filter(p => p !== e.s) : R.par.concat([e.s]); majLoi(); });
+  });
+  // matrice des dimensions
+  const noms = [R.cible].concat(R.par), dims = noms.map(dimDe);
+  if (dims.some(d => !d)) { boxLoi.innerHTML = "Symbole inconnu."; return; }
+  const lignes = BASES.map((b, k) => k).filter(k => dims.some(d => Math.abs(d[k]) > 1e-9));
+  const aff = s => ({ lambda: "λ", tau: "τ", rho: "ρ", eta: "η", gamma: "γ", nu: "ν", w: "ω", mu0: "μ₀", eps0: "ε₀", hbar: "ħ", Theta: "Θ", sigma: "σ", hP: "h", Li: "L", Ee: "E", Pw: "P" }[s] || s);
+  let html = "<p>On cherche <b><i>" + aff(R.cible) + "</i></b> en fonction de " + (R.par.length ? R.par.map(p => "<i>" + aff(p) + "</i>").join(", ") : "…") + ".</p>";
+  html += "<table class='mat'><tr><th></th>" + noms.map((n, k) => "<th style='" + (k ? "" : "color:#d81b60") + "'>" + aff(n) + "</th>").join("") + "</tr>" + lignes.map(k => "<tr><th>" + BASES[k] + "</th>" + dims.map(d => "<td>" + frac(d[k]) + "</td>").join("") + "</tr>").join("") + "</table>";
+  if (!R.par.length) { boxLoi.innerHTML = html + "<p class='note'>Choisir les paramètres (double clic).</p>"; return; }
+  // Rayleigh: résoudre Σ exposants·dims(par) = dims(cible)
+  const A = lignes.map(k => R.par.map(p => dimDe(p)[k]));
+  const bvec = lignes.map(k => dimDe(R.cible)[k]);
+  const N = noyau(lignes.map(k => noms.map(n => dimDe(n)[k])));   // noyau incluant la cible
+  const NP = noyau(A.length ? A : [R.par.map(() => 0)]);
+  // solution particulière par moindres carrés exacts (élimination sur le système augmenté)
+  const sol = resoudre(A, bvec);
+  html += "<p>Rang de la matrice: <b>" + N.rang + "</b>; nombre de grandeurs: " + noms.length + " ⇒ <b>" + (noms.length - N.rang) + "</b> nombre(s) sans dimension indépendant(s).</p>";
+  if (sol && NP.base.length === 0) {
+    const num = [], den = [];
+    R.par.forEach((p, k) => { const e = sol[k]; if (Math.abs(e) < 1e-9) return; const t = "<i>" + aff(p) + "</i>" + (Math.abs(Math.abs(e) - 1) < 1e-9 ? "" : "<sup>" + frac(Math.abs(e)) + "</sup>"); (e > 0 ? num : den).push(t); });
+    const absent = R.par.filter((p, k) => Math.abs(sol[k]) < 1e-9);
+    html += "<div class='resultat-loi'><i>" + aff(R.cible) + "</i> = <i>K</i> · " + (num.length ? num.join(" ") : "1") + (den.length ? " / " + (den.length > 1 ? "(" + den.join(" ") + ")" : den[0]) : "") + "</div>";
+    html += "<p>Exposants: " + R.par.map((p, k) => "<i>" + aff(p) + "</i>: <b>" + frac(sol[k]) + "</b>").join(", ") + " (avec <i>K</i> sans dimension).</p>";
+    if (absent.length) html += "<p class='ok'>" + absent.map(a => "<i>" + aff(a) + "</i>").join(", ") + " n'intervien" + (absent.length > 1 ? "nent" : "t") + " pas!</p>";
+  } else if (!sol) {
+    html += "<p class='ko'>Impossible: aucune combinaison de ces paramètres n'a la dimension de <i>" + aff(R.cible) + "</i>. Il manque une grandeur pertinente.</p>";
+  } else {
+    html += "<p class='warn'>Les exposants ne sont pas déterminés de façon unique: on peut former des nombres sans dimension avec les paramètres.</p>";
+  }
+  if (N.base.length) {
+    // base adaptée: un nombre contenant la cible, les autres formés avec les paramètres seuls
+    let base = NP.base.map(v => [0].concat(v));
+    if (sol) base = [[1].concat(sol.map(x => -x))].concat(base);
+    else base = N.base;
+    if (sol && NP.base.length) {
+      const nomsPi = ["Π₀"].concat(NP.base.map((_, k) => "Π" + "₁₂₃₄₅"[k]));
+      const num = [], den = [];
+      R.par.forEach((p, k) => { const e = sol[k]; if (Math.abs(e) < 1e-9) return; const t = "<i>" + aff(p) + "</i>" + (Math.abs(Math.abs(e) - 1) < 1e-9 ? "" : "<sup>" + frac(Math.abs(e)) + "</sup>"); (e > 0 ? num : den).push(t); });
+      html += "<div class='resultat-loi'><i>" + aff(R.cible) + "</i> = " + (num.join(" ") || "1") + (den.length ? " / " + (den.length > 1 ? "(" + den.join(" ") + ")" : den[0]) : "") + " · φ(" + nomsPi.slice(1).join(", ") + ")</div>";
+    }
+    html += "<p><b>Nombres sans dimension</b> (base possible):</p><ul>";
+    base.forEach(v => {
+      // normaliser: premier coefficient non nul positif et entiers si possible
+      const k0 = v.findIndex(x => Math.abs(x) > 1e-9); const sc = 1 / v[k0]; let w = v.map(x => x * sc);
+      for (let q = 1; q <= 6; q++) { const ww = w.map(x => x * q); if (ww.every(x => Math.abs(x - Math.round(x)) < 1e-9)) { w = ww.map(Math.round); break; } }
+      const num = [], den = [];
+      noms.forEach((n, k) => { const e = w[k]; if (Math.abs(e) < 1e-9) return; const t = "<i>" + aff(n) + "</i>" + (Math.abs(Math.abs(e) - 1) < 1e-9 ? "" : "<sup>" + frac(Math.abs(e)) + "</sup>"); (e > 0 ? num : den).push(t); });
+      html += "<li style='font:18px Cambria Math, Georgia, serif;margin:4px 0'>Π = " + (num.join(" ") || "1") + (den.length ? " / " + (den.length > 1 ? "(" + den.join(" ") + ")" : den[0]) : "") + "</li>";
+    });
+    html += "</ul>";
+  }
+  boxLoi.innerHTML = html;
+}
+function resoudre(A, b) {   // A: m×n, cherche x avec A x = b; renvoie une solution (variables libres à 0) ou null
+  const m = A.length, n = A[0] ? A[0].length : 0, M = A.map((r, k) => r.concat([b[k]]));
+  const piv = []; let r = 0;
+  for (let c = 0; c < n && r < m; c++) {
+    let p = r; for (let k = r + 1; k < m; k++) if (Math.abs(M[k][c]) > Math.abs(M[p][c])) p = k;
+    if (Math.abs(M[p][c]) < 1e-10) continue;
+    [M[r], M[p]] = [M[p], M[r]]; const v = M[r][c]; for (let j = 0; j <= n; j++) M[r][j] /= v;
+    for (let k = 0; k < m; k++) if (k !== r) { const f = M[k][c]; for (let j = 0; j <= n; j++) M[k][j] -= f * M[r][j]; }
+    piv.push(c); r++;
+  }
+  for (let k = r; k < m; k++) if (Math.abs(M[k][n]) > 1e-9) return null;
+  const x = new Array(n).fill(0); piv.forEach((c, k) => x[c] = M[k][n]); return x;
+}
+majDico(); analyse(); majLoi();
+</script>
+<script src="mobile.js"></script>
+</body>
+</html>
