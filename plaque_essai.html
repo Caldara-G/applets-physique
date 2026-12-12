@@ -1,0 +1,852 @@
+<!doctype html>
+<html lang="fr" data-domaine="signal">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Plaque d'essai virtuelle — MP* Malherbe</title>
+<link rel="stylesheet" href="outils.css">
+<link rel="stylesheet" href="domaines.css">
+<style>
+#z_banc { background: radial-gradient(900px 600px at 50% 40%, #d9c7a6 0%, #c4ae88 60%, #b29b74 100%); }
+.palette { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; margin: 6px 0; }
+.palette button { padding: 6px 2px; font-size: 11.5px; border: 1px solid #c9cfd8; background: #f6f8fa; border-radius: 6px; cursor: pointer; line-height: 1.25; }
+.palette button.actif { background: var(--dom); color: #fff; border-color: var(--dom); font-weight: 600; }
+.palette button .ic { display: block; font-size: 16px; }
+.couleurs { display: flex; gap: 5px; margin: 4px 0; }
+.couleurs span { width: 20px; height: 20px; border-radius: 50%; cursor: pointer; border: 2px solid #fff; box-shadow: 0 0 0 1px #aab; }
+.couleurs span.actif { box-shadow: 0 0 0 2px #1e2733; }
+ul.diag { margin: 4px 0 0; padding-left: 18px; line-height: 1.5; }
+ul.diag li.err { color: #b71c1c; } ul.diag li.av { color: #b45309; } ul.diag li.ok { color: #15803d; }
+.aide-mode { font-size: 12px; color: #334; background: #fff8e1; border: 1px solid #f0d58a; border-radius: 6px; padding: 5px 8px; margin: 5px 0; }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="principal"></div>
+  <div id="panneau"></div>
+</div>
+<script src="outils.js"></script>
+<script>
+"use strict";
+// =================================================================== géométrie (coordonnées « monde »)
+const WW = 1500, WH = 900;
+const P = 22, NC = 32, BX = 360, BY = 190;
+const RANGEE_Y = r => r === "T+" ? BY + 28 : r === "T-" ? BY + 50 : r === "B-" ? BY + 384 : r === "B+" ? BY + 406 : (r < 5 ? BY + 100 + r * P : BY + 232 + (r - 5) * P);
+const COL_X = c => BX + 41 + c * P;
+const BOARD = { x: BX, y: BY, w: NC * P + 60, h: 432 };
+const INSTR = {
+  gbf: { x: 18, y: 26, w: 300, h: 190 },
+  alim: { x: 18, y: 240, w: 300, h: 190 },
+  dmm: { x: 18, y: 454, w: 300, h: 250 },
+  osc: { x: 1130, y: 26, w: 352, h: 470 }
+};
+const TERMS = {
+  "gbf:out": { x: 228, y: 186, c: "#d32f2f", lib: "SORTIE" }, "gbf:gnd": { x: 280, y: 186, c: "#222", lib: "⏚", terre: true },
+  "alim:p": { x: 90, y: 398, c: "#d32f2f", lib: "+" }, "alim:com": { x: 168, y: 398, c: "#222", lib: "COM" }, "alim:n": { x: 246, y: 398, c: "#1e88e5", lib: "−" },
+  "dmm:v": { x: 250, y: 676, c: "#d32f2f", lib: "VΩ" }, "dmm:com": { x: 168, y: 676, c: "#222", lib: "COM" }, "dmm:a": { x: 86, y: 676, c: "#d32f2f", lib: "A" },
+  "osc:c1": { x: 1180, y: 462, c: "#f5c400", lib: "CH1" }, "osc:g1": { x: 1222, y: 462, c: "#222", lib: "⏚", terre: true },
+  "osc:c2": { x: 1330, y: 462, c: "#00b8d4", lib: "CH2" }, "osc:g2": { x: 1372, y: 462, c: "#222", lib: "⏚", terre: true }
+};
+const RANGEES = ["T+", "T-", 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, "B-", "B+"];
+const estRail = r => typeof r === "string";
+function railTrou(c) { return c % 6 !== 5; }
+/** Liste de tous les points de connexion: id -> {x, y} */
+const POINTS = {};
+RANGEES.forEach(r => { for (let c = 0; c < NC; c++) { if (estRail(r) && !railTrou(c)) continue; POINTS["h:" + c + ":" + r] = { x: COL_X(c), y: RANGEE_Y(r), c, r }; } });
+for (const k in TERMS) POINTS["t:" + k] = { x: TERMS[k].x, y: TERMS[k].y, term: k };
+const H = (c, r) => "h:" + c + ":" + r;
+/** Nœud électrique « de base » d'un point (bande de la plaque ou borne). */
+function bande(id) {
+  const p = POINTS[id];
+  if (p.term) return "T:" + p.term;
+  if (estRail(p.r)) return "rail:" + p.r;
+  return "s:" + p.c + ":" + (p.r < 5 ? "h" : "b");
+}
+
+// =================================================================== état
+const E = {
+  comps: [], fils: [], outil: "sel", coulFil: "#d32f2f", sel: null, enCours: null, survol: null,
+  nouv: { R: 1000, C: 100e-9, L: 10e-3, rL: 10 },
+  gbf: { forme: "sin", f: 1000, A: 2, off: 0, on: true },
+  alim: { V: 15, on: true },
+  osc: { tb: 0.2e-3, v1: 1, v2: 1, p1: 0, p2: 0, ac1: false, ac2: false, trig: 1, niv: 0, xy: false, run: true },
+  dmm: { mode: "Vdc" },
+  mesDmm: "", diag: []
+};
+let idSuiv = 1;
+const ALI_PINS = c => [H(c, 5), H(c + 1, 5), H(c + 2, 5), H(c + 3, 5), H(c + 3, 4), H(c + 2, 4), H(c + 1, 4), H(c, 4)];  // broches 1 à 8
+
+// =================================================================== simulation (méthode des nœuds, Euler implicite)
+let SIM = null;
+function construireReseau() {
+  // union-find sur les bandes, fils compris
+  const parent = {};
+  const trouver = x => { if (parent[x] === undefined) parent[x] = x; while (parent[x] !== x) { parent[x] = parent[parent[x]]; x = parent[x]; } return x; };
+  const unir = (a, b) => { a = trouver(a); b = trouver(b); if (a !== b) parent[a] = b; };
+  for (const id in POINTS) trouver(bande(id));
+  E.fils.forEach(f => unir(bande(f.a), bande(f.b)));
+  const idx = {}; let n = 0;
+  const noeud = id => { const r = trouver(bande(id)); if (idx[r] === undefined) idx[r] = ++n; return idx[r]; };   // 0 = terre
+  for (const id in POINTS) noeud(id);
+  const elems = [];
+  // liaisons à la terre des masses du GBF et de l'oscilloscope
+  ["gbf:gnd", "osc:g1", "osc:g2"].forEach(t => elems.push({ t: "R", a: noeud("t:" + t), b: 0, R: 0.05, terre: t }));
+  // GBF (résistance de sortie 50 Ω)
+  elems.push({ t: "gbf", a: noeud("t:gbf:out"), b: noeud("t:gbf:gnd"), R: 50 });
+  // alimentation symétrique (flottante)
+  elems.push({ t: "alim", a: noeud("t:alim:p"), b: noeud("t:alim:com"), s: 1, R: 0.05 });
+  elems.push({ t: "alim", a: noeud("t:alim:n"), b: noeud("t:alim:com"), s: -1, R: 0.05 });
+  // multimètre
+  const dm = E.dmm.mode;
+  if (dm === "Vdc" || dm === "Vac") elems.push({ t: "R", a: noeud("t:dmm:v"), b: noeud("t:dmm:com"), R: 10e6, dmm: true });
+  else if (dm === "Adc" || dm === "Aac") elems.push({ t: "R", a: noeud("t:dmm:a"), b: noeud("t:dmm:com"), R: 0.2, dmm: true });
+  else elems.push({ t: "I", a: noeud("t:dmm:com"), b: noeud("t:dmm:v"), I: 1e-4, dmm: true });
+  // oscilloscope: entrées 1 MΩ
+  elems.push({ t: "R", a: noeud("t:osc:c1"), b: noeud("t:osc:g1"), R: 1e6 });
+  elems.push({ t: "R", a: noeud("t:osc:c2"), b: noeud("t:osc:g2"), R: 1e6 });
+  // composants
+  let nInt = 0;
+  E.comps.forEach(c => {
+    if (c.type === "R") elems.push({ t: "R", a: noeud(c.a), b: noeud(c.b), R: c.val, comp: c });
+    else if (c.type === "C") elems.push({ t: "C", a: noeud(c.a), b: noeud(c.b), C: c.val, comp: c, v: 0 });
+    else if (c.type === "L") { const m = "int" + (++nInt); idx[m] = ++n; elems.push({ t: "R", a: noeud(c.a), b: n, R: Math.max(1e-3, c.r), comp: c }); elems.push({ t: "L", a: n, b: noeud(c.b), L: c.val, comp: c, i: 0 }); }
+    else if (c.type === "K") elems.push({ t: "R", a: noeud(c.a), b: noeud(c.b), R: c.ferme ? 1e-3 : 1e10, comp: c, inter: true });
+    else if (c.type === "ALI") {
+      const pins = ALI_PINS(c.c).map(noeud);
+      elems.push({ t: "ali", inm: pins[1], inp: pins[2], vm: pins[3], out: pins[5], vp: pins[6], comp: c, x: 0, sat: 0 });
+    }
+  });
+  const ancien = SIM;
+  SIM = { n, elems, noeud, t: 0, v: new Float64Array(n + 1), lu: null, cle: "", hist: { t: [], c1: [], c2: [], dmm: [] }, sigs: {} };
+  // conserver l'état dynamique si possible (rien de critique sinon)
+  if (ancien) SIM.t = ancien.t;
+  SIM.nC1 = noeud("t:osc:c1"); SIM.nG1 = noeud("t:osc:g1"); SIM.nC2 = noeud("t:osc:c2"); SIM.nG2 = noeud("t:osc:g2");
+  SIM.nDv = noeud("t:dmm:v"); SIM.nDc = noeud("t:dmm:com"); SIM.nDa = noeud("t:dmm:a");
+  SIM.nAp = noeud("t:alim:p"); SIM.nAc = noeud("t:alim:com"); SIM.nAn = noeud("t:alim:n");
+  SIM.nGo = noeud("t:gbf:out"); SIM.nGg = noeud("t:gbf:gnd");
+  // pour le diagnostic des masses: connexions directes seulement
+  SIM.trouver = x => trouver(bande(x));
+  diagnosticStatique();
+}
+function vGBF(t) {
+  const g = E.gbf; if (!g.on) return 0;
+  const ph = (t * g.f) % 1;
+  let u = g.forme === "sin" ? Math.sin(2 * Math.PI * ph) : g.forme === "carre" ? (ph < 0.5 ? 1 : -1) : g.forme === "tri" ? (ph < 0.5 ? 4 * ph - 1 : 3 - 4 * ph) : 1;
+  return g.A * u + g.off;
+}
+const A0 = 2e5, GBW = 3e6, SR = 13e6;
+/** Avance la simulation d'un pas dt. */
+function pas(dt) {
+  const S = SIM, n = S.n;
+  const tau = A0 / (2 * Math.PI * GBW);
+  // état des ALI (saturation) -> clé de la matrice
+  let cle = dt.toExponential(4);
+  S.elems.forEach(e => { if (e.t === "ali") cle += e.sat + (e.alim ? "a" : "n"); });
+  if (cle !== S.cle || !S.lu) {
+    const M = Array.from({ length: n }, () => new Float64Array(n));
+    const st = (a, b, g) => { if (a) M[a - 1][a - 1] += g; if (b) M[b - 1][b - 1] += g; if (a && b) { M[a - 1][b - 1] -= g; M[b - 1][a - 1] -= g; } };
+    for (let k = 1; k <= n; k++) M[k - 1][k - 1] += 1e-9;
+    S.elems.forEach(e => {
+      if (e.t === "R" || e.t === "gbf" || e.t === "alim") st(e.a, e.b, 1 / e.R);
+      else if (e.t === "C") st(e.a, e.b, e.C / dt);
+      else if (e.t === "L") st(e.a, e.b, dt / e.L);
+      else if (e.t === "ali") {
+        const Ro = 50; st(e.out, 0, 1 / Ro);
+        if (e.alim && e.sat === 0) {
+          const g = (dt / tau) * A0 / (1 + dt / tau);
+          e.g = g;
+          // courant injecté dans out: (g (vp − vn) + h + (vV+ + vV−)/2 − vout)/Ro ; partie linéaire en vp, vn, vV±
+          const o = e.out - 1;
+          if (e.out) {
+            if (e.inp) M[o][e.inp - 1] -= g / Ro; if (e.inm) M[o][e.inm - 1] += g / Ro;
+            if (e.vp) M[o][e.vp - 1] -= 0.5 / Ro; if (e.vm) M[o][e.vm - 1] -= 0.5 / Ro;
+          }
+        } else if (e.alim && e.out) {
+          // saturé: vint = vV± ∓ 1,5 V
+          const o = e.out - 1, rail = e.sat > 0 ? e.vp : e.vm;
+          if (rail) M[o][rail - 1] -= 1 / Ro;
+        }
+      }
+    });
+    S.lu = lu(M); S.cle = cle;
+  }
+  // second membre
+  const b = new Float64Array(n);
+  const inj = (a, c, I) => { if (a) b[a - 1] += I; if (c) b[c - 1] -= I; };
+  const tn = S.t + dt;
+  S.elems.forEach(e => {
+    if (e.t === "gbf") inj(e.a, e.b, vGBF(tn) / e.R);
+    else if (e.t === "alim") inj(e.a, e.b, (E.alim.on ? e.s * E.alim.V : 0) / e.R);
+    else if (e.t === "C") inj(e.a, e.b, e.C / dt * e.v);
+    else if (e.t === "L") inj(e.a, e.b, -e.i);
+    else if (e.t === "I") inj(e.b, e.a, e.I);
+    else if (e.t === "ali" && e.out) {
+      const Ro = 50;
+      if (e.alim && e.sat === 0) { const h = e.x / (1 + dt / tau); b[e.out - 1] += h / Ro; }
+      else if (e.alim) b[e.out - 1] += (e.sat > 0 ? -1.5 : 1.5) / Ro;
+    }
+  });
+  const v = resoudre(S.lu, b);
+  const V = k => k ? v[k - 1] : 0;
+  // mise à jour des états
+  let rechange = false;
+  S.elems.forEach(e => {
+    if (e.t === "C") e.v = V(e.a) - V(e.b);
+    else if (e.t === "L") e.i = e.i + dt / e.L * (V(e.a) - V(e.b));
+    else if (e.t === "ali") {
+      const vp = V(e.vp), vm = V(e.vm), alim = vp - vm > 4;
+      if (alim !== !!e.alim) { e.alim = alim; e.sat = 0; e.x = 0; rechange = true; return; }
+      if (!alim || e.g === undefined) { e.x = 0; return; }
+      const mid = (vp + vm) / 2, hi = vp - 1.5 - mid, lo = vm + 1.5 - mid;
+      let x = e.sat === 0 ? e.g * (V(e.inp) - V(e.inm)) + e.x / (1 + dt / tau) : (e.sat > 0 ? hi : lo);
+      if (e.sat === 0) {
+        x = Math.max(e.x - SR * dt, Math.min(e.x + SR * dt, x));
+        if (x > hi) { x = hi; e.sat = 1; rechange = true; } else if (x < lo) { x = lo; e.sat = -1; rechange = true; }
+      } else {
+        // sortie de saturation quand l'entrée change de signe
+        const d = V(e.inp) - V(e.inm);
+        if ((e.sat > 0 && d < 0) || (e.sat < 0 && d > 0)) { e.sat = 0; rechange = true; x = e.sat > 0 ? hi : lo; x = (e.x); }
+      }
+      e.x = x; e.satEnreg = e.sat;
+    }
+  });
+  if (rechange) S.lu = null;
+  S.t = tn; S.v = v; S.V = V;
+}
+function lu(M) {
+  const n = M.length, A = M.map(r => Float64Array.from(r)), p = new Int32Array(n);
+  for (let i = 0; i < n; i++) p[i] = i;
+  for (let k = 0; k < n; k++) {
+    let m = k, mx = Math.abs(A[k][k]);
+    for (let i = k + 1; i < n; i++) if (Math.abs(A[i][k]) > mx) { mx = Math.abs(A[i][k]); m = i; }
+    if (m !== k) { const t = A[k]; A[k] = A[m]; A[m] = t; const q = p[k]; p[k] = p[m]; p[m] = q; }
+    const piv = A[k][k] || 1e-30;
+    for (let i = k + 1; i < n; i++) { const f = A[i][k] / piv; if (f === 0) continue; A[i][k] = f; const Ai = A[i], Ak = A[k]; for (let j = k + 1; j < n; j++) Ai[j] -= f * Ak[j]; }
+  }
+  return { A, p };
+}
+function resoudre({ A, p }, b) {
+  const n = A.length, y = new Float64Array(n);
+  for (let i = 0; i < n; i++) { let s = b[p[i]]; const Ai = A[i]; for (let j = 0; j < i; j++) s -= Ai[j] * y[j]; y[i] = s; }
+  for (let i = n - 1; i >= 0; i--) { let s = y[i]; const Ai = A[i]; for (let j = i + 1; j < n; j++) s -= Ai[j] * y[j]; y[i] = s / (Ai[i] || 1e-30); }
+  return y;
+}
+
+// =================================================================== diagnostic
+function diagnosticStatique() {
+  const D = [];
+  const S = SIM, tr = S.trouver;
+  const g = tr("t:gbf:gnd");
+  const relie = id => { const r = tr(id); return Object.keys(POINTS).some(p => p !== id && tr(p) === r) || E.comps.some(c => (c.a && tr(c.a) === r) || (c.b && tr(c.b) === r)); };
+  const utilise = id => relie(id);
+  ["osc:g1", "osc:g2"].forEach((t, i) => {
+    const sig = i ? "osc:c2" : "osc:c1";
+    if (!utilise("t:" + sig)) return;
+    if (!utilise("t:" + t)) { D.push(["av", "Voie " + (i + 1) + ": la masse de la sonde n'est pas branchée."]); return; }
+    if (utilise("t:gbf:out") && tr("t:" + t) !== g && utilise("t:gbf:gnd")) D.push(["err", "Voie " + (i + 1) + ": sa masse n'est pas reliée au même point que la masse du GBF. Les deux masses sont reliées par la terre: le dipôle placé entre elles est court-circuité!"]);
+  });
+  E.comps.filter(c => c.type === "ALI").forEach(c => {
+    const p = ALI_PINS(c.c).map(tr);
+    if (p[6] === p[3]) D.push(["err", "ALI: V+ et V− (broches 7 et 4) sont reliées."]);
+  });
+  // composants à une patte en l'air
+  E.comps.filter(c => c.a).forEach(c => {
+    const libre = id => { const r = tr(id); return !Object.keys(POINTS).some(p => p !== id && tr(p) === r && (POINTS[p].term || E.fils.some(f => tr(f.a) === r) || E.comps.some(k => k !== c && ((k.a && (tr(k.a) === r || tr(k.b) === r)) || (k.type === "ALI" && ALI_PINS(k.c).some(q => tr(q) === r)))))); };
+    if (libre(c.a) || libre(c.b)) D.push(["av", nomComp(c) + " a une patte qui n'est reliée à rien."]);
+  });
+  E.diagStat = D;
+}
+function nomComp(c) {
+  return c.type === "R" ? "La résistance " + fmtSI(c.val, "Ω") : c.type === "C" ? "Le condensateur " + fmtSI(c.val, "F") : c.type === "L" ? "La bobine " + fmtSI(c.val, "H") : c.type === "K" ? "L'interrupteur" : "L'ALI";
+}
+
+// =================================================================== interface
+const principal = document.getElementById("principal");
+const panneau = document.getElementById("panneau");
+const zBanc = zone(principal, ""); zBanc.id = "z_banc"; zBanc.setAttribute("data-mt-nom", "Plaque d'essai");
+const bulle = el("div", { class: "bulle" }, principal);
+entete(panneau, "Plaque d'essai virtuelle", "Câbler un circuit sur la plaque, le relier au GBF, à l'alimentation, à l'oscilloscope et au multimètre, et observer.");
+let s = section(panneau, "Exemples");
+const EXEMPLES = ["— Choisir un montage —", "Filtre RC passe-bas", "Erreur de masse sur le filtre RC", "Circuit RLC série en régime libre (créneau)", "Charge d'un condensateur (interrupteur)", "Mesure de courant au multimètre", "ALI: amplificateur non inverseur", "ALI: amplificateur inverseur", "ALI: intégrateur", "ALI: comparateur (saturation)", "Plaque vide"];
+const lEx = liste(s, EXEMPLES.map((t, i) => [String(i), t]), "0", v => { if (+v > 0) exemple(+v); });
+
+s = section(panneau, "Outils");
+const pal = el("div", { class: "palette" }, s);
+const OUTILS = [["sel", "↖", "Sélection"], ["fil", "〰", "Fil"], ["R", "▭", "Résistance"], ["C", "‖", "Condensateur"], ["L", "∿", "Bobine"], ["K", "⏻", "Interrupteur"], ["ALI", "▷", "ALI"], ["gomme", "⌫", "Gomme"]];
+const bOut = {};
+OUTILS.forEach(([k, ic, lib]) => { bOut[k] = el("button", { html: "<span class='ic'>" + ic + "</span>" + lib, onclick: () => choisirOutil(k) }, pal); });
+const aide = el("div", { class: "aide-mode" }, s);
+const boxCoul = el("div", { class: "couleurs" }, s);
+["#d32f2f", "#222", "#1e88e5", "#2e7d32", "#f9a825", "#8e24aa", "#ef6c00", "#ffffff"].forEach(c => {
+  const sp = el("span", { style: "background:" + c }, boxCoul);
+  sp.addEventListener("click", () => { E.coulFil = c; [...boxCoul.children].forEach(x => x.classList.toggle("actif", x === sp)); });
+  if (c === E.coulFil) sp.classList.add("actif");
+});
+const boxNouv = el("div", {}, s);
+const cNR = curseur(boxNouv, { nom: "Valeur de la résistance", min: 10, max: 1e6, log: true, val: 1000, unite: "Ω", change: v => { E.nouv.R = v; } });
+const cNC = curseur(boxNouv, { nom: "Capacité", min: 1e-9, max: 1e-4, log: true, val: 100e-9, unite: "F", change: v => { E.nouv.C = v; } });
+const cNL = curseur(boxNouv, { nom: "Inductance", min: 1e-4, max: 1, log: true, val: 10e-3, unite: "H", change: v => { E.nouv.L = v; } });
+const cNr = curseur(boxNouv, { nom: "Résistance interne de la bobine", min: 0.1, max: 100, log: true, val: 10, unite: "Ω", change: v => { E.nouv.rL = v; } });
+const bEff = el("div", { class: "boutons" }, s);
+bouton(bEff, "Tout effacer", () => { E.comps = []; E.fils = []; E.sel = null; changement(); });
+
+s = section(panneau, "Composant sélectionné");
+const boxSel = el("div", {}, s);
+
+s = section(panneau, "GBF");
+radios(s, "forme", [["sin", "Sinusoïdal"], ["carre", "Créneau"], ["tri", "Triangle"], ["dc", "Continu"]], "sin", v => { E.gbf.forme = v; });
+const cF = curseur(s, { nom: "Fréquence", min: 1, max: 1e6, log: true, val: 1000, unite: "Hz", change: v => { E.gbf.f = v; } });
+const cA = curseur(s, { nom: "Amplitude", min: 0, max: 10, pas: 0.05, val: 2, unite: "V", change: v => { E.gbf.A = v; } });
+const cO = curseur(s, { nom: "Décalage (offset)", min: -5, max: 5, pas: 0.05, val: 0, unite: "V", change: v => { E.gbf.off = v; } });
+s = section(panneau, "Alimentation stabilisée symétrique");
+const cV = curseur(s, { nom: "Tension ±V", min: 0, max: 15, pas: 0.1, val: 15, unite: "V", change: v => { E.alim.V = v; } });
+s = section(panneau, "Oscilloscope");
+const cTb = curseur(s, { nom: "Base de temps", min: 1e-6, max: 1, log: true, val: 0.2e-3, unite: "s/div", change: v => { E.osc.tb = v; SIM.lu = null; } });
+const cV1 = curseur(s, { nom: "Voie 1 (jaune)", min: 0.01, max: 10, log: true, val: 1, unite: "V/div", change: v => { E.osc.v1 = v; } });
+const cV2 = curseur(s, { nom: "Voie 2 (cyan)", min: 0.01, max: 10, log: true, val: 1, unite: "V/div", change: v => { E.osc.v2 = v; } });
+const cP1 = curseur(s, { nom: "Position verticale voie 1", min: -4, max: 4, pas: 0.1, val: 0, unite: "div", change: v => { E.osc.p1 = v; } });
+const cP2 = curseur(s, { nom: "Position verticale voie 2", min: -4, max: 4, pas: 0.1, val: 0, unite: "div", change: v => { E.osc.p2 = v; } });
+caseACocher(s, "Voie 1 en couplage AC", false, v => { E.osc.ac1 = v; });
+caseACocher(s, "Voie 2 en couplage AC", false, v => { E.osc.ac2 = v; });
+caseACocher(s, "Mode XY", false, v => { E.osc.xy = v; });
+el("div", { class: "note", text: "Déclenchement sur front montant de:", style: "font-style:normal" }, s);
+radios(s, "trig", [[1, "voie 1"], [2, "voie 2"]], 1, v => { E.osc.trig = v; });
+curseur(s, { nom: "Niveau de déclenchement", min: -10, max: 10, pas: 0.05, val: 0, unite: "V", change: v => { E.osc.niv = v; } });
+s = section(panneau, "Multimètre");
+const rDmm = radios(s, "dmm", [["Vdc", "Voltmètre continu (V⎓)"], ["Vac", "Voltmètre alternatif (V∼, TRMS)"], ["Adc", "Ampèremètre continu (A⎓, borne A)"], ["Aac", "Ampèremètre alternatif (A∼)"], ["ohm", "Ohmmètre (circuit hors tension!)"]], "Vdc", v => { E.dmm.mode = v; changement(); });
+s = section(panneau, "Diagnostic");
+const boxDiag = el("div", {}, s);
+s = section(panneau, "Comprendre");
+comprendre(s, "La plaque d'essai", "Dans la zone centrale, les cinq trous d'une même <b>colonne</b> (a–e ou f–j) sont reliés entre eux; les deux moitiés sont séparées par la rainure. Les lignes rouge et bleue des bords sont reliées sur toute la longueur: on y amène en général l'alimentation. Survoler un trou montre tous les trous qui lui sont reliés.");
+comprendre(s, "Le problème des masses", "La masse du GBF et celles des deux voies de l'oscilloscope sont reliées entre elles par la <b>terre</b> (prise de courant). Si on les branche à des points différents du circuit, la partie du circuit entre ces points est court-circuitée. Règle: toutes les masses au même point.");
+comprendre(s, "Brochage de l'ALI (TL081)", "Encoche à gauche, vue de dessus: broche 2 = entrée inverseuse (−), 3 = entrée non inverseuse (+), 4 = alimentation −V, 6 = sortie, 7 = alimentation +V. On place l'ALI à cheval sur la rainure. La sortie sature à environ ±(V − 1,5 V); la vitesse de balayage (13 V/µs) et le produit gain-bande (3 MHz) sont modélisés.");
+comprendre(s, "Multimètre", "Voltmètre en dérivation entre ses bornes VΩ et COM; ampèremètre en série entre ses bornes A et COM (résistance 0,2 Ω); ohmmètre seulement circuit hors tension.");
+
+function choisirOutil(k) {
+  E.outil = k; E.enCours = null;
+  for (const x in bOut) bOut[x].classList.toggle("actif", x === k);
+  boxCoul.style.display = k === "fil" ? "flex" : "none";
+  cNR.montrer(k === "R"); cNC.montrer(k === "C"); cNL.montrer(k === "L"); cNr.montrer(k === "L");
+  aide.innerHTML = {
+    sel: "Cliquer sur un composant pour le sélectionner (Suppr pour l'effacer). Cliquer sur un interrupteur pour l'ouvrir ou le fermer.",
+    fil: "Cliquer sur un trou ou une borne, puis sur un second point. Échap pour annuler.",
+    R: "Cliquer sur deux trous pour placer la résistance.", C: "Cliquer sur deux trous pour placer le condensateur.", L: "Cliquer sur deux trous pour placer la bobine.",
+    K: "Cliquer sur deux trous pour placer l'interrupteur.", ALI: "Cliquer sur un trou de la rangée f (juste sous la rainure): ce sera la broche 1, l'ALI occupe quatre colonnes.",
+    gomme: "Cliquer sur un composant ou un fil pour l'enlever."
+  }[k];
+  dessiner();
+}
+
+// =================================================================== exemples
+function ajouter(type, a, b, o) { const c = Object.assign({ id: idSuiv++, type, a, b }, o || {}); E.comps.push(c); return c; }
+function fil(a, b, coul) { E.fils.push({ id: idSuiv++, a, b, coul: coul || "#d32f2f" }); }
+function exemple(i) {
+  E.comps = []; E.fils = []; E.sel = null;
+  const reglerOsc = (tb, v1, v2, p1) => { E.osc.p1 = p1 || 0; cP1.fixer(E.osc.p1, true); E.osc.p2 = 0; cP2.fixer(0, true); E.osc.tb = tb; cTb.fixer(tb, true); E.osc.v1 = v1; cV1.fixer(v1, true); E.osc.v2 = v2; cV2.fixer(v2, true); };
+  const gbf = (forme, f, A) => { E.gbf.forme = forme; E.gbf.f = f; cF.fixer(f, true); E.gbf.A = A; cA.fixer(A, true); E.gbf.off = 0; cO.fixer(0, true); document.querySelectorAll("input[name=forme]").forEach(x => x.checked = x.parentNode.textContent.startsWith({ sin: "Sinus", carre: "Créneau", tri: "Triangle", dc: "Continu" }[forme])); };
+  const masseRail = () => { fil("t:gbf:gnd", H(1, "B-"), "#222"); };
+  if (i === 1 || i === 2) {
+    gbf("sin", 1000, 2); reglerOsc(0.2e-3, 1, 1);
+    ajouter("R", H(4, 2), H(10, 2), { val: 1000 });
+    ajouter("C", H(10, 6), H(10, "B-"), { val: 150e-9 });
+    fil("t:gbf:out", H(4, 0), "#d32f2f"); masseRail();
+    fil(H(10, 0), H(10, 9), "#f9a825");
+    fil("t:osc:c1", H(4, 4), "#f9a825"); fil("t:osc:c2", H(10, 7), "#1e88e5");
+    if (i === 1) { fil("t:osc:g1", H(14, "B-"), "#222"); fil("t:osc:g2", H(16, "B-"), "#222"); }
+    else { fil("t:osc:g1", H(14, "B-"), "#222"); fil("t:osc:g2", H(10, 8), "#222"); }
+  } else if (i === 3) {
+    gbf("carre", 100, 2); reglerOsc(1e-3, 1, 1);
+    ajouter("R", H(3, 2), H(8, 2), { val: 47 });
+    ajouter("L", H(8, 1), H(15, 1), { val: 0.1, r: 12 });
+    ajouter("C", H(15, 6), H(15, "B-"), { val: 470e-9 });
+    fil("t:gbf:out", H(3, 0), "#d32f2f"); masseRail();
+    fil(H(15, 3), H(15, 9), "#f9a825");
+    fil("t:osc:c1", H(3, 4), "#f9a825"); fil("t:osc:c2", H(15, 7), "#1e88e5");
+    fil("t:osc:g1", H(20, "B-"), "#222"); fil("t:osc:g2", H(22, "B-"), "#222");
+  } else if (i === 4) {
+    gbf("sin", 1000, 0); reglerOsc(0.5, 2, 2, -3); E.alim.V = 10; cV.fixer(10, true);
+    fil("t:alim:p", H(1, "T+"), "#d32f2f"); fil("t:alim:com", H(1, "B-"), "#222");
+    ajouter("K", H(4, "T+"), H(6, 1), { ferme: false });
+    ajouter("R", H(6, 3), H(14, 3), { val: 100e3 });
+    ajouter("C", H(14, 6), H(14, "B-"), { val: 10e-6 });
+    fil(H(14, 1), H(14, 9), "#f9a825");
+    fil("t:osc:c1", H(14, 7), "#f9a825"); fil("t:osc:g1", H(24, "B-"), "#222");
+    fil("t:gbf:gnd", H(2, "B-"), "#222");
+  } else if (i === 5) {
+    gbf("dc", 1000, 5); E.gbf.off = 0; reglerOsc(1e-3, 2, 1);
+    E.dmm.mode = "Adc"; rDmm.fixer("Adc");
+    ajouter("R", H(5, 2), H(11, 2), { val: 470 });
+    ajouter("R", H(15, 2), H(21, 2), { val: 1000 });
+    fil("t:gbf:out", H(5, 0), "#d32f2f"); masseRail();
+    fil("t:dmm:a", H(11, 0), "#d32f2f"); fil("t:dmm:com", H(15, 0), "#222");
+    fil(H(21, 4), H(21, "B-"), "#222");
+    fil("t:osc:c1", H(5, 4), "#f9a825"); fil("t:osc:g1", H(26, "B-"), "#222");
+  } else if (i >= 6 && i <= 9) {
+    reglerOsc(0.2e-3, 1, 2); E.alim.V = 15; cV.fixer(15, true);
+    const c = 13;
+    ajouter("ALI", null, null, { c });
+    fil("t:alim:p", H(2, "T+"), "#d32f2f"); fil("t:alim:n", H(2, "T-"), "#1e88e5"); fil("t:alim:com", H(2, "B-"), "#222");
+    fil(H(c + 1, 0), H(c + 1, "T+"), "#d32f2f");     // broche 7 -> +V (rail rouge du haut)
+    fil(H(c + 3, 9), H(c + 3, "B+"), "#1e88e5");      // broche 4 -> −V (rail extérieur du bas)
+    fil(H(0, "B+"), H(0, "T-"), "#1e88e5");           // rail extérieur du bas relié au −V
+    masseRail();
+    fil("t:gbf:out", H(3, 0), "#d32f2f");
+    fil("t:osc:c1", H(3, 4), "#f9a825"); fil("t:osc:g1", H(28, "B-"), "#222");
+    fil("t:osc:g2", H(30, "B-"), "#222");
+    // sortie: broche 6 = colonne c+2 rangée e
+    fil(H(c + 2, 0), H(22, 0), "#2e7d32"); fil("t:osc:c2", H(22, 4), "#1e88e5");
+    if (i === 6) {
+      gbf("sin", 1000, 0.5);
+      fil(H(3, 3), H(c + 2, 7), "#f9a825");                          // e -> broche 3 (+), colonne c+2 rangée f
+      ajouter("R", H(c + 1, 9), H(c + 1, "B-"), { val: 1000 });     // broche 2 -> masse
+      ajouter("R", H(c + 1, 7), H(22, 7), { val: 4700 });            // broche 2 -> sortie
+      fil(H(22, 1), H(22, 6), "#2e7d32");
+    } else if (i === 7) {
+      gbf("sin", 1000, 0.5);
+      fil(H(c + 2, 8), H(c + 2, "B-"), "#222");                      // + à la masse
+      ajouter("R", H(3, 2), H(c + 1, 6), { val: 1000 });             // entrée -> broche 2
+      ajouter("R", H(c + 1, 8), H(22, 8), { val: 4700 });
+      fil(H(22, 2), H(22, 6), "#2e7d32");
+    } else if (i === 8) {
+      gbf("carre", 1000, 1); reglerOsc(0.2e-3, 1, 2);
+      fil(H(c + 2, 8), H(c + 2, "B-"), "#222");
+      ajouter("R", H(3, 2), H(c + 1, 6), { val: 10e3 });
+      ajouter("C", H(c + 1, 8), H(22, 8), { val: 22e-9 });
+      ajouter("R", H(c + 1, 9), H(24, 9), { val: 1e6 });
+      fil(H(24, 6), H(22, 6), "#2e7d32"); fil(H(22, 2), H(22, 7), "#2e7d32");
+    } else {
+      gbf("sin", 500, 2); reglerOsc(0.5e-3, 1, 5);
+      fil(H(3, 3), H(c + 2, 7), "#f9a825");
+      ajouter("R", H(c + 1, 9), H(c + 1, "B-"), { val: 10e3 });
+    }
+  }
+  changement();
+}
+
+// =================================================================== dessin
+const banc = canevas(zBanc, dessinerBanc);
+let vue = { s: 1, ox: 0, oy: 0 };
+function versMonde(px, py) { return [(px - vue.ox) / vue.s, (py - vue.oy) / vue.s]; }
+function dessinerBanc(ctx, w, h) {
+  vue.s = Math.min(w / WW, h / WH); vue.ox = (w - WW * vue.s) / 2; vue.oy = (h - WH * vue.s) / 2;
+  ctx.save(); ctx.translate(vue.ox, vue.oy); ctx.scale(vue.s, vue.s);
+  dessinerPlaque(ctx);
+  dessinerGBF(ctx); dessinerAlim(ctx); dessinerDMM(ctx); dessinerOsc(ctx);
+  // bornes
+  for (const k in TERMS) borne(ctx, TERMS[k]);
+  // composants puis fils
+  E.comps.forEach(c => dessinerComp(ctx, c));
+  E.fils.forEach(f => dessinerFil(ctx, f));
+  // placement en cours
+  if (E.enCours && E.survol) {
+    const a = POINTS[E.enCours], b = E.survolXY;
+    ctx.globalAlpha = 0.6; ctx.strokeStyle = E.outil === "fil" ? E.coulFil : "#555"; ctx.lineWidth = 4; ctx.setLineDash([6, 5]);
+    ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b[0], b[1]); ctx.stroke(); ctx.setLineDash([]); ctx.globalAlpha = 1;
+  }
+  // survol: trous reliés
+  if (E.survol && POINTS[E.survol]) {
+    const r = SIM.trouver(E.survol);
+    ctx.fillStyle = "rgba(255,193,7,0.55)";
+    for (const id in POINTS) if (SIM.trouver(id) === r) { const p = POINTS[id]; ctx.beginPath(); ctx.arc(p.x, p.y, p.term ? 13 : 7, 0, 7); ctx.fill(); }
+    const p = POINTS[E.survol]; ctx.strokeStyle = "#ff6f00"; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(p.x, p.y, p.term ? 14 : 8, 0, 7); ctx.stroke();
+  }
+  ctx.restore();
+}
+function dessinerPlaque(ctx) {
+  const { x, y, w, h } = BOARD;
+  ctx.save(); ctx.shadowColor = "rgba(60,40,10,0.45)"; ctx.shadowBlur = 22; ctx.shadowOffsetY = 8;
+  ctx.fillStyle = "#f4f2ec"; rectArrondi(ctx, x, y, w, h, 10); ctx.fill(); ctx.restore();
+  const g = ctx.createLinearGradient(0, y, 0, y + h); g.addColorStop(0, "rgba(255,255,255,0.6)"); g.addColorStop(1, "rgba(0,0,0,0.04)");
+  ctx.fillStyle = g; rectArrondi(ctx, x, y, w, h, 10); ctx.fill();
+  // rainure centrale
+  ctx.fillStyle = "#dedad0"; ctx.fillRect(x + 6, (RANGEE_Y(4) + RANGEE_Y(5)) / 2 - 7, w - 12, 14);
+  // lignes des rails
+  const ligneRail = (yy, c) => { ctx.strokeStyle = c; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(x + 24, yy); ctx.lineTo(x + w - 24, yy); ctx.stroke(); };
+  ligneRail(RANGEE_Y("T+") - 12, "#e53935"); ligneRail(RANGEE_Y("T-") + 12, "#1e88e5"); ligneRail(RANGEE_Y("B-") - 12, "#1e88e5"); ligneRail(RANGEE_Y("B+") + 12, "#e53935");
+  ctx.font = "700 12px system-ui"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+  [["T+", "+", "#e53935"], ["T-", "−", "#1e88e5"], ["B-", "−", "#1e88e5"], ["B+", "+", "#e53935"]].forEach(([r, t, c]) => { ctx.fillStyle = c; ctx.fillText(t, x + 14, RANGEE_Y(r)); ctx.fillText(t, x + w - 14, RANGEE_Y(r)); });
+  // repères
+  ctx.fillStyle = "#9a958a"; ctx.font = "9px system-ui";
+  for (let c = 0; c < NC; c += 1) if ((c + 1) % 5 === 0 || c === 0) { ctx.fillText(c + 1, COL_X(c), RANGEE_Y(0) - 14); ctx.fillText(c + 1, COL_X(c), RANGEE_Y(9) + 14); }
+  "abcdefghij".split("").forEach((l, r) => { ctx.fillText(l, x + 22, RANGEE_Y(r)); ctx.fillText(l, x + w - 22, RANGEE_Y(r)); });
+  // trous
+  for (const id in POINTS) {
+    const p = POINTS[id]; if (p.term) continue;
+    ctx.fillStyle = "#2b2b2b"; ctx.fillRect(p.x - 3.5, p.y - 3.5, 7, 7);
+    ctx.fillStyle = "rgba(255,255,255,0.5)"; ctx.fillRect(p.x - 3.5, p.y + 3.5, 7, 1);
+  }
+  ctx.fillStyle = "#b9b4a8"; ctx.font = "italic 11px system-ui"; ctx.textAlign = "right"; ctx.fillText("MP* Malherbe — plaque de connexion 400 points", x + w - 30, y + h - 10);
+}
+function boitier(ctx, b, coul1, coul2, titre) {
+  ctx.save(); ctx.shadowColor = "rgba(60,40,10,0.45)"; ctx.shadowBlur = 18; ctx.shadowOffsetY = 6;
+  const g = ctx.createLinearGradient(0, b.y, 0, b.y + b.h); g.addColorStop(0, coul1); g.addColorStop(1, coul2);
+  ctx.fillStyle = g; rectArrondi(ctx, b.x, b.y, b.w, b.h, 12); ctx.fill(); ctx.restore();
+  ctx.fillStyle = "rgba(255,255,255,0.85)"; ctx.font = "700 13px system-ui"; ctx.textAlign = "left"; ctx.textBaseline = "top"; ctx.fillText(titre, b.x + 14, b.y + 10);
+}
+function ecran(ctx, x, y, w, h, fond) { ctx.fillStyle = fond || "#0d1b26"; rectArrondi(ctx, x, y, w, h, 6); ctx.fill(); ctx.strokeStyle = "rgba(255,255,255,0.15)"; ctx.lineWidth = 1; ctx.stroke(); }
+function dessinerGBF(ctx) {
+  const b = INSTR.gbf; boitier(ctx, b, "#4a5562", "#2c333c", "GÉNÉRATEUR BASSES FRÉQUENCES");
+  ecran(ctx, b.x + 14, b.y + 34, b.w - 28, 70);
+  ctx.font = "600 18px ui-monospace, Consolas, monospace"; ctx.fillStyle = "#59f0ff"; ctx.textAlign = "left";
+  ctx.fillText(fmtSI(E.gbf.f, "Hz", 4), b.x + 26, b.y + 44);
+  ctx.fillStyle = "#ffd36b"; ctx.font = "600 14px ui-monospace, Consolas, monospace";
+  ctx.fillText(E.gbf.forme === "dc" ? "continu " + fmt(E.gbf.A, 3) + " V" : "amplitude " + fmt(E.gbf.A, 3) + " V", b.x + 26, b.y + 70);
+  if (E.gbf.off) ctx.fillText("offset " + fmt(E.gbf.off, 3) + " V", b.x + 26, b.y + 88);
+  // icône de forme
+  ctx.strokeStyle = "#59f0ff"; ctx.lineWidth = 2; ctx.beginPath();
+  for (let k = 0; k <= 40; k++) { const t = k / 40; const sauve = E.gbf.f; let u; const ph = (2 * t) % 1; const f = E.gbf.forme; u = f === "sin" ? Math.sin(2 * Math.PI * ph) : f === "carre" ? (ph < 0.5 ? 1 : -1) : f === "tri" ? (ph < 0.5 ? 4 * ph - 1 : 3 - 4 * ph) : 0.6; const px = b.x + b.w - 90 + 60 * t, py = b.y + 70 - 18 * u; k ? ctx.lineTo(px, py) : ctx.moveTo(px, py); }
+  ctx.stroke();
+  ctx.fillStyle = "rgba(255,255,255,0.65)"; ctx.font = "10px system-ui"; ctx.textAlign = "left"; ctx.fillText("50 Ω", b.x + 200, b.y + 150);
+  bouton3D(ctx, b.x + 40, b.y + 140, 22); bouton3D(ctx, b.x + 100, b.y + 140, 22);
+}
+function bouton3D(ctx, x, y, r) { const g = ctx.createRadialGradient(x - r / 3, y - r / 3, 2, x, y, r); g.addColorStop(0, "#8b95a1"); g.addColorStop(1, "#1d2127"); ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill(); }
+function dessinerAlim(ctx) {
+  const b = INSTR.alim; boitier(ctx, b, "#5b6470", "#353c45", "ALIMENTATION SYMÉTRIQUE");
+  ecran(ctx, b.x + 14, b.y + 34, 130, 44, "#1b0d0d"); ecran(ctx, b.x + 156, b.y + 34, 130, 44, "#1b0d0d");
+  ctx.font = "600 20px ui-monospace, Consolas, monospace"; ctx.fillStyle = "#ff5a4e"; ctx.textAlign = "right";
+  ctx.fillText("+" + E.alim.V.toFixed(1).replace(".", ",") + " V", b.x + 136, b.y + 44);
+  ctx.fillText("−" + E.alim.V.toFixed(1).replace(".", ",") + " V", b.x + 278, b.y + 44);
+  ctx.font = "600 12px ui-monospace, Consolas, monospace"; ctx.fillStyle = "#ffb3ab";
+  const ia = v => v === undefined || Math.abs(v) < 1e-6 ? "0 A" : fmtSI(Math.abs(v), "A", 3);
+  ctx.fillText(SIM ? ia(SIM.Ip) : "0 A", b.x + 136, b.y + 92);
+  ctx.fillText(SIM ? ia(SIM.In) : "0 A", b.x + 278, b.y + 92);
+  if (SIM && SIM.limit) { ctx.fillStyle = "#ff1744"; ctx.font = "700 12px system-ui"; ctx.textAlign = "center"; ctx.fillText("LIMITATION DE COURANT", b.x + b.w / 2, b.y + 118); }
+  bouton3D(ctx, b.x + 70, b.y + 125, 18); bouton3D(ctx, b.x + 230, b.y + 125, 18);
+}
+function dessinerDMM(ctx) {
+  const b = INSTR.dmm;
+  ctx.save(); ctx.shadowColor = "rgba(60,40,10,0.45)"; ctx.shadowBlur = 18; ctx.shadowOffsetY = 6;
+  const g = ctx.createLinearGradient(b.x, 0, b.x + b.w, 0); g.addColorStop(0, "#d99a06"); g.addColorStop(0.5, "#ffd24d"); g.addColorStop(1, "#d39800");
+  ctx.fillStyle = g; rectArrondi(ctx, b.x, b.y, b.w, b.h, 22); ctx.fill(); ctx.restore();
+  ctx.fillStyle = "#2b2f36"; rectArrondi(ctx, b.x + 14, b.y + 12, b.w - 28, b.h - 24, 14); ctx.fill();
+  ctx.fillStyle = "#c9d3bf"; rectArrondi(ctx, b.x + 30, b.y + 28, b.w - 60, 70, 6); ctx.fill();
+  ctx.fillStyle = "#1a2015"; ctx.font = "600 30px ui-monospace, Consolas, monospace"; ctx.textAlign = "right"; ctx.textBaseline = "middle";
+  ctx.fillText(E.mesDmm || "", b.x + b.w - 44, b.y + 66);
+  ctx.font = "700 11px system-ui"; ctx.textAlign = "left"; ctx.fillText({ Vdc: "V DC", Vac: "V AC", Adc: "A DC", Aac: "A AC", ohm: "Ω" }[E.dmm.mode], b.x + 38, b.y + 40);
+  ctx.fillStyle = "#e9edf2"; ctx.font = "700 12px system-ui"; ctx.textAlign = "center"; ctx.fillText("MULTIMÈTRE", b.x + b.w / 2, b.y + 118);
+  bouton3D(ctx, b.x + b.w / 2, b.y + 160, 28);
+}
+function dessinerOsc(ctx) {
+  const b = INSTR.osc; boitier(ctx, b, "#3f4853", "#232930", "OSCILLOSCOPE NUMÉRIQUE");
+  const sx = b.x + 16, sy = b.y + 36, sw = b.w - 32, sh = 320;
+  ctx.fillStyle = "#06121a"; rectArrondi(ctx, sx - 4, sy - 4, sw + 8, sh + 8, 6); ctx.fill();
+  // grille 10 × 8
+  ctx.strokeStyle = "rgba(120,160,190,0.25)"; ctx.lineWidth = 1;
+  for (let i = 0; i <= 10; i++) { const x = sx + sw * i / 10; ctx.beginPath(); ctx.moveTo(x, sy); ctx.lineTo(x, sy + sh); ctx.stroke(); }
+  for (let j = 0; j <= 8; j++) { const y = sy + sh * j / 8; ctx.beginPath(); ctx.moveTo(sx, y); ctx.lineTo(sx + sw, y); ctx.stroke(); }
+  ctx.strokeStyle = "rgba(160,200,230,0.45)"; ctx.beginPath(); ctx.moveTo(sx + sw / 2, sy); ctx.lineTo(sx + sw / 2, sy + sh); ctx.moveTo(sx, sy + sh / 2); ctx.lineTo(sx + sw, sy + sh / 2); ctx.stroke();
+  const tr = TRACE;
+  ctx.save(); ctx.beginPath(); ctx.rect(sx, sy, sw, sh); ctx.clip();
+  const trace = (arr, vdiv, coul, ac, pos) => {
+    if (!arr || !arr.length) return;
+    let m = 0; if (ac) { for (const v of arr) m += v; m /= arr.length; }
+    ctx.strokeStyle = coul; ctx.lineWidth = 2; ctx.shadowColor = coul; ctx.shadowBlur = 6; ctx.beginPath();
+    arr.forEach((v, k) => { const x = sx + sw * k / (arr.length - 1), y = sy + sh / 2 - ((v - m) / vdiv + pos) * sh / 8; k ? ctx.lineTo(x, Math.max(-50, Math.min(sh + 400, y))) : ctx.moveTo(x, y); });
+    ctx.stroke(); ctx.shadowBlur = 0;
+  };
+  if (E.osc.xy && tr.c1) {
+    let m1 = 0, m2 = 0; if (E.osc.ac1) m1 = tr.c1.reduce((a, b) => a + b, 0) / tr.c1.length; if (E.osc.ac2) m2 = tr.c2.reduce((a, b) => a + b, 0) / tr.c2.length;
+    ctx.strokeStyle = "#7CFF6B"; ctx.lineWidth = 2; ctx.shadowColor = "#7CFF6B"; ctx.shadowBlur = 6; ctx.beginPath();
+    tr.c1.forEach((v, k) => { const x = sx + sw / 2 + (v - m1) / E.osc.v1 * sh / 8, y = sy + sh / 2 - (tr.c2[k] - m2) / E.osc.v2 * sh / 8; k ? ctx.lineTo(x, y) : ctx.moveTo(x, y); });
+    ctx.stroke(); ctx.shadowBlur = 0;
+  } else {
+    trace(tr.c1, E.osc.v1, "#ffd000", E.osc.ac1, E.osc.p1);
+    trace(tr.c2, E.osc.v2, "#22e3ff", E.osc.ac2, E.osc.p2);
+    ctx.font = "700 11px system-ui"; ctx.textAlign = "left"; ctx.textBaseline = "middle";
+    ctx.fillStyle = "#ffd000"; ctx.fillText("1▸", sx + 2, sy + sh / 2 - E.osc.p1 * sh / 8);
+    ctx.fillStyle = "#22e3ff"; ctx.fillText("2▸", sx + 2, sy + sh / 2 - E.osc.p2 * sh / 8);
+    // niveau de déclenchement
+    const vd = E.osc.trig === 1 ? E.osc.v1 : E.osc.v2, yN = sy + sh / 2 - (E.osc.niv / vd + (E.osc.trig === 1 ? E.osc.p1 : E.osc.p2)) * sh / 8;
+    ctx.fillStyle = "#ff8a3d"; ctx.beginPath(); ctx.moveTo(sx + sw, yN); ctx.lineTo(sx + sw - 9, yN - 5); ctx.lineTo(sx + sw - 9, yN + 5); ctx.fill();
+  }
+  ctx.restore();
+  ctx.font = "600 12px ui-monospace, Consolas, monospace"; ctx.textAlign = "left"; ctx.textBaseline = "top";
+  ctx.fillStyle = "#ffd000"; ctx.fillText("1: " + fmtSI(E.osc.v1, "V") + "/div" + (E.osc.ac1 ? " AC" : ""), sx, sy + sh + 10);
+  ctx.fillStyle = "#22e3ff"; ctx.fillText("2: " + fmtSI(E.osc.v2, "V") + "/div" + (E.osc.ac2 ? " AC" : ""), sx + 118, sy + sh + 10);
+  ctx.fillStyle = "#e9edf2"; ctx.textAlign = "right"; ctx.fillText(E.osc.xy ? "XY" : fmtSI(E.osc.tb, "s") + "/div", sx + sw, sy + sh + 10);
+  if (TRACE.roll) { ctx.fillStyle = "#ff8a3d"; ctx.textAlign = "left"; ctx.fillText("ROLL", sx + 6, sy + 6); }
+  // mesures rapides
+  ctx.textAlign = "left"; ctx.font = "11px ui-monospace, Consolas, monospace";
+  const mes = (arr, c, x) => { if (!arr || !arr.length) return; let mn = Infinity, mx = -Infinity, m = 0; for (const v of arr) { mn = Math.min(mn, v); mx = Math.max(mx, v); m += v; } m /= arr.length; const z = v => Math.abs(v) < 1e-4 ? 0 : v; ctx.fillStyle = c; ctx.fillText("Vpp " + fmtSI(z(mx - mn), "V", 3) + "  moy " + fmtSI(z(m), "V", 3), x, sy + sh + 28); };
+  mes(tr.c1, "#ffd000", sx); mes(tr.c2, "#22e3ff", sx + 170);
+}
+function borne(ctx, t) {
+  const g = ctx.createRadialGradient(t.x - 4, t.y - 4, 2, t.x, t.y, 13);
+  g.addColorStop(0, t.c === "#222" ? "#666" : "#fff"); g.addColorStop(0.35, t.c); g.addColorStop(1, "#111");
+  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(t.x, t.y, 12, 0, 7); ctx.fill();
+  ctx.fillStyle = "#c8a24a"; ctx.beginPath(); ctx.arc(t.x, t.y, 4, 0, 7); ctx.fill();
+  ctx.fillStyle = "#e9edf2"; ctx.font = "700 10.5px system-ui"; ctx.textAlign = "center"; ctx.textBaseline = "bottom"; ctx.fillText(t.lib, t.x, t.y - 15);
+}
+const BANDES = ["#111", "#7b4a1e", "#e53935", "#fb8c00", "#fdd835", "#43a047", "#1e88e5", "#8e24aa", "#9e9e9e", "#fafafa"];
+function couleursR(R) {
+  const e = Math.floor(Math.log10(R)) - 1, m = Math.round(R / Math.pow(10, e));
+  const d1 = Math.floor(m / 10) % 10, d2 = m % 10;
+  return [BANDES[d1], BANDES[d2], BANDES[Math.max(0, Math.min(9, e))] , "#c9a227"];
+}
+function pattes(ctx, a, b, l) {
+  const pa = POINTS[a], pb = POINTS[b];
+  ctx.strokeStyle = "#a9adb3"; ctx.lineWidth = 2.6; ctx.lineCap = "round";
+  ctx.beginPath(); ctx.moveTo(pa.x, pa.y); ctx.lineTo(pb.x, pb.y); ctx.stroke();
+  ctx.strokeStyle = "#e6e9ee"; ctx.lineWidth = 0.8; ctx.beginPath(); ctx.moveTo(pa.x, pa.y - 0.8); ctx.lineTo(pb.x, pb.y - 0.8); ctx.stroke();
+}
+function dessinerComp(ctx, c) {
+  const sel = E.sel === c;
+  if (c.type === "ALI") {
+    const pins = ALI_PINS(c.c).map(id => POINTS[id]);
+    const x0 = pins[0].x - 10, x1 = pins[3].x + 10, y0 = pins[7].y - 4, y1 = pins[0].y + 4;
+    ctx.fillStyle = "#c0c4ca"; pins.forEach(p => ctx.fillRect(p.x - 3, Math.min(p.y, (y0 + y1) / 2), 6, Math.abs(p.y - (y0 + y1) / 2)));
+    ctx.save(); ctx.shadowColor = "rgba(0,0,0,0.45)"; ctx.shadowBlur = 8; ctx.shadowOffsetY = 3;
+    const g = ctx.createLinearGradient(0, y0 + 10, 0, y1 - 10); g.addColorStop(0, "#3a3d42"); g.addColorStop(1, "#16181b");
+    ctx.fillStyle = g; rectArrondi(ctx, x0, y0 + 12, x1 - x0, y1 - y0 - 24, 4); ctx.fill(); ctx.restore();
+    ctx.fillStyle = "#0e0f11"; ctx.beginPath(); ctx.arc(x0, (y0 + y1) / 2, 7, -Math.PI / 2, Math.PI / 2); ctx.fill();
+    ctx.fillStyle = "#cfd3d8"; ctx.font = "700 11px system-ui"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText("TL081", (x0 + x1) / 2 + 4, (y0 + y1) / 2);
+    ctx.fillStyle = "#d8dce1"; ctx.beginPath(); ctx.arc(x0 + 8, y1 - 18, 2.4, 0, 7); ctx.fill();
+    ctx.font = "9px system-ui"; ctx.fillStyle = "#333";
+    [["1", 0], ["−", 1], ["+", 2], ["V−", 3]].forEach(([t, k]) => ctx.fillText(t, pins[k].x, pins[k].y + 13));
+    [["S", 5], ["V+", 6]].forEach(([t, k]) => ctx.fillText(t, pins[k].x, pins[k].y - 13));
+    if (c.sat) { ctx.fillStyle = "#ff1744"; ctx.font = "700 10px system-ui"; ctx.fillText("SAT", (x0 + x1) / 2, y0 - 2); }
+    if (sel) { ctx.strokeStyle = "#ff6f00"; ctx.lineWidth = 2.5; ctx.setLineDash([5, 4]); ctx.strokeRect(x0 - 6, y0 - 6, x1 - x0 + 12, y1 - y0 + 12); ctx.setLineDash([]); }
+    return;
+  }
+  const pa = POINTS[c.a], pb = POINTS[c.b];
+  const mx = (pa.x + pb.x) / 2, my = (pa.y + pb.y) / 2, ang = Math.atan2(pb.y - pa.y, pb.x - pa.x), L = Math.hypot(pb.x - pa.x, pb.y - pa.y);
+  pattes(ctx, c.a, c.b);
+  ctx.save(); ctx.translate(mx, my); ctx.rotate(ang);
+  ctx.shadowColor = "rgba(0,0,0,0.35)"; ctx.shadowBlur = 6; ctx.shadowOffsetY = 3;
+  if (c.type === "R") {
+    const l = Math.min(44, L - 8), hh = 12;
+    const g = ctx.createLinearGradient(0, -hh / 2, 0, hh / 2); g.addColorStop(0, "#f2dcb0"); g.addColorStop(0.5, "#e2c48e"); g.addColorStop(1, "#b99a63");
+    ctx.fillStyle = g; rectArrondi(ctx, -l / 2, -hh / 2, l, hh, 5); ctx.fill(); ctx.shadowBlur = 0;
+    couleursR(c.val).forEach((col, k) => { ctx.fillStyle = col; ctx.fillRect(-l / 2 + 7 + k * (l - 14) / 4 + (k === 3 ? 4 : 0), -hh / 2, 3.5, hh); });
+  } else if (c.type === "C") {
+    if (c.val >= 1e-6) {
+      const l = Math.min(40, L - 8), hh = 18;
+      const g = ctx.createLinearGradient(0, -hh / 2, 0, hh / 2); g.addColorStop(0, "#3a63c9"); g.addColorStop(0.5, "#2a4ea8"); g.addColorStop(1, "#162c66");
+      ctx.fillStyle = g; rectArrondi(ctx, -l / 2, -hh / 2, l, hh, 6); ctx.fill(); ctx.shadowBlur = 0;
+      ctx.fillStyle = "#cfd8f5"; ctx.fillRect(l / 2 - 9, -hh / 2, 5, hh);
+      ctx.fillStyle = "#fff"; ctx.font = "8px system-ui"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(fmtSI(c.val, "F", 2), -3, 0);
+    } else {
+      const l = Math.min(26, L - 8), hh = 14;
+      const g = ctx.createLinearGradient(0, -hh / 2, 0, hh / 2); g.addColorStop(0, "#5fa8ff"); g.addColorStop(1, "#1b5fb5");
+      ctx.fillStyle = g; rectArrondi(ctx, -l / 2, -hh / 2, l, hh, 3); ctx.fill(); ctx.shadowBlur = 0;
+      ctx.fillStyle = "#fff"; ctx.font = "7.5px system-ui"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(fmtSI(c.val, "F", 2), 0, 0);
+    }
+  } else if (c.type === "L") {
+    const l = Math.min(54, L - 8), hh = 22;
+    ctx.fillStyle = "#3a3a3a"; rectArrondi(ctx, -l / 2, -hh / 2, l, hh, 4); ctx.fill(); ctx.shadowBlur = 0;
+    for (let k = 0; k < 13; k++) { const xx = -l / 2 + 4 + k * (l - 8) / 12; const g = ctx.createLinearGradient(0, -hh / 2, 0, hh / 2); g.addColorStop(0, "#f0a565"); g.addColorStop(0.5, "#c06a2b"); g.addColorStop(1, "#7a3d12"); ctx.fillStyle = g; ctx.fillRect(xx - 1.6, -hh / 2 + 2, 3.2, hh - 4); }
+  } else if (c.type === "K") {
+    const l = Math.min(40, L - 6);
+    ctx.fillStyle = "#2f3338"; rectArrondi(ctx, -l / 2, -10, l, 20, 4); ctx.fill(); ctx.shadowBlur = 0;
+    ctx.fillStyle = c.ferme ? "#43a047" : "#e53935"; rectArrondi(ctx, c.ferme ? 2 : -l / 2 + 4, -6, l / 2 - 6, 12, 3); ctx.fill();
+    ctx.fillStyle = "#fff"; ctx.font = "700 8px system-ui"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(c.ferme ? "ON" : "OFF", c.ferme ? l / 4 - 1 : -l / 4 + 1, 0);
+  }
+  ctx.restore();
+  // étiquette de valeur
+  ctx.fillStyle = "rgba(30,30,30,0.8)"; ctx.font = "600 10px system-ui"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+  const lib = c.type === "R" ? fmtSI(c.val, "Ω", 2) : c.type === "C" ? fmtSI(c.val, "F", 2) : c.type === "L" ? fmtSI(c.val, "H", 2) : "";
+  if (lib) { const ox = Math.abs(Math.sin(ang)) > 0.7 ? 26 : 0, oy = Math.abs(Math.sin(ang)) > 0.7 ? 0 : -17; ctx.fillText(lib, mx + ox, my + oy); }
+  if (sel) { ctx.strokeStyle = "#ff6f00"; ctx.lineWidth = 2.5; ctx.setLineDash([5, 4]); ctx.beginPath(); ctx.arc(mx, my, Math.max(18, L / 2 + 4), 0, 7); ctx.stroke(); ctx.setLineDash([]); }
+}
+function dessinerFil(ctx, f) {
+  const a = POINTS[f.a], b = POINTS[f.b];
+  const d = Math.hypot(b.x - a.x, b.y - a.y), bomb = Math.min(60, d * 0.18);
+  const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2 - bomb;
+  ctx.lineCap = "round";
+  ctx.strokeStyle = "rgba(0,0,0,0.25)"; ctx.lineWidth = 6; ctx.beginPath(); ctx.moveTo(a.x + 2, a.y + 3); ctx.quadraticCurveTo(mx + 2, my + 6, b.x + 2, b.y + 3); ctx.stroke();
+  ctx.strokeStyle = f.coul === "#ffffff" ? "#cfd3d8" : f.coul; ctx.lineWidth = 5; ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.quadraticCurveTo(mx, my, b.x, b.y); ctx.stroke();
+  ctx.strokeStyle = "rgba(255,255,255,0.35)"; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(a.x, a.y - 1.2); ctx.quadraticCurveTo(mx, my - 1.2, b.x, b.y - 1.2); ctx.stroke();
+  [a, b].forEach(p => { ctx.fillStyle = "#b0b4ba"; ctx.beginPath(); ctx.arc(p.x, p.y, 3, 0, 7); ctx.fill(); });
+  if (E.sel === f) { ctx.strokeStyle = "#ff6f00"; ctx.lineWidth = 2; ctx.setLineDash([4, 4]); ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.quadraticCurveTo(mx, my, b.x, b.y); ctx.stroke(); ctx.setLineDash([]); }
+}
+
+// =================================================================== interactions
+function pointProche(x, y) {
+  let best = null, dm = 11;
+  for (const id in POINTS) { const p = POINTS[id], d = Math.hypot(p.x - x, p.y - y), lim = p.term ? 16 : 10; if (d < lim && d < dm + (p.term ? 6 : 0)) { dm = d; best = id; } }
+  return best;
+}
+function distSeg(px, py, a, b) { const dx = b.x - a.x, dy = b.y - a.y, l2 = dx * dx + dy * dy || 1; let t = ((px - a.x) * dx + (py - a.y) * dy) / l2; t = Math.max(0, Math.min(1, t)); return Math.hypot(px - a.x - t * dx, py - a.y - t * dy); }
+function objetSous(x, y) {
+  for (let k = E.comps.length - 1; k >= 0; k--) {
+    const c = E.comps[k];
+    if (c.type === "ALI") { const p = ALI_PINS(c.c).map(i => POINTS[i]); if (x > p[0].x - 12 && x < p[3].x + 12 && y > p[7].y && y < p[0].y) return c; }
+    else if (distSeg(x, y, POINTS[c.a], POINTS[c.b]) < 9) return c;
+  }
+  for (let k = E.fils.length - 1; k >= 0; k--) {
+    const f = E.fils[k], a = POINTS[f.a], b = POINTS[f.b];
+    const d = Math.hypot(b.x - a.x, b.y - a.y), bomb = Math.min(60, d * 0.18), m = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 - bomb };
+    for (let i = 0; i < 12; i++) { const t0 = i / 12, t1 = (i + 1) / 12; const q = t => ({ x: (1 - t) ** 2 * a.x + 2 * t * (1 - t) * m.x + t * t * b.x, y: (1 - t) ** 2 * a.y + 2 * t * (1 - t) * m.y + t * t * b.y }); if (distSeg(x, y, q(t0), q(t1)) < 6) return f; }
+  }
+  return null;
+}
+const occupe = id => E.comps.some(c => c.a === id || c.b === id || (c.type === "ALI" && ALI_PINS(c.c).includes(id)));
+banc.cv.addEventListener("pointermove", e => {
+  const [x, y] = versMonde(...banc.pos(e));
+  E.survol = pointProche(x, y); E.survolXY = [x, y];
+  const o = E.outil === "sel" || E.outil === "gomme" ? objetSous(x, y) : null;
+  banc.cv.style.cursor = E.survol || o ? "pointer" : "default";
+  if (E.survol && POINTS[E.survol]) {
+    const p = POINTS[E.survol];
+    const lib = p.term ? "Borne " + TERMS[p.term].lib + " (" + { gbf: "GBF", alim: "alimentation", dmm: "multimètre", osc: "oscilloscope" }[p.term.split(":")[0]] + ")" :
+      estRail(p.r) ? "Rail " + (p.r.endsWith("+") ? "rouge" : "bleu") : "Colonne " + (p.c + 1) + ", rangée " + "abcdefghij"[p.r];
+    const v = SIM && SIM.V ? SIM.V(SIM.noeud(E.survol)) : null;
+    bulle.textContent = lib + (v !== null && isFinite(v) ? " — potentiel par rapport à la terre: " + fmtSI(v, "V", 3) : "");
+    const r = banc.cv.getBoundingClientRect(), pr = principal.getBoundingClientRect();
+    bulle.style.left = (e.clientX - pr.left + 14) + "px"; bulle.style.top = (e.clientY - pr.top + 14) + "px"; bulle.style.display = "block";
+  } else bulle.style.display = "none";
+});
+banc.cv.addEventListener("pointerleave", () => { E.survol = null; bulle.style.display = "none"; });
+banc.cv.addEventListener("click", e => {
+  const [x, y] = versMonde(...banc.pos(e));
+  const pt = pointProche(x, y), o = E.outil;
+  if (o === "sel") {
+    const ob = objetSous(x, y);
+    if (ob && ob.type === "K" && E.sel === ob) { ob.ferme = !ob.ferme; changement(); return; }
+    if (ob && ob.type === "K") { ob.ferme = !ob.ferme; E.sel = ob; changement(); return; }
+    E.sel = ob; majSel(); dessiner(); return;
+  }
+  if (o === "gomme") { const ob = objetSous(x, y); if (ob) { E.comps = E.comps.filter(c => c !== ob); E.fils = E.fils.filter(f => f !== ob); if (E.sel === ob) E.sel = null; changement(); } return; }
+  if (!pt) return;
+  if (o === "ALI") {
+    const p = POINTS[pt];
+    if (p.term || p.r !== 5 || p.c > NC - 4) { flash("Placer la broche 1 dans la rangée f, juste sous la rainure."); return; }
+    if (ALI_PINS(p.c).some(occupe)) { flash("Des trous sont déjà occupés."); return; }
+    ajouter("ALI", null, null, { c: p.c }); changement(); return;
+  }
+  if (!E.enCours) {
+    if (o !== "fil" && (POINTS[pt].term || occupe(pt))) { flash(POINTS[pt].term ? "Les composants se placent dans les trous de la plaque; utiliser un fil pour rejoindre une borne." : "Ce trou est déjà occupé par une patte."); return; }
+    E.enCours = pt; dessiner(); return;
+  }
+  if (pt === E.enCours) { E.enCours = null; dessiner(); return; }
+  if (o === "fil") fil(E.enCours, pt, E.coulFil);
+  else {
+    if (POINTS[pt].term || occupe(pt)) { flash("Choisir un trou libre de la plaque."); return; }
+    if (bande(pt) === bande(E.enCours)) flash("Attention: les deux pattes sont dans la même colonne, le composant est court-circuité!");
+    const val = o === "R" ? E.nouv.R : o === "C" ? E.nouv.C : o === "L" ? E.nouv.L : null;
+    ajouter(o, E.enCours, pt, { val, r: E.nouv.rL, ferme: false });
+  }
+  E.enCours = null; changement();
+});
+document.addEventListener("keydown", e => {
+  if (e.target.tagName === "INPUT") return;
+  if (e.key === "Escape") { E.enCours = null; dessiner(); }
+  if ((e.key === "Delete" || e.key === "Backspace") && E.sel) { E.comps = E.comps.filter(c => c !== E.sel); E.fils = E.fils.filter(f => f !== E.sel); E.sel = null; changement(); }
+});
+let flashT = null;
+function flash(t) { aide.innerHTML = "⚠ " + t; aide.style.background = "#ffebee"; clearTimeout(flashT); flashT = setTimeout(() => { aide.style.background = ""; choisirOutil(E.outil); }, 2600); }
+function majSel() {
+  boxSel.innerHTML = "";
+  const c = E.sel;
+  if (!c) { el("div", { class: "note", text: "Aucun composant sélectionné (outil Sélection, puis clic sur un composant)." }, boxSel); return; }
+  if (c.a && !c.type) { el("div", { html: "Fil sélectionné.", class: "note" }, boxSel); }
+  if (c.type === "R") curseur(boxSel, { nom: "Résistance", min: 10, max: 1e6, log: true, val: c.val, unite: "Ω", change: v => { c.val = v; changement(true); } });
+  if (c.type === "C") curseur(boxSel, { nom: "Capacité", min: 1e-9, max: 1e-4, log: true, val: c.val, unite: "F", change: v => { c.val = v; changement(true); } });
+  if (c.type === "L") { curseur(boxSel, { nom: "Inductance", min: 1e-4, max: 1, log: true, val: c.val, unite: "H", change: v => { c.val = v; changement(true); } }); curseur(boxSel, { nom: "Résistance interne", min: 0.1, max: 100, log: true, val: c.r, unite: "Ω", change: v => { c.r = v; changement(true); } }); }
+  if (c.type === "K") el("div", { class: "info", html: "Interrupteur <b>" + (c.ferme ? "fermé" : "ouvert") + "</b>: cliquer dessus pour basculer." }, boxSel);
+  if (c.type === "ALI") el("div", { class: "info", html: "ALI TL081: broches 2 (−), 3 (+), 4 (−V), 6 (sortie), 7 (+V)." }, boxSel);
+  const bb = el("div", { class: "boutons" }, boxSel);
+  bouton(bb, "Supprimer", () => { E.comps = E.comps.filter(x => x !== c); E.fils = E.fils.filter(x => x !== c); E.sel = null; changement(); });
+}
+
+// =================================================================== boucle de simulation et d'affichage
+const TRACE = { c1: null, c2: null, roll: false };
+let buf = { t: [], c1: [], c2: [] }, rollBuf = { c1: [], c2: [] };
+function changement(garderSel) {
+  // conserver l'état des condensateurs/bobines quand on change une valeur
+  const memo = {};
+  if (SIM) SIM.elems.forEach(e => { if (e.comp) memo[e.comp.id + e.t] = e.t === "C" ? e.v : e.t === "L" ? e.i : undefined; });
+  construireReseau();
+  SIM.elems.forEach(e => { if (e.comp && memo[e.comp.id + e.t] !== undefined) { if (e.t === "C") e.v = memo[e.comp.id + e.t]; if (e.t === "L") e.i = memo[e.comp.id + e.t]; } });
+  if (!garderSel) majSel();
+  buf = { t: [], c1: [], c2: [] }; rollBuf = { c1: [], c2: [] };
+  dessiner();
+}
+function dessiner() { banc.redessiner(); }
+const NPT = 500;
+let tPrec = performance.now(), cumDmm = 0, dmmAcc = [];
+function boucle(t) {
+  const dtR = Math.min(0.05, (t - tPrec) / 1000); tPrec = t;
+  const T = 10 * E.osc.tb, dt = T / NPT;
+  const S = SIM;
+  const mesurer = () => {
+    const V = S.V;
+    const c1 = V(S.nC1) - V(S.nG1), c2 = V(S.nC2) - V(S.nG2);
+    let d;
+    const m = E.dmm.mode;
+    if (m === "Vdc" || m === "Vac" || m === "ohm") d = V(S.nDv) - V(S.nDc); else d = (V(S.nDa) - V(S.nDc)) / 0.2;
+    return [c1, c2, d];
+  };
+  let ip = 0, inn = 0, nI = 0, iTerre = 0, satAli = 0, nAli = 0;
+  const pasAvec = (dtp) => {
+    pas(dtp);
+    // courants de l'alimentation et de la terre
+    const V = S.V;
+    S.elems.forEach(e => {
+      if (e.t === "alim") { const i = (e.s * (E.alim.on ? E.alim.V : 0) - (V(e.a) - V(e.b))) / e.R; if (e.s > 0) ip += i; else inn += i; }
+      if (e.terre) iTerre = Math.max(iTerre, Math.abs(V(e.a)) / e.R);
+      if (e.t === "ali") { nAli++; if (e.sat) satAli++; e.comp.sat = e.sat; }
+    });
+    nI++;
+  };
+  if (T >= 0.5) {
+    // mode défilement (temps réel)
+    TRACE.roll = true;
+    const n = Math.max(1, Math.round(dtR / dt));
+    for (let k = 0; k < Math.min(n, 400); k++) { pasAvec(dt); const [c1, c2, d] = mesurer(); rollBuf.c1.push(c1); rollBuf.c2.push(c2); dmmAcc.push(d); }
+    if (rollBuf.c1.length > NPT) { rollBuf.c1.splice(0, rollBuf.c1.length - NPT); rollBuf.c2.splice(0, rollBuf.c2.length - NPT); }
+    TRACE.c1 = rollBuf.c1.slice(); TRACE.c2 = rollBuf.c2.slice();
+  } else {
+    TRACE.roll = false;
+    // un écran simulé par image, déclenchement sur l'écran précédent
+    const c1s = [], c2s = [];
+    for (let k = 0; k < NPT; k++) { pasAvec(dt); const [c1, c2, d] = mesurer(); c1s.push(c1); c2s.push(c2); dmmAcc.push(d); }
+    buf.c1 = buf.c1.concat(c1s).slice(-2 * NPT); buf.c2 = buf.c2.concat(c2s).slice(-2 * NPT);
+    if (buf.c1.length >= 2 * NPT) {
+      const src = E.osc.trig === 1 ? buf.c1 : buf.c2, niv = E.osc.niv;
+      let i0 = 0;
+      for (let k = 1; k < NPT; k++) if (src[k - 1] < niv && src[k] >= niv) { i0 = k; break; }
+      TRACE.c1 = buf.c1.slice(i0, i0 + NPT); TRACE.c2 = buf.c2.slice(i0, i0 + NPT);
+    } else { TRACE.c1 = c1s; TRACE.c2 = c2s; }
+  }
+  S.Ip = ip / Math.max(1, nI); S.In = inn / Math.max(1, nI);
+  S.limit = Math.abs(S.Ip) > 0.5 || Math.abs(S.In) > 0.5;
+  S.iTerre = iTerre; S.satFrac = nAli ? satAli / nAli : 0;
+  if (dmmAcc.length > 20000) dmmAcc.splice(0, dmmAcc.length - 20000);
+  cumDmm += dtR;
+  if (cumDmm > 0.4) { cumDmm = 0; majDmm(); majDiag(); }
+  dessiner();
+  requestAnimationFrame(boucle);
+}
+function majDmm() {
+  const a = dmmAcc.slice(-Math.max(NPT, Math.min(dmmAcc.length, 4000))); dmmAcc = [];
+  if (!a.length) return;
+  let m = 0, q = 0; for (const v of a) { m += v; q += v * v; } m /= a.length; q /= a.length;
+  const ac = Math.sqrt(Math.max(0, q - m * m));
+  const mo = E.dmm.mode;
+  let v = mo === "Vdc" || mo === "Adc" ? m : mo === "ohm" ? m / 1e-4 : ac;
+  const u = mo.startsWith("V") ? "V" : mo.startsWith("A") ? "A" : "Ω";
+  if (mo === "ohm") E.mesDmm = v > 2e7 || v < 0 ? "OL" : fmtSI(Math.abs(v), "Ω", 4);
+  else E.mesDmm = Math.abs(v) < (u === "A" ? 1e-7 : 1e-4) ? "0 " + u : fmtSI(v, u, 4);
+}
+function majDiag() {
+  const D = (E.diagStat || []).slice();
+  if (SIM.iTerre > 1e-3) D.push(["err", "Un courant de " + fmtSI(SIM.iTerre, "A", 2) + " circule par la terre (masses reliées à des points différents)."]);
+  if (SIM.limit) D.push(["err", "L'alimentation débite plus de 0,5 A: court-circuit probable!"]);
+  E.comps.filter(c => c.type === "ALI").forEach(c => {
+    const e = SIM.elems.find(x => x.comp === c);
+    if (e && !e.alim) D.push(["av", "L'ALI n'est pas alimenté: relier la broche 7 à +V et la broche 4 à −V."]);
+  });
+  if (SIM.satFrac > 0.3) D.push(["av", "L'ALI est saturé une bonne partie du temps."]);
+  if (E.dmm.mode === "ohm" && (Math.abs(SIM.Ip) > 1e-6 || E.gbf.A > 0)) D.push(["av", "Ohmmètre: la mesure n'a de sens que circuit hors tension (GBF à 0 et alimentation débranchée)."]);
+  if (!D.length) D.push(["ok", "Rien à signaler."]);
+  boxDiag.innerHTML = "<ul class='diag'>" + D.map(([c, t]) => "<li class='" + c + "'>" + t + "</li>").join("") + "</ul>";
+}
+choisirOutil("sel");
+construireReseau(); majSel();
+exemple(1); lEx.value = "1";
+requestAnimationFrame(boucle);
+</script>
+<script src="mobile.js"></script>
+</body>
+</html>
