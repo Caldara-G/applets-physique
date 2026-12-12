@@ -1,0 +1,225 @@
+<!doctype html>
+<html lang="fr" data-domaine="complements">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Motifs de Turing — MP* Malherbe</title>
+<link rel="stylesheet" href="complements.css">
+<link rel="stylesheet" href="domaines.css">
+<style>
+#carteFk { width: 100%; height: 170px; border: 1px solid #3d3360; border-radius: 4px; cursor: crosshair; display: block; margin-top: 4px; }
+.presets { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
+.presets button { font-size: 12px; padding: 4px 5px; }
+</style>
+</head>
+<body>
+<script src="complements.js"></script>
+<script>
+"use strict";
+/* Réaction-diffusion.
+   1. Modèle de Gray-Scott (motifs de Turing):  ∂u/∂t = Du Δu − u v² + F (1 − u),   ∂v/∂t = Dv Δv + u v² − (F + k) v.
+      Selon (F, k): taches, rayures, labyrinthes, coraux, vers, mitose des taches.
+   2. Milieu excitable (modèle de Barkley), analogue de la réaction de Belousov-Zhabotinsky: ondes circulaires et spirales.
+      ∂u/∂t = Δu + u (1 − u)(u − (v + b)/a)/ε,   ∂v/∂t = u − v.
+   Grille torique, laplacien à 9 points, Euler explicite; rendu en relief éclairé. */
+const C = Cadre("Motifs de Turing: la chimie qui dessine", "Motifs de Turing");
+const ctx = C.ctx;
+
+let NX = 300, NY = 200;
+let u = new Float32Array(NX * NY), v = new Float32Array(NX * NY), u2 = new Float32Array(NX * NY), v2 = new Float32Array(NX * NY);
+const P = { modele: "gs", F: 0.0367, k: 0.0649, Du: 1.0, Dv: 0.5, pas: 14, palette: "corail", relief: true, pinceau: 6, nom: "Mitose des taches",
+  a: 0.75, b: 0.06, eps: 0.02, pasB: 6 };
+const PRESETS = [
+  ["Mitose des taches", 0.0367, 0.0649], ["Labyrinthe", 0.029, 0.057], ["Coraux", 0.0545, 0.062], ["Vers", 0.078, 0.061],
+  ["Taches de léopard", 0.035, 0.065], ["Rayures de zèbre", 0.022, 0.051], ["Bulles (trous)", 0.039, 0.058], ["Ondes pulsantes", 0.025, 0.06],
+  ["Empreintes digitales", 0.037, 0.06], ["Chaos", 0.026, 0.051],
+];
+
+// ---------------------------------------------------------------- initialisations
+function taille() {
+  const r = Math.min(1.8, Math.max(1, C.W / C.H)), N = 60000;
+  NY = Math.round(Math.sqrt(N / r)); NX = Math.round(NY * r);
+  u = new Float32Array(NX * NY); v = new Float32Array(NX * NY); u2 = new Float32Array(NX * NY); v2 = new Float32Array(NX * NY);
+  img = new ImageData(NX, NY); toile.width = NX; toile.height = NY;
+}
+function graineGS() {
+  u.fill(1); v.fill(0);
+  for (let s = 0; s < 18; s++) { const cx = Math.random() * NX, cy = Math.random() * NY, r = 3 + Math.random() * 5; tache(cx, cy, r); }
+}
+function tache(cx, cy, r) {
+  for (let y = Math.floor(cy - r); y <= cy + r; y++) for (let x = Math.floor(cx - r); x <= cx + r; x++) {
+    if ((x - cx) ** 2 + (y - cy) ** 2 > r * r) continue;
+    const i = ((y + NY) % NY) * NX + ((x + NX) % NX);
+    if (P.modele === "gs") { u[i] = 0.5 + 0.05 * Math.random(); v[i] = 0.25 + 0.05 * Math.random(); } else { u[i] = 1; }
+  }
+}
+function graineSpirale() {
+  u.fill(0); v.fill(0);
+  // front d'onde coupé: une moitié excitée, l'autre réfractaire -> spirale
+  const nb = 2;
+  for (let s = 0; s < nb; s++) {
+    const cx = NX * (0.3 + 0.4 * s), cy = NY / 2;
+    for (let y = 0; y < NY; y++) for (let x = 0; x < NX; x++) {
+      const dx = x - cx, dy = y - cy;
+      if (Math.abs(dy) < NY * 0.35 && dx > 0 && dx < 6) { const i = y * NX + x; if (s ? dy < 0 : dy > 0) { u[i] = 1; } }
+      if (Math.abs(dy) < NY * 0.35 && dx > -8 && dx <= 0) { const i = y * NX + x; if (s ? dy < 0 : dy > 0) v[i] = 0.6; }
+    }
+  }
+}
+function recommencer() { if (P.modele === "gs") graineGS(); else graineSpirale(); t = 0; }
+
+// ---------------------------------------------------------------- calcul
+let t = 0;
+function pasGS(n) {
+  const { F, k, Du, Dv } = P;
+  for (let s = 0; s < n; s++) {
+    for (let y = 0; y < NY; y++) {
+      const ym = ((y - 1 + NY) % NY) * NX, y0 = y * NX, yp = ((y + 1) % NY) * NX;
+      for (let x = 0; x < NX; x++) {
+        const xm = (x - 1 + NX) % NX, xp = (x + 1) % NX, i = y0 + x;
+        const lu = 0.2 * (u[ym + x] + u[yp + x] + u[y0 + xm] + u[y0 + xp]) + 0.05 * (u[ym + xm] + u[ym + xp] + u[yp + xm] + u[yp + xp]) - u[i];
+        const lv = 0.2 * (v[ym + x] + v[yp + x] + v[y0 + xm] + v[y0 + xp]) + 0.05 * (v[ym + xm] + v[ym + xp] + v[yp + xm] + v[yp + xp]) - v[i];
+        const uvv = u[i] * v[i] * v[i];
+        u2[i] = u[i] + Du * lu - uvv + F * (1 - u[i]);
+        v2[i] = v[i] + Dv * lv + uvv - (F + k) * v[i];
+      }
+    }
+    let tmp = u; u = u2; u2 = tmp; tmp = v; v = v2; v2 = tmp; t++;
+  }
+}
+function pasBarkley(n) {
+  const { a, b, eps } = P, dt = 0.04, D = 1.0;
+  for (let s = 0; s < n; s++) {
+    for (let y = 0; y < NY; y++) {
+      const ym = ((y - 1 + NY) % NY) * NX, y0 = y * NX, yp = ((y + 1) % NY) * NX;
+      for (let x = 0; x < NX; x++) {
+        const xm = (x - 1 + NX) % NX, xp = (x + 1) % NX, i = y0 + x;
+        const lu = (u[ym + x] + u[yp + x] + u[y0 + xm] + u[y0 + xp]) * 0.2 + 0.05 * (u[ym + xm] + u[ym + xp] + u[yp + xm] + u[yp + xp]) - u[i];
+        const ui = u[i], vi = v[i], seuil = (vi + b) / a;
+        let un = ui + dt * (D * lu * 4 + ui * (1 - ui) * (ui - seuil) / eps);
+        u2[i] = un < 0 ? 0 : un > 1 ? 1 : un;
+        v2[i] = vi + dt * (ui - vi);
+      }
+    }
+    let tmp = u; u = u2; u2 = tmp; tmp = v; v = v2; v2 = tmp; t++;
+  }
+}
+
+// ---------------------------------------------------------------- rendu
+const PALS = {
+  corail: [[0, "#06010f"], [0.25, "#3a0a5c"], [0.5, "#ff2b6a"], [0.75, "#ffb36b"], [1, "#fff6e0"]],
+  neon: [[0, "#000010"], [0.3, "#0a1a60"], [0.55, "#00f0ff"], [0.8, "#ff2bd6"], [1, "#ffffff"]],
+  leopard: [[0, "#f3d38a"], [0.35, "#e0a64a"], [0.6, "#8a5420"], [0.8, "#2a1608"], [1, "#0a0502"]],
+  ocean: [[0, "#00101e"], [0.35, "#00507a"], [0.6, "#2fd0c0"], [0.85, "#e8fff4"], [1, "#ffffff"]],
+  lave: [[0, "#000000"], [0.3, "#3a0000"], [0.55, "#ff3a00"], [0.8, "#ffd23a"], [1, "#ffffe0"]],
+  bz: [[0, "#1a0024"], [0.3, "#5a1080"], [0.6, "#ff5a00"], [0.85, "#ffd000"], [1, "#fff8d0"]],
+};
+const LUT = new Uint8Array(256 * 3);
+function lut() {
+  const st = PALS[P.palette].map(([x, c]) => [x, parseInt(c.slice(1), 16)]);
+  for (let i = 0; i < 256; i++) { const x = i / 255; let k = 0; while (k < st.length - 2 && x > st[k + 1][0]) k++;
+    const [x0, c0] = st[k], [x1, c1] = st[k + 1], f = (x - x0) / (x1 - x0);
+    for (let q = 0; q < 3; q++) { const a = (c0 >> (16 - 8 * q)) & 255, b = (c1 >> (16 - 8 * q)) & 255; LUT[3 * i + q] = Math.round(a + (b - a) * f); } }
+}
+lut();
+let img = null; const toile = document.createElement("canvas");
+function rendre() {
+  const D = img.data, gs = P.modele === "gs", rel = P.relief;
+  for (let y = 0; y < NY; y++) {
+    const y0 = y * NX, yp = ((y + 1) % NY) * NX;
+    for (let x = 0; x < NX; x++) {
+      const i = y0 + x;
+      let s = gs ? Math.min(1, v[i] * 2.4) * 0.84 : u[i] * 0.8 + v[i] * 0.4;
+      if (s > 1) s = 1; if (s < 0) s = 0;
+      let k = (s * 255) | 0, f = 1, spec = 0;
+      if (rel) {
+        const sx = gs ? v[y0 + (x + 1) % NX] - v[i] : u[y0 + (x + 1) % NX] - u[i], sy = gs ? v[yp + x] - v[i] : u[yp + x] - u[i];
+        const g = (gs ? 9 : 2.2) * (sx - sy);
+        f = 0.8 + g; spec = Math.max(0, g) * Math.max(0, g) * 350;
+        if (f < 0.3) f = 0.3; if (f > 1.5) f = 1.5;
+      }
+      const q = 4 * i;
+      D[q] = Math.min(255, LUT[3 * k] * f + spec); D[q + 1] = Math.min(255, LUT[3 * k + 1] * f + spec); D[q + 2] = Math.min(255, LUT[3 * k + 2] * f + spec); D[q + 3] = 255;
+    }
+  }
+  toile.getContext("2d").putImageData(img, 0, 0);
+  ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = "high";
+  ctx.drawImage(toile, 0, 0, C.W, C.H);
+}
+
+// ---------------------------------------------------------------- interface
+const sM = C.section("Modèle");
+C.radios(sM, [["gs", "Motifs de Turing (Gray-Scott)"], ["bz", "Ondes spirales (Belousov-Zhabotinsky)"]], P, "modele", () => { majModele(); recommencer(); });
+const txt = C.texte(sM, "");
+const blocGS = C.el("div", {}, C.pan), blocBZ = C.el("div", {}, C.pan);
+const sP = C.section("Motifs célèbres", blocGS);
+const pres = C.el("div", { class: "presets" }, sP);
+const boutonsP = PRESETS.map(([n, F, k]) => C.bouton(pres, n, () => choisir(n, F, k)));
+function choisir(n, F, k) { P.F = F; P.k = k; P.nom = n; cF.fixer(F); cK.fixer(k); boutonsP.forEach((b) => b.classList.toggle("actif", b.textContent === n)); recommencer(); }
+const sK = C.section("Carte des paramètres (F, k)", blocGS);
+const carte = C.el("canvas", { id: "carteFk", width: 300, height: 170 }, sK);
+C.note(sK, "Chaque point de la carte est un couple (F, k): cliquer pour l'essayer. Les zones colorées sont celles où des motifs apparaissent.");
+const sR = C.section("Paramètres", blocGS);
+const cF = C.curseur(sR, "F (alimentation en u)", P, "F", 0.01, 0.09, 0.0005, (x) => C.fr(x, 4), () => { P.nom = "réglage libre"; });
+const cK = C.curseur(sR, "k (élimination de v)", P, "k", 0.045, 0.07, 0.0005, (x) => C.fr(x, 4), () => { P.nom = "réglage libre"; });
+C.curseur(sR, "Rapport des diffusions Dv/Du", P, "Dv", 0.3, 0.7, 0.01, (x) => C.fr(x, 2));
+C.curseur(sR, "Pas de calcul par image", P, "pas", 2, 30, 1, (x) => String(x));
+const sB = C.section("Milieu excitable", blocBZ);
+C.curseur(sB, "Seuil d'excitation b", P, "b", 0.01, 0.12, 0.005, (x) => C.fr(x, 3));
+C.curseur(sB, "Paramètre a", P, "a", 0.5, 1, 0.01, (x) => C.fr(x, 2));
+C.curseur(sB, "Pas de calcul par image", P, "pasB", 1, 15, 1, (x) => String(x));
+C.note(sB, "Cliquer pour déclencher une onde circulaire; glisser à travers un front d'onde pour le couper: ses extrémités s'enroulent en spirales.");
+const sA = C.section("Affichage");
+C.select(sA, [["corail", "Corail"], ["neon", "Néon"], ["leopard", "Pelage de léopard"], ["ocean", "Océan"], ["lave", "Lave"], ["bz", "Belousov-Zhabotinsky"]], P, "palette", lut);
+C.caseC(sA, "Relief éclairé", P, "relief");
+C.curseur(sA, "Taille du pinceau", P, "pinceau", 2, 20, 1, (x) => String(x));
+C.temps(recommencer, { vitesse: false });
+const TXT = {
+  gs: "Deux espèces chimiques <b>u</b> et <b>v</b> diffusent et réagissent: <b>u + 2v → 3v</b> (autocatalyse), u est apporté au taux F, v est éliminé au taux F + k.<br>" +
+    "Si v diffuse moins vite que u, l'état uniforme devient <b>instable</b> (Turing, 1952): des motifs stationnaires apparaissent spontanément. C'est un modèle des pelages d'animaux, des coquillages et de la morphogenèse.<br>Glisser la souris pour ajouter du v.",
+  bz: "Dans un <b>milieu excitable</b>, une petite perturbation déclenche une onde (comme l'influx nerveux ou le muscle cardiaque) suivie d'une période réfractaire. " +
+    "La réaction de <b>Belousov-Zhabotinsky</b> (oscillante, en boîte de Petri) produit ainsi des cibles et des <b>spirales</b> qui tournent indéfiniment. Les spirales du cœur sont à l'origine de certaines arythmies.",
+};
+function majModele() {
+  txt.innerHTML = TXT[P.modele];
+  blocGS.style.display = P.modele === "gs" ? "" : "none"; blocBZ.style.display = P.modele === "gs" ? "none" : "";
+  if (P.modele === "bz" && P.palette === "corail") { P.palette = "bz"; lut(); C.pan.querySelectorAll("select")[0].value = "bz"; }
+}
+
+// carte (F, k): zones approximatives de Pearson
+function dessinerCarte() {
+  const g = carte.getContext("2d"), W = carte.width, H = carte.height;
+  const Fx = (F) => 30 + (F - 0.01) / 0.08 * (W - 40), Ky = (k) => H - 22 - (k - 0.045) / 0.025 * (H - 32);
+  g.fillStyle = "#08060f"; g.fillRect(0, 0, W, H);
+  // bande d'existence des motifs (autour de la courbe de bifurcation)
+  g.fillStyle = "rgba(255,43,214,0.25)"; g.beginPath();
+  for (let F = 0.01; F <= 0.09; F += 0.002) { const kc = Math.sqrt(F) / 2 - F; g.lineTo(Fx(F), Ky(kc + 0.004)); }
+  for (let F = 0.09; F >= 0.01; F -= 0.002) { const kc = Math.sqrt(F) / 2 - F; g.lineTo(Fx(F), Ky(kc - 0.012)); }
+  g.closePath(); g.fill();
+  g.strokeStyle = "#7ff9ff"; g.lineWidth = 1.5; g.beginPath();
+  for (let F = 0.01; F <= 0.09; F += 0.001) { const kc = Math.sqrt(F) / 2 - F; F === 0.01 ? g.moveTo(Fx(F), Ky(kc)) : g.lineTo(Fx(F), Ky(kc)); } g.stroke();
+  for (const [n, F, k] of PRESETS) { g.fillStyle = n === P.nom ? "#ffe600" : "#ffffff"; g.beginPath(); g.arc(Fx(F), Ky(k), n === P.nom ? 4.5 : 3, 0, 7); g.fill(); }
+  g.fillStyle = "#ff2bd6"; g.beginPath(); g.arc(Fx(P.F), Ky(P.k), 6, 0, 7); g.strokeStyle = "#ff2bd6"; g.lineWidth = 2; g.stroke();
+  g.fillStyle = "#cfc8e8"; g.font = "11px system-ui"; g.fillText("F →", W - 26, H - 6); g.fillText("k", 6, 14);
+  g.fillText("0,01", 22, H - 6); g.fillText("0,09", W - 60, H - 6); g.fillText("0,07", 2, 30); g.fillText("0,045", 2, H - 24);
+  carte.inv = (x, y) => [0.01 + (x - 30) / (W - 40) * 0.08, 0.045 + (H - 22 - y) / (H - 32) * 0.025];
+}
+carte.addEventListener("click", (e) => { const r = carte.getBoundingClientRect(), x = (e.clientX - r.left) * carte.width / r.width, y = (e.clientY - r.top) * carte.height / r.height;
+  const [F, k] = carte.inv(x, y); P.F = Math.max(0.01, Math.min(0.09, F)); P.k = Math.max(0.045, Math.min(0.07, k)); P.nom = "réglage libre"; cF.fixer(P.F); cK.fixer(P.k); boutonsP.forEach((b) => b.classList.remove("actif")); recommencer(); });
+
+// pinceau
+const peindre = (x, y) => tache(x / C.W * NX, y / C.H * NY, P.pinceau);
+C.pointeur({ bas: (x, y) => peindre(x, y), glisse: (x, y) => peindre(x, y) });
+
+// ---------------------------------------------------------------- boucle
+C.surRedim(() => { taille(); recommencer(); });
+majModele(); choisir(P.nom, P.F, P.k);
+C.demarrer(() => { if (P.modele === "gs") pasGS(P.pas); else pasBarkley(P.pasB); }, () => {
+  rendre(); dessinerCarte();
+  C.hud.innerHTML = P.modele === "gs" ? "<span class='grand'>" + P.nom + "</span><br>F = <span class='v'>" + C.fr(P.F, 4) + "</span>  k = <span class='v'>" + C.fr(P.k, 4) + "</span>  — pas: " + t
+    : "<span class='grand'>Ondes spirales</span><br>milieu excitable — pas: " + t;
+});
+</script>
+<script src="mobile.js"></script>
+</body>
+</html>

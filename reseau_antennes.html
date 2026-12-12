@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="fr" data-domaine="complements">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Antenne à réseau phasé — MP* Malherbe</title>
+<link rel="stylesheet" href="complements.css">
+<link rel="stylesheet" href="domaines.css">
+</head>
+<body>
+<script src="complements.js"></script>
+<script>
+"use strict";
+/* Antenne à réseau phasé: N émetteurs ponctuels alignés (ondes cylindriques 2D, amplitude en 1/√r),
+   alimentés avec des phases φ_n et des amplitudes a_n.  Champ complexe  A(M) = Σ a_n e^{i(k r_n − φ_n)} / √(k r_n).
+   Orientation du faisceau: φ_n = −n k d sin θ0 ; focalisation sur un point P: φ_n = k S_nP.
+   Facteur de réseau (champ lointain): F(θ) = |Σ a_n e^{i n (k d sin θ − Δφ)}|. */
+const C = Cadre("Antenne à réseau phasé: orienter une onde sans bouger", "Réseau phasé");
+const ctx = C.ctx;
+const P = { N: 16, d: 0.5, theta: 20, mode: "orienter", affichage: "onde", apod: false, balayage: false, vb: 0.4, focus: [0.25, 0.45], tB: 0,
+  lamPix: 22, intens: 1, polaire: true };
+
+// ---------------------------------------------------------------- grille et champs élémentaires
+let GW = 0, GH = 0, ech = 3, base = null, Are = null, Aim = null, img = null;
+const toile = document.createElement("canvas");
+let geomCle = "";
+function positions() {          // émetteurs centrés en bas de l'écran (coordonnées en pixels de grille)
+  const lam = P.lamPix / ech, dx = P.d * lam, x0 = GW / 2 - (P.N - 1) * dx / 2, y0 = GH - 6;
+  return Array.from({ length: P.N }, (_, n) => [x0 + n * dx, y0]);
+}
+function preparer() {
+  ech = Math.max(2, Math.round(Math.max(C.W, C.H) / 420));
+  GW = Math.ceil(C.W / ech); GH = Math.ceil(C.H / ech);
+  const cle = [GW, GH, P.N, P.d, P.lamPix].join();
+  if (cle === geomCle) return;
+  geomCle = cle;
+  const k = 2 * Math.PI / (P.lamPix / ech), S = positions(), M = GW * GH;
+  base = S.map(([sx, sy]) => {
+    const re = new Float32Array(M), im = new Float32Array(M);
+    for (let j = 0; j < GH; j++) for (let i = 0; i < GW; i++) {
+      const r = Math.hypot(i - sx, j - sy) + 0.5, a = 1 / Math.sqrt(k * r + 1), ph = k * r, q = j * GW + i;
+      re[q] = a * Math.cos(ph); im[q] = a * Math.sin(ph);
+    }
+    return { re, im };
+  });
+  Are = new Float32Array(M); Aim = new Float32Array(M); img = new ImageData(GW, GH); toile.width = GW; toile.height = GH;
+}
+function amplitudes() { return Array.from({ length: P.N }, (_, n) => P.apod ? 0.08 + 0.92 * Math.sin(Math.PI * (n + 0.5) / P.N) ** 2 : 1); }
+function phases() {
+  const k = 2 * Math.PI / (P.lamPix / ech), S = positions();
+  if (P.mode === "focaliser") { const fx = P.focus[0] * GW, fy = P.focus[1] * GH; return S.map(([x, y]) => k * Math.hypot(x - fx, y - fy)); }
+  const dphi = k * P.d * (P.lamPix / ech) * Math.sin(P.theta * Math.PI / 180);
+  return S.map((_, n) => -n * dphi);
+}
+function sommer() {
+  const a = amplitudes(), ph = phases(), M = GW * GH;
+  Are.fill(0); Aim.fill(0);
+  for (let n = 0; n < P.N; n++) {
+    const cr = a[n] * Math.cos(-ph[n]), ci = a[n] * Math.sin(-ph[n]), b = base[n];
+    for (let q = 0; q < M; q++) { const x = b.re[q], y = b.im[q]; Are[q] += x * cr - y * ci; Aim[q] += x * ci + y * cr; }
+  }
+  let mx = 0; for (let q = 0; q < M; q += 7) mx = Math.max(mx, Are[q] * Are[q] + Aim[q] * Aim[q]);
+  return Math.sqrt(mx);
+}
+
+// ---------------------------------------------------------------- rendu
+let tOnde = 0, amax = 1;
+function rendre() {
+  const D = img.data, M = GW * GH, c = Math.cos(tOnde), s = Math.sin(tOnde), norm = 1 / (amax * 0.55) * P.intens;
+  if (P.affichage === "onde") {
+    for (let q = 0; q < M; q++) {
+      let v = (Are[q] * c + Aim[q] * s) * norm; if (v > 1) v = 1; if (v < -1) v = -1;
+      const a = Math.pow(Math.abs(v), 0.75), p = 4 * q;
+      if (v >= 0) { D[p] = 255 * a; D[p + 1] = 40 * a + 140 * a * a * a; D[p + 2] = 120 * a; }
+      else { D[p] = 30 * a; D[p + 1] = 220 * a; D[p + 2] = 255 * a; }
+      D[p + 3] = 255;
+    }
+  } else {
+    for (let q = 0; q < M; q++) {
+      let I = (Are[q] * Are[q] + Aim[q] * Aim[q]) * norm * norm * 0.6; const v = Math.min(1, Math.log10(1 + 9 * I)), p = 4 * q;
+      D[p] = 255 * Math.min(1, v * 1.6); D[p + 1] = 255 * Math.max(0, Math.min(1, v * 1.6 - 0.45)); D[p + 2] = 255 * Math.max(0, v * 2 - 1.2) + 60 * v * (1 - v); D[p + 3] = 255;
+    }
+  }
+  toile.getContext("2d").putImageData(img, 0, 0);
+  ctx.imageSmoothingEnabled = true; ctx.drawImage(toile, 0, 0, GW * ech, GH * ech);
+  // émetteurs
+  const S = positions(), a = amplitudes();
+  S.forEach(([x, y], n) => { C.halo(x * ech, y * ech, 6 + 6 * a[n], "#ffe600", 1); ctx.fillStyle = "#fff"; ctx.fillRect(x * ech - 2, y * ech - 2, 4, 4); });
+  if (P.mode === "focaliser") { ctx.strokeStyle = "#ffe600"; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(P.focus[0] * C.W, P.focus[1] * GH * ech, 12, 0, 7); ctx.stroke(); }
+  else { const x = S[0][0] * ech + (S[S.length - 1][0] - S[0][0]) * ech / 2, y = S[0][1] * ech, L = Math.min(C.W, C.H) * 0.9, t = P.theta * Math.PI / 180;
+    ctx.setLineDash([8, 8]); ctx.strokeStyle = "rgba(255,255,255,0.65)"; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + L * Math.sin(t), y - L * Math.cos(t)); ctx.stroke(); ctx.setLineDash([]); }
+}
+function diagramme() {           // facteur de réseau en coordonnées polaires
+  const R = Math.min(130, C.H * 0.2), cx = C.W - R - 24, cy = R + 26, a = amplitudes(), kd = 2 * Math.PI * P.d;
+  const dphi = P.mode === "focaliser" ? null : kd * Math.sin(P.theta * Math.PI / 180), ph = phases();
+  ctx.fillStyle = "rgba(5,3,12,0.75)"; ctx.beginPath(); ctx.arc(cx, cy, R + 12, Math.PI, 2 * Math.PI); ctx.lineTo(cx + R + 12, cy + 16); ctx.lineTo(cx - R - 12, cy + 16); ctx.closePath(); ctx.fill();
+  ctx.strokeStyle = "rgba(255,255,255,0.25)"; ctx.lineWidth = 1;
+  for (const f of [0.25, 0.5, 0.75, 1]) { ctx.beginPath(); ctx.arc(cx, cy, R * f, Math.PI, 2 * Math.PI); ctx.stroke(); }
+  for (let g = -90; g <= 90; g += 30) { const t = g * Math.PI / 180; ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx + R * Math.sin(t), cy - R * Math.cos(t)); ctx.stroke(); }
+  const F = (t) => { let re = 0, im = 0; for (let n = 0; n < P.N; n++) { const p = -n * kd * Math.sin(t) - (ph[n] - ph[0]); re += a[n] * Math.cos(p); im += a[n] * Math.sin(p); } return Math.hypot(re, im); };
+  const s = a.reduce((x, y) => x + y, 0), pts = [];
+  for (let i = 0; i <= 360; i++) { const t = -Math.PI / 2 + Math.PI * i / 360, r = F(t) / s; pts.push([cx + R * r * Math.sin(t), cy - R * r * Math.cos(t)]); }
+  ctx.save(); ctx.strokeStyle = "#ff2bd6"; ctx.shadowColor = "#ff2bd6"; ctx.shadowBlur = 10; ctx.lineWidth = 2.2; ctx.beginPath(); pts.forEach((p, i) => i ? ctx.lineTo(...p) : ctx.moveTo(...p)); ctx.stroke(); ctx.restore();
+  ctx.fillStyle = "#fff"; ctx.font = "bold 12px system-ui"; ctx.textAlign = "center"; ctx.fillText("diagramme de rayonnement (loin)", cx, cy + 12); ctx.textAlign = "left";
+  // lobes de réseau
+  const lobes = []; if (dphi !== null) for (let m = -3; m <= 3; m++) { if (!m) continue; const s2 = Math.sin(P.theta * Math.PI / 180) + m / P.d; if (Math.abs(s2) <= 1) lobes.push(Math.asin(s2) * 180 / Math.PI); }
+  return lobes;
+}
+
+// ---------------------------------------------------------------- interface
+const sM = C.section("Commande des phases");
+C.radios(sM, [["orienter", "Orienter le faisceau (déphasage régulier)"], ["focaliser", "Focaliser sur un point (cliquer sur l'image)"]], P, "mode", () => { sommeOk = false; });
+const cT = C.curseur(sM, "Direction visée θ<sub>0</sub>", P, "theta", -80, 80, 1, (x) => Math.round(x) + "°", () => { sommeOk = false; });
+C.caseC(sM, "Balayage automatique (radar)", P, "balayage");
+C.curseur(sM, "Vitesse du balayage", P, "vb", 0.1, 1.5, 0.05, (x) => C.fr(x, 2));
+const sR = C.section("Réseau d'émetteurs");
+C.curseur(sR, "Nombre d'émetteurs N", P, "N", 1, 32, 1, (x) => String(x), () => { geomCle = ""; sommeOk = false; });
+C.curseur(sR, "Espacement d/λ", P, "d", 0.1, 2, 0.05, (x) => C.fr(x, 2), () => { geomCle = ""; sommeOk = false; });
+C.curseur(sR, "Longueur d'onde à l'écran", P, "lamPix", 10, 50, 1, (x) => x + " px", () => { geomCle = ""; sommeOk = false; });
+C.caseC(sR, "Apodisation (amplitudes plus faibles aux bords)", P, "apod", () => { sommeOk = false; });
+const sA = C.section("Affichage");
+C.radios(sA, [["onde", "Champ instantané (l'onde se propage)"], ["intensite", "Intensité moyenne (échelle logarithmique)"]], P, "affichage");
+C.curseur(sA, "Luminosité", P, "intens", 0.3, 3, 0.05, (x) => C.fr(x, 2));
+C.texte(C.section("Principe"), "Chaque émetteur produit une onde circulaire. Si tous sont <b>en phase</b>, les ondes se renforcent droit devant. " +
+  "Avec un <b>déphasage régulier</b> Δφ entre deux émetteurs voisins, les fronts d'onde s'inclinent: le faisceau part dans la direction θ<sub>0</sub> telle que " +
+  "<b>k d sin θ<sub>0</sub> = Δφ</b>. On oriente ainsi un radar ou une antenne 5G <b>sans aucune pièce mobile</b>, en quelques microsecondes.<br>" +
+  "Largeur du faisceau ≈ λ/(N d): plus le réseau est grand, plus le faisceau est fin. Si <b>d &gt; λ/2</b>, des <b>lobes de réseau</b> apparaissent (directions parasites, comme les ordres d'un réseau de diffraction). " +
+  "L'<b>apodisation</b> réduit les lobes secondaires au prix d'un faisceau un peu plus large.");
+C.temps(null, { vitesse: true });
+
+C.pointeur({ bas: (x, y) => { if (P.mode === "focaliser") { P.focus = [x / C.W, Math.min(0.95, y / C.H)]; sommeOk = false; } },
+  glisse: (x, y) => { if (P.mode === "focaliser") { P.focus = [x / C.W, Math.min(0.95, y / C.H)]; sommeOk = false; } } });
+
+// ---------------------------------------------------------------- boucle
+let sommeOk = false;
+C.surRedim(() => { geomCle = ""; sommeOk = false; });
+C.demarrer((dt) => {
+  tOnde -= dt * 5;
+  if (P.balayage && P.mode === "orienter") { P.tB += dt * P.vb; P.theta = 60 * Math.sin(P.tB); cT.fixer(Math.round(P.theta)); sommeOk = false; }
+}, () => {
+  preparer(); if (!sommeOk) { amax = sommer(); sommeOk = true; }
+  rendre(); const lobes = diagramme();
+  const largeur = Math.asin(Math.min(1, 0.886 / (P.N * P.d))) * 180 / Math.PI;
+  C.hud.innerHTML = "<span class='grand'>" + P.N + " émetteurs, d = " + C.fr(P.d, 2) + " λ</span><br>" +
+    (P.mode === "orienter" ? "direction visée θ<sub>0</sub> = <span class='v'>" + Math.round(P.theta) + "°</span> — déphasage Δφ = <span class='v'>" + Math.round(360 * P.d * Math.sin(P.theta * Math.PI / 180)) + "°</span><br>largeur du faisceau ≈ " + C.fr(largeur, 1) + "°" : "focalisation: φ<sub>n</sub> = k S<sub>n</sub>P (chemins compensés)") +
+    (lobes.length ? "<br><span style='color:#ff6a00'>lobes de réseau: " + lobes.map((l) => Math.round(l) + "°").join(", ") + " (d &gt; λ/2)</span>" : "");
+});
+</script>
+<script src="mobile.js"></script>
+</body>
+</html>

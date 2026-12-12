@@ -1,0 +1,227 @@
+<!doctype html>
+<html lang="fr" data-domaine="complements">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mirages et fata morgana — MP* Malherbe</title>
+<link rel="stylesheet" href="complements.css">
+<link rel="stylesheet" href="domaines.css">
+</head>
+<body>
+<script src="complements.js"></script>
+<script>
+"use strict";
+/* Mirages: tracé de rayons dans une atmosphère stratifiée n(y), y = hauteur au-dessus de la surface (Terre courbe).
+   Indice de l'air: n − 1 = N0 (288 K / T(y)), N0 = 2,73·10⁻⁴; avec la décroissance de la pression (hauteur d'échelle 8,4 km):
+      dn/dy = −(n − 1) (T'/T + 1/8400).
+   Rayons presque horizontaux: y'' = dn/dy + 1/R_T (le terme +1/R_T traduit la courbure de la surface, qui « descend » sous le rayon).
+   Pour chaque direction d'observation α (ligne de l'image), on remonte le rayon depuis l'œil: il touche le sol, l'objet
+   (à la distance D) ou part vers le ciel. Le coucher de Soleil: on suit le rayon hors de l'atmosphère et on compare sa direction
+   à celle du Soleil, séparément pour le rouge, le vert et le bleu (dispersion de l'air, à l'origine du rayon vert). */
+const C = Cadre("Mirages et fata morgana: quand l'air courbe la lumière", "Mirages");
+const ctx = C.ctx;
+const RT = 6.371e6, N0 = 2.73e-4, DEG = Math.PI / 180;
+const SCENES = {
+  route: { nom: "Route chaude (mirage inférieur)", h: 1.3, D: 900, dT: 20, couche: 0.25, amin: -0.55, amax: 0.2, courbe: false },
+  mer: { nom: "Mer froide (mirage supérieur)", h: 8, D: 26000, dT: 7, couche: 18, amin: -0.12, amax: 0.16, courbe: true },
+  fata: { nom: "Fata morgana", h: 12, D: 38000, dT: 6, couche: 22, amin: -0.1, amax: 0.17, courbe: true },
+  soleil: { nom: "Coucher de Soleil et rayon vert", h: 10, D: 400000, dT: 0, couche: 30, amin: -0.55, amax: 0.75, courbe: true },
+};
+const P = { scene: "route", h: 1.3, D: 900, dT: 20, couche: 0.25, courbe: true, disp: 15, eSol: 0.25, anim: false, rayons: true };
+
+// ---------------------------------------------------------------- atmosphère
+function temp(y) {
+  const s = P.scene, base = 288 - 0.0065 * y;
+  if (s === "route") return base + P.dT * Math.exp(-y / P.couche);
+  if (s === "mer") return base + P.dT / (1 + Math.exp(-(y - P.couche) / 3));
+  if (s === "fata") return base + P.dT / (1 + Math.exp(-(y - P.couche) / 2.5)) + 0.8 * P.dT / (1 + Math.exp(-(y - 2.6 * P.couche) / 3));
+  return base + P.dT / (1 + Math.exp(-(y - P.couche) / 4));       // soleil: inversion facultative
+}
+function dTdy(y) { const e = 0.01; return (temp(y + e) - temp(y - e)) / (2 * e); }
+function dndy(y, f) {        // f: facteur de dispersion (couleur)
+  const T = temp(y), nm1 = N0 * f * (288 / T) * Math.exp(-y / 8400);
+  return -nm1 * (dTdy(y) / T + 1 / 8400);
+}
+
+// ---------------------------------------------------------------- tracé d'un rayon depuis l'œil
+function tracer(alpha, f, garder) {
+  const sc = SCENES[P.scene], D = P.D, xmax = P.scene === "soleil" ? 400000 : D;
+  const n = P.scene === "route" ? 600 : 900, dx = xmax / n, k = P.courbe ? -1 / RT : 0;   // −k = +1/R_T: un rayon rectiligne s'éloigne de la surface courbe
+  let x = 0, y = P.h, s = Math.tan(alpha), chemin = garder ? [[0, y]] : null;
+  for (let i = 0; i < n; i++) {
+    const a1 = dndy(y, f) - k, ym = y + s * dx / 2, sm = s + a1 * dx / 2, a2 = dndy(ym, f) - k;
+    y += sm * dx; s += a2 * dx; x += dx;
+    if (garder && i % 6 === 0) chemin.push([x, y]);
+    if (y <= 0) { if (garder) chemin.push([x, 0]); return { sol: x, y: 0, s, chemin }; }
+  }
+  if (garder) chemin.push([x, y]);
+  return { sol: 0, y, s, x, chemin, dir: s + x * k };   // dir: direction finale par rapport à l'horizontale de l'observateur
+}
+
+// ---------------------------------------------------------------- objets (couleur ou null)
+function objet(z, h) {
+  if (P.scene === "route") {
+    if (Math.abs(z) < 2.1 && h < 1.5 && h > 0.05) {                     // voiture vue de face
+      if (h < 0.45 && Math.abs(Math.abs(z) - 1.55) < 0.3) return [20, 20, 20];
+      if (h > 0.95 && h < 1.35 && Math.abs(z) < 1.6) return [150, 200, 235];
+      if (h > 0.55 && h < 0.7 && Math.abs(Math.abs(z) - 1.6) < 0.25) return [255, 240, 180];
+      return h > 1.35 && Math.abs(z) > 1.4 ? null : [200, 30, 40];
+    }
+    for (const zp of [-7, 6.5]) { const dz = z - zp; if (Math.abs(dz) < 0.15 && h < 4) return [80, 60, 40]; if (h > 2.2 && h < 6 && dz * dz / 4 + (h - 4.1) ** 2 / 3.5 < 1) return [40, 120, 50]; }
+    return null;
+  }
+  if (P.scene === "mer") {                                              // navire
+    if (Math.abs(z) < 70 && h < 9 && h > 0) return h < 2 ? [150, 30, 30] : (h > 5 && h < 6 && Math.floor(z / 6) % 2 === 0 ? [240, 230, 180] : [30, 35, 45]);
+    if (Math.abs(z - 15) < 25 && h < 22 && h > 0) return (Math.floor(h / 3) % 2 === 1 && Math.floor(z / 4) % 2 === 0) ? [60, 80, 110] : [230, 230, 235];
+    if (Math.abs(z - 5) < 1 && h < 38) return [60, 60, 60];
+    if (Math.abs(z + 40) < 6 && h < 26 && h > 0) return [200, 120, 40];
+    return null;
+  }
+  if (P.scene === "fata") {                                             // côte lointaine avec bâtiments
+    const relief = 20 + 3 * Math.sin(z / 300) + 1.5 * Math.sin(z / 90 + 1);
+    if (h < relief) { const st = Math.floor(h / 3) % 2; return [60 + 18 * st + 10 * Math.sin(z / 40), 85 + 12 * st, 62]; }
+    for (const [zc, w, hb] of [[-900, 60, 55], [-750, 25, 80], [-300, 80, 45], [-120, 30, 95], [150, 70, 60], [400, 20, 110], [600, 90, 40], [850, 40, 70]])
+      if (Math.abs(z - zc) < w && h < relief + hb) { const fen = (Math.floor((h - relief) / 4) % 2 === 1) && (Math.floor((z - zc + w) / 8) % 2 === 1); return fen ? [70, 80, 110] : [220, 214, 196]; }
+    return null;
+  }
+  return null;
+}
+function ciel(dir) { const u = Math.max(0, Math.min(1, dir / (1.2 * DEG))); return [110 + 60 * (1 - u), 160 + 40 * (1 - u), 230]; }
+function solSurface(x, b) {
+  if (P.scene === "route") {
+    const z = b * x, u = Math.min(1, x / P.D);
+    if (Math.abs(z) > 3.6) return [70 + 40 * u, 110 + 30 * u, 50 + 20 * u];                       // herbe
+    if (Math.abs(Math.abs(z) - 3.4) < 0.12 || (Math.abs(z) < 0.08 && (x % 12) < 4)) return [235, 235, 225];   // marquage
+    return [55 + 45 * u, 55 + 45 * u, 60 + 45 * u];
+  }
+  const u = Math.min(1, x / P.D); return [20 + 40 * u, 60 + 50 * u, 100 + 40 * u];
+}
+
+// ---------------------------------------------------------------- vue de l'observateur
+let vue = null, vueCle = "";
+const toile = document.createElement("canvas");
+function calculerVue(VW, VH) {
+  const sc = SCENES[P.scene], amin = sc.amin * DEG, amax = sc.amax * DEG, da = (amax - amin) / VH;
+  const bmax = (amax - amin) / 2 * VW / VH;
+  if (!vue || vue.width !== VW || vue.height !== VH) { vue = new ImageData(VW, VH); toile.width = VW; toile.height = VH; }
+  const Dd = vue.data;
+  if (P.scene === "soleil") {
+    const fac = [1 - 0.0085 * P.disp / 1, 1, 1 + 0.0095 * P.disp / 1], r = 0.266 * DEG, eS = P.eSol * DEG, coul = [255, 190, 90];
+    for (let j = 0; j < VH; j++) {
+      const a = amax - (j + 0.5) * da, res = fac.map((f) => tracer(a, f, false)), sky = res[1].sol ? null : ciel(res[1].dir + 0.3 * DEG);
+      for (let i = 0; i < VW; i++) {
+        const b = -bmax + (i + 0.5) / VW * 2 * bmax, q = 4 * (j * VW + i);
+        let c = res[1].sol ? solSurface(res[1].sol, b) : [sky[0] * 0.8 + 60, sky[1] * 0.55, sky[2] * 0.45];   // ciel du soir
+        for (let ch = 0; ch < 3; ch++) { const R0 = res[ch]; if (!R0.sol) { const e = R0.dir - eS; if (e * e + b * b < r * r) c[ch] = coul[ch] + (ch === 1 ? 40 : 0); } }
+        Dd[q] = c[0]; Dd[q + 1] = c[1]; Dd[q + 2] = c[2]; Dd[q + 3] = 255;
+      }
+    }
+  } else {
+    for (let j = 0; j < VH; j++) {
+      const a = amax - (j + 0.5) * da, R0 = tracer(a, 1, false);
+      for (let i = 0; i < VW; i++) {
+        const b = -bmax + (i + 0.5) / VW * 2 * bmax, q = 4 * (j * VW + i);
+        let c;
+        if (R0.sol) c = solSurface(R0.sol, b);
+        else { const o = objet(b * P.D, R0.y); c = o || ciel(R0.dir); }
+        Dd[q] = c[0]; Dd[q + 1] = c[1]; Dd[q + 2] = c[2]; Dd[q + 3] = 255;
+      }
+    }
+  }
+  toile.getContext("2d").putImageData(vue, 0, 0);
+}
+
+// ---------------------------------------------------------------- vue de profil
+function dessinerProfil(Z) {
+  const sc = SCENES[P.scene], xm = P.scene === "soleil" ? 60000 : P.D * 1.05;
+  const hmax = P.scene === "route" ? 3 : P.scene === "soleil" ? 120 : Math.max(60, P.couche * 3.2);
+  const X = (x) => Z.x + 40 + (x / xm) * (Z.w - 60), Y = (y) => Z.y + Z.h - 24 - (y / hmax) * (Z.h - 40);
+  ctx.save(); ctx.beginPath(); ctx.rect(Z.x, Z.y, Z.w, Z.h); ctx.clip();
+  ctx.fillStyle = "#06101e"; ctx.fillRect(Z.x, Z.y, Z.w, Z.h);
+  // profil de température en fond (couleur)
+  for (let k = 0; k < 60; k++) { const y0 = hmax * k / 60, T = temp(y0), u = Math.max(0, Math.min(1, (T - 280) / 30));
+    ctx.fillStyle = "rgba(" + Math.round(255 * u) + "," + Math.round(80 * u) + "," + Math.round(255 * (1 - u)) + ",0.18)"; ctx.fillRect(Z.x + 40, Y(hmax * (k + 1) / 60), Z.w - 60, Y(y0) - Y(hmax * (k + 1) / 60) + 1); }
+  ctx.fillStyle = P.scene === "route" ? "#3a3a40" : "#0b3050"; ctx.fillRect(Z.x + 40, Y(0), Z.w - 60, Z.y + Z.h - Y(0));
+  // objet
+  if (P.scene !== "soleil") { ctx.fillStyle = "#ff6a00"; const hO = P.scene === "route" ? 1.5 : P.scene === "mer" ? 38 : 110; ctx.fillRect(X(P.D) - 3, Y(hO), 6, Y(0) - Y(hO)); ctx.fillStyle = "#fff"; ctx.font = "12px system-ui"; ctx.fillText("objet", X(P.D) - 16, Y(hO) - 6); }
+  // œil
+  C.halo(X(0), Y(P.h), 8, "#ffe600", 1);
+  // rayons
+  if (P.rayons) {
+    const n = 28;
+    for (let k = 0; k <= n; k++) {
+      const a = (sc.amin + (sc.amax - sc.amin) * k / n) * DEG, R0 = tracer(a, 1, true), hue = 300 * k / n;
+      ctx.strokeStyle = "hsl(" + hue + ",100%,65%)"; ctx.lineWidth = 1.3; ctx.beginPath();
+      R0.chemin.forEach(([x, y], i) => { if (x > xm) return; i ? ctx.lineTo(X(x), Y(Math.min(y, hmax * 1.05))) : ctx.moveTo(X(x), Y(y)); }); ctx.stroke();
+    }
+  }
+  ctx.fillStyle = "#fff"; ctx.font = "bold 13px system-ui";
+  ctx.fillText("Vue de profil (hauteurs très dilatées): rayons remontés depuis l'œil" + (P.courbe ? ", Terre courbe" : ""), Z.x + 46, Z.y + 18);
+  ctx.font = "12px system-ui"; ctx.fillStyle = "#cfd";
+  for (const yv of [0, hmax / 2, hmax]) ctx.fillText(C.fr(yv, hmax < 10 ? 1 : 0) + " m", Z.x + 2, Y(yv) + 4);
+  ctx.fillText(P.scene === "soleil" ? "60 km" : (P.D >= 1000 ? C.fr(P.D / 1000, 0) + " km" : P.D + " m"), X(xm) - 30, Z.y + Z.h - 8);
+  // encart température
+  const g = { x: Z.x + Z.w - 150, y: Z.y + 28, w: 120, h: Z.h - 70 }, Tm = Math.min(...[0, 0.25, 0.5, 0.75, 1].map((u) => temp(u * hmax))), TM = Math.max(...[0, 0.1, 0.25, 0.5, 0.75, 1].map((u) => temp(u * hmax)));
+  ctx.fillStyle = "rgba(0,0,0,0.6)"; ctx.fillRect(g.x - 6, g.y - 14, g.w + 12, g.h + 30);
+  ctx.strokeStyle = "#ff2bd6"; ctx.lineWidth = 2; ctx.beginPath();
+  for (let k = 0; k <= 80; k++) { const y = hmax * k / 80, T = temp(y), px = g.x + (T - Tm) / Math.max(0.5, TM - Tm) * g.w, py = g.y + g.h - k / 80 * g.h; k ? ctx.lineTo(px, py) : ctx.moveTo(px, py); } ctx.stroke();
+  ctx.fillStyle = "#fff"; ctx.font = "11px system-ui"; ctx.fillText("T(y): " + C.fr(Tm - 273.15, 0) + " à " + C.fr(TM - 273.15, 0) + " °C", g.x, g.y - 2);
+  ctx.restore();
+}
+
+// ---------------------------------------------------------------- interface
+const sS = C.section("Situation");
+C.radios(sS, Object.entries(SCENES).map(([k, v]) => [k, v.nom]), P, "scene", () => appliquerScene());
+const expl = C.texte(sS, "");
+const sR = C.section("Réglages");
+const cH = C.curseur(sR, "Hauteur de l'œil (m)", P, "h", 0.3, 40, 0.1, (x) => C.fr(x, 1), () => { vueCle = ""; });
+const cD = C.curseur(sR, "Distance de l'objet", P, "D", 50, 60000, 10, (x) => x >= 1000 ? C.fr(x / 1000, 1) + " km" : Math.round(x) + " m", () => { vueCle = ""; });
+const cT = C.curseur(sR, "Écart de température ΔT (K)", P, "dT", 0, 25, 0.5, (x) => C.fr(x, 1), () => { vueCle = ""; });
+const cC = C.curseur(sR, "Épaisseur ou hauteur de la couche (m)", P, "couche", 0.05, 60, 0.05, (x) => C.fr(x, 2), () => { vueCle = ""; });
+C.caseC(sR, "Terre courbe", P, "courbe", () => { vueCle = ""; });
+C.caseC(sR, "Afficher les rayons (profil)", P, "rayons");
+const sSol = C.section("Soleil");
+const cE = C.curseur(sSol, "Hauteur vraie du Soleil (°)", P, "eSol", -1.2, 1, 0.01, (x) => C.fr(x, 2) + "°", () => { vueCle = ""; });
+C.curseur(sSol, "Dispersion de l'air (exagérée ×)", P, "disp", 1, 40, 1, (x) => "×" + x, () => { vueCle = ""; });
+const btS = C.boutons(sSol);
+C.bouton(btS, "▶ Coucher du Soleil", () => { P.anim = !P.anim; if (P.anim && P.eSol < -0.6) { P.eSol = 0.6; } });
+C.note(sSol, "La réfraction relève le Soleil d'environ un demi-degré à l'horizon (on le voit encore alors qu'il est déjà couché) et l'aplatit. Le bleu et le vert sont un peu plus réfractés que le rouge: le dernier éclat est vert (rayon vert, quelques secondes en vrai; la dispersion est exagérée ici pour le voir).");
+const TEXTES = {
+  route: "L'air au ras de la route est <b>plus chaud</b>, donc d'indice <b>plus faible</b>: les rayons rasants se courbent <b>vers le haut</b> (ils tournent leur concavité vers les indices élevés). " +
+    "Un rayon qui part de l'œil vers le sol remonte et va chercher le ciel: on voit une « flaque » de ciel sur la route, et une image <b>renversée</b> de la voiture. C'est le <b>mirage inférieur</b>.",
+  mer: "Au-dessus d'une mer froide, l'air froid et dense est surmonté d'une couche plus chaude (<b>inversion de température</b>): l'indice <b>diminue</b> avec l'altitude, les rayons se courbent <b>vers le bas</b> et suivent la courbure de la Terre. " +
+    "Un navire situé <b>au-delà de l'horizon</b> devient visible, surélevé, parfois accompagné d'une image renversée au-dessus: c'est le <b>mirage supérieur</b> (« looming »).",
+  fata: "Plusieurs couches d'inversion superposées créent des images alternativement droites et renversées, étirées verticalement: la côte lointaine se transforme en murailles et en tours. " +
+    "Cette <b>fata morgana</b> (du nom de la fée Morgane) est fréquente dans le détroit de Messine et au-dessus des mers polaires.",
+  soleil: "Pour un rayon venant du Soleil, toute l'atmosphère agit: l'indice diminue avec l'altitude, les rayons se courbent vers le bas. " +
+    "Le Soleil paraît <b>plus haut</b> qu'il n'est (≈ 0,5° à l'horizon, son propre diamètre) et <b>aplati</b>, le bas étant plus relevé que le haut. Une couche d'inversion près du sol (curseur ΔT) le déforme en « vase étrusque » ou en « oméga ».",
+};
+function appliquerScene() {
+  const s = SCENES[P.scene];
+  Object.assign(P, { h: s.h, D: s.D, dT: s.dT, couche: s.couche, courbe: s.courbe });
+  cH.fixer(P.h); cD.fixer(Math.min(60000, P.D)); cT.fixer(P.dT); cC.fixer(P.couche);
+  expl.innerHTML = TEXTES[P.scene]; sSol.style.display = P.scene === "soleil" ? "" : "none";
+  cD.parentNode.style.display = P.scene === "soleil" ? "none" : "";
+  vueCle = "";
+}
+C.temps(null, { vitesse: false });
+
+// ---------------------------------------------------------------- boucle
+appliquerScene();
+C.demarrer((dt) => { if (P.anim && P.scene === "soleil") { P.eSol -= dt * 0.04; cE.fixer(P.eSol); vueCle = ""; if (P.eSol < -1.1) P.anim = false; } }, () => {
+  const W = C.W, H = C.H, hv = Math.round(H * 0.52);
+  const VW = Math.round(W / 2.2), VH = Math.round(hv / 2.2), cle = [P.scene, P.h, P.D, P.dT, P.couche, P.courbe, P.disp, P.eSol, VW, VH].join();
+  if (cle !== vueCle) { calculerVue(VW, VH); vueCle = cle; }
+  C.effacer();
+  ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = "high"; ctx.drawImage(toile, 0, 0, W, hv);
+  ctx.fillStyle = "rgba(0,0,0,0.5)"; ctx.fillRect(10, hv - 32, 330, 24); ctx.fillStyle = "#fff"; ctx.font = "bold 13px system-ui";
+  ctx.fillText("Ce que voit l'observateur (téléobjectif)", 18, hv - 15);
+  dessinerProfil({ x: 0, y: hv + 6, w: W, h: H - hv - 6 });
+  const sc = SCENES[P.scene];
+  C.hud.innerHTML = "<span class='grand'>" + sc.nom + "</span><br>champ vertical: " + C.fr(sc.amax - sc.amin, 2) + "° — œil à " + C.fr(P.h, 1) + " m" +
+    (P.scene === "soleil" ? "<br>hauteur vraie du Soleil: <span class='v'>" + C.fr(P.eSol, 2) + "°</span>" : "");
+});
+</script>
+<script src="mobile.js"></script>
+</body>
+</html>

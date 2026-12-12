@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="fr" data-domaine="complements">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tourbillons quantiques dans un superfluide — MP* Malherbe</title>
+<link rel="stylesheet" href="complements.css">
+<link rel="stylesheet" href="domaines.css">
+</head>
+<body>
+<script src="complements.js"></script>
+<script>
+"use strict";
+/* Condensat de Bose-Einstein en rotation: équation de Gross-Pitaevskii 2D dans le référentiel tournant (ħ = m = ω = 1)
+     i ∂ψ/∂t = (1 − iγ) [ −½ Δψ + V ψ + g |ψ|² ψ ] − Ω L_z ψ,   L_z = −i (x ∂_y − y ∂_x),
+   piège harmonique légèrement elliptique V = ½[(1+ε) x² + (1−ε) y²] (immobile dans le référentiel tournant),
+   amortissement phénoménologique γ (interaction avec le nuage thermique), norme maintenue constante.
+   Méthode spectrale à pas fractionnaires (FFT 128 × 128), avec H − ΩL_z = ½(p_x + Ωy)² + ½(p_y − Ωx)² + V − ½Ω²r² + g|ψ|². */
+const C = Cadre("Tourbillons quantiques dans un superfluide en rotation", "Vortex quantiques");
+const ctx = C.ctx;
+const N = 128, LOG = 7, NN = N * N, L = 22, dx = L / N;
+const P = { omega: 0.8, eps: 0.03, g: 1500, gam: 0.12, dt: 0.008, pas: 4, aff: "densite", halo: true, t: 0 };
+
+// ---------------------------------------------------------------- FFT
+const re = new Float64Array(NN), im = new Float64Array(NN);
+const rev = new Uint16Array(N);
+for (let i = 0; i < N; i++) { let r = 0, x = i; for (let b = 0; b < LOG; b++) { r = (r << 1) | (x & 1); x >>= 1; } rev[i] = r; }
+const cs = new Float64Array(N / 2), sn = new Float64Array(N / 2);
+for (let i = 0; i < N / 2; i++) { cs[i] = Math.cos(2 * Math.PI * i / N); sn[i] = Math.sin(2 * Math.PI * i / N); }
+function fft1(o, inv) {
+  for (let i = 0; i < N; i++) { const j = rev[i]; if (j > i) { const p = o + i, q = o + j; let t = re[p]; re[p] = re[q]; re[q] = t; t = im[p]; im[p] = im[q]; im[q] = t; } }
+  for (let len = 2; len <= N; len <<= 1) {
+    const h = len >> 1, st = N / len;
+    for (let i = 0; i < N; i += len) for (let k = 0; k < h; k++) {
+      const wr = cs[k * st], wi = inv ? sn[k * st] : -sn[k * st], p = o + i + k, q = p + h;
+      const xr = re[q] * wr - im[q] * wi, xi = re[q] * wi + im[q] * wr;
+      re[q] = re[p] - xr; im[q] = im[p] - xi; re[p] += xr; im[p] += xi;
+    }
+  }
+  if (inv) for (let i = 0; i < N; i++) { re[o + i] /= N; im[o + i] /= N; }
+}
+function lignes(inv) { for (let y = 0; y < N; y++) fft1(y * N, inv); }
+function transposer() {
+  for (let j = 0; j < N; j++) for (let i = j + 1; i < N; i++) { const p = j * N + i, q = i * N + j;
+    let t = re[p]; re[p] = re[q]; re[q] = t; t = im[p]; im[p] = im[q]; im[q] = t; }
+}
+const X = new Float64Array(N), K = new Float64Array(N);
+for (let i = 0; i < N; i++) { X[i] = (i - N / 2 + 0.5) * dx; K[i] = 2 * Math.PI / L * (i < N / 2 ? i : i - N); }
+
+// ---------------------------------------------------------------- état initial: profil de Thomas-Fermi + bruit
+let norme0 = 1;
+function initialiser() {
+  const R = Math.pow(4 * P.g / Math.PI, 0.25), mu = R * R / 2;
+  let s = 0;
+  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+    const q = j * N + i, V = 0.5 * (X[i] * X[i] + X[j] * X[j]), n = Math.max(0, (mu - V) / P.g);
+    const a = Math.sqrt(n + 1e-6 * Math.exp(-V)), ph = 0.3 * (Math.random() - 0.5);
+    re[q] = a * Math.cos(ph); im[q] = a * Math.sin(ph); s += n;
+  }
+  norme0 = s * dx * dx; P.t = 0; histo.length = 0;
+}
+function normaliser() { let s = 0; for (let q = 0; q < NN; q++) s += re[q] * re[q] + im[q] * im[q]; const f = Math.sqrt(norme0 / (s * dx * dx)); for (let q = 0; q < NN; q++) { re[q] *= f; im[q] *= f; } }
+
+// ---------------------------------------------------------------- un pas de temps
+function pas() {
+  /* H − Ω L_z = ½(p_x + Ω y)² + ½(p_y − Ω x)² + [V − ½ Ω² r² + g |ψ|²]: chaque terme est positif,
+     l'amortissement (facteur e^{−γ E dt}) est donc stable pour chacun. */
+  const dt = P.dt, g = P.g, gam = P.gam, W = P.omega;
+  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+    const q = j * N + i, x = X[i], y = X[j], n = re[q] * re[q] + im[q] * im[q];
+    const V = 0.5 * ((1 + P.eps) * x * x + (1 - P.eps) * y * y) - 0.5 * W * W * (x * x + y * y);
+    const E = (V + g * n) * dt, a = Math.exp(-gam * E), c = Math.cos(E) * a, s = -Math.sin(E) * a, r0 = re[q];
+    re[q] = r0 * c - im[q] * s; im[q] = r0 * s + im[q] * c;
+  }
+  lignes(false);                                       // selon x, à y fixé: ½ (k_x + Ω y)²
+  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const q = j * N + i, kk = K[i] + W * X[j], E = 0.5 * kk * kk * dt, a = Math.exp(-gam * E), c = Math.cos(E) * a, s = -Math.sin(E) * a, r0 = re[q]; re[q] = r0 * c - im[q] * s; im[q] = r0 * s + im[q] * c; }
+  lignes(true); transposer(); lignes(false);           // selon y, à x fixé: ½ (k_y − Ω x)²
+  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const q = j * N + i, kk = K[i] - W * X[j], E = 0.5 * kk * kk * dt, a = Math.exp(-gam * E), c = Math.cos(E) * a, s = -Math.sin(E) * a, r0 = re[q]; re[q] = r0 * c - im[q] * s; im[q] = r0 * s + im[q] * c; }
+  lignes(true); transposer();
+  normaliser(); P.t += dt;
+}
+
+// ---------------------------------------------------------------- détection des vortex (enroulement de la phase)
+let vortex = [], histo = [], aireComptee = 1;
+function detecter() {
+  vortex = []; let nmax = 0, cases = 0;
+  for (let q = 0; q < NN; q++) nmax = Math.max(nmax, re[q] * re[q] + im[q] * im[q]);
+  const ph = (q) => Math.atan2(im[q], re[q]), w = (a, b) => { let d = b - a; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; return d; };
+  for (let j = 2; j < N - 3; j++) for (let i = 2; i < N - 3; i++) {
+    const q = j * N + i, nb = (re[q] ** 2 + im[q] ** 2 + re[q + N + 1] ** 2 + im[q + N + 1] ** 2) / 2;
+    // on ne compte que les vortex à l'intérieur du nuage (densité moyenne autour suffisante)
+    const qq = q + 2 * N + 2, qm = q - 2 * N - 2;
+    if ((re[qq] ** 2 + im[qq] ** 2 + re[qm] ** 2 + im[qm] ** 2) / 2 < 0.45 * nmax) continue;
+    cases++;
+    const a = ph(q), b = ph(q + 1), c = ph(q + N + 1), d = ph(q + N), s = w(a, b) + w(b, c) + w(c, d) + w(d, a);
+    if (Math.abs(s) > Math.PI) vortex.push([i + 0.5, j + 0.5, Math.sign(s)]);
+  }
+  aireComptee = Math.max(1e-6, cases * dx * dx);
+}
+
+// ---------------------------------------------------------------- rendu
+const toile = document.createElement("canvas"); toile.width = N; toile.height = N;
+const img = new ImageData(N, N);
+function rendre() {
+  const D = img.data; let nmax = 0;
+  for (let q = 0; q < NN; q++) nmax = Math.max(nmax, re[q] * re[q] + im[q] * im[q]);
+  for (let q = 0; q < NN; q++) {
+    const n = (re[q] * re[q] + im[q] * im[q]) / nmax, p = 4 * q;
+    if (P.aff === "densite") {
+      const a = Math.pow(n, 0.7);
+      D[p] = 255 * Math.min(1, a * a * 1.2 + 0.1 * a); D[p + 1] = 255 * Math.min(1, 0.55 * a + 0.5 * a * a); D[p + 2] = 255 * Math.min(1, 0.95 * a + 0.2);
+      D[p] *= a > 0.02 ? 1 : a * 50; D[p + 2] *= Math.min(1, a * 6);
+    } else {
+      const h = (Math.atan2(im[q], re[q]) + Math.PI) / (2 * Math.PI) * 6, k = Math.floor(h), f = h - k, l = Math.pow(Math.min(1, n * 1.6), 0.5);
+      const rgb = [[1, f, 0], [1 - f, 1, 0], [0, 1, f], [0, 1 - f, 1], [f, 0, 1], [1, 0, 1 - f]][k % 6];
+      D[p] = 255 * rgb[0] * l; D[p + 1] = 255 * rgb[1] * l; D[p + 2] = 255 * rgb[2] * l;
+    }
+    D[p + 3] = 255;
+  }
+  toile.getContext("2d").putImageData(img, 0, 0);
+  C.effacer();
+  const S = Math.min(C.W, C.H) * 0.98, ox = (C.W - S) / 2, oy = (C.H - S) / 2;
+  ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = "high";
+  if (P.halo && P.aff === "densite") { ctx.save(); ctx.filter = "blur(10px)"; ctx.globalAlpha = 0.6; ctx.drawImage(toile, ox, oy, S, S); ctx.restore(); ctx.globalCompositeOperation = "lighter"; }
+  ctx.drawImage(toile, ox, oy, S, S); ctx.globalCompositeOperation = "source-over";
+  return [ox, oy, S];
+}
+
+// ---------------------------------------------------------------- interface
+const sR = C.section("Rotation");
+C.curseur(sR, "Vitesse de rotation Ω (en unités de ω du piège)", P, "omega", 0, 0.95, 0.01, (x) => C.fr(x, 2));
+C.curseur(sR, "Ellipticité du piège ε (« cuillère »)", P, "eps", 0, 0.1, 0.005, (x) => C.fr(x, 3));
+const bt = C.boutons(sR);
+C.bouton(bt, "Arrêter la rotation", () => { P.omega = 0; C.pan.querySelectorAll("input[type=range]")[0].fixer(0); });
+C.bouton(bt, "Ω = 0,8", () => { P.omega = 0.8; C.pan.querySelectorAll("input[type=range]")[0].fixer(0.8); });
+const sC = C.section("Condensat");
+C.curseur(sC, "Interactions g (nombre d'atomes)", P, "g", 300, 3000, 50, (x) => String(Math.round(x)), () => initialiser());
+C.curseur(sC, "Amortissement γ (nuage thermique)", P, "gam", 0.01, 0.4, 0.01, (x) => C.fr(x, 2));
+C.curseur(sC, "Pas de calcul par image", P, "pas", 1, 10, 1, (x) => String(x));
+const sA = C.section("Affichage");
+C.radios(sA, [["densite", "Densité |ψ|² (les vortex sont des trous)"], ["phase", "Phase de ψ (couleurs: un tour de couleurs autour de chaque vortex)"]], P, "aff");
+C.caseC(sA, "Halo lumineux", P, "halo");
+C.texte(C.section("Ce qu'il faut observer"), "Un <b>superfluide</b> (condensat de Bose-Einstein d'atomes ultrafroids, hélium liquide) ne peut pas tourner comme un liquide ordinaire: " +
+  "sa vitesse dérive de la phase de la fonction d'onde, v = (ħ/m) grad φ, donc sa circulation autour d'un tourbillon est <b>quantifiée</b>: ∮ v·dl = n h/m.<br>" +
+  "Quand on le fait tourner, il se perce de <b>vortex quantiques</b> (cœurs vides) qui entrent par le bord puis s'organisent en <b>réseau triangulaire</b> (réseau d'Abrikosov), comme les vortex d'un supraconducteur. " +
+  "Leur densité suit la <b>loi de Feynman</b>: n<sub>v</sub> = mΩ/(πħ) vortex par unité de surface, comme si le fluide tournait en bloc à Ω. Observé au MIT en 2001 (W. Ketterle).");
+C.temps(() => initialiser(), { vitesse: false });
+
+// ---------------------------------------------------------------- boucle
+initialiser();
+let tDet = 0;
+C.demarrer(() => { for (let k = 0; k < P.pas; k++) pas(); }, (dt) => {
+  const [ox, oy, S] = rendre();
+  tDet += dt; if (tDet > 0.25) { detecter(); tDet = 0; histo.push(vortex.length); }
+  if (P.aff === "phase") for (const [i, j, s] of vortex) { const x = ox + i / N * S, y = oy + j / N * S; ctx.strokeStyle = s > 0 ? "#fff" : "#000"; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(x, y, 4, 0, 7); ctx.stroke(); }
+  const dens = vortex.length / aireComptee, feyn = P.omega / Math.PI;
+  C.hud.innerHTML = "<span class='grand'>Ω = " + C.fr(P.omega, 2) + " ω</span><br>vortex comptés (cœur du nuage): <span class='v'>" + vortex.length + "</span>" +
+    "<br>densité mesurée: <span class='v'>" + C.fr(dens, 3) + "</span> par unité de surface<br>loi de Feynman: m Ω/(π ħ) = <span class='v'>" + C.fr(feyn, 3) + "</span> <small>(nuage fini: un peu moins)</small>" +
+    "<br>temps: " + C.fr(P.t / (2 * Math.PI), 1) + " périodes du piège";
+});
+</script>
+<script src="mobile.js"></script>
+</body>
+</html>
