@@ -32,6 +32,28 @@ a.carte.qcm { padding: 24px 26px; }
 a.carte.qcm b { font-size: 22px; }
 a.carte.qcm span { font-size: 14.5px; }
 footer { margin-top: 32px; font-size: 12px; color: #777; line-height: 1.5; }
+
+.bandeau { display: flex; align-items: center; gap: 24px; text-decoration: none; color: inherit; margin: 6px 0 22px;
+  padding: 22px 26px; border-radius: 12px; background: linear-gradient(110deg, color-mix(in srgb, var(--dom-vif) 16%, #fff), #fff);
+  border: 1px solid color-mix(in srgb, var(--dom-vif) 40%, #fff); border-left: 8px solid var(--dom-vif); transition: box-shadow 0.15s; }
+.bandeau:hover { box-shadow: 0 4px 18px color-mix(in srgb, var(--dom) 30%, transparent); }
+.b-texte { flex: 1; }
+.b-sur { font-size: 12px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--dom-vif); margin-bottom: 4px; }
+.bandeau b { display: block; font-size: 21px; color: var(--dom); margin-bottom: 6px; }
+.bandeau span { font-size: 14px; color: #555; line-height: 1.45; }
+.b-bouton, .ouvrir { flex: none; font-weight: 700; color: #fff; background: var(--dom); padding: 10px 18px; border-radius: 8px; }
+.trois { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; align-items: stretch; }
+@media (max-width: 860px) { .trois { grid-template-columns: 1fr; } .bandeau { flex-direction: column; align-items: flex-start; } }
+.bloc { display: flex; flex-direction: column; text-decoration: none; color: inherit; padding: 20px 22px 18px; border-radius: 12px;
+  background: color-mix(in srgb, var(--dom-vif) 9%, #fff); border: 1px solid color-mix(in srgb, var(--dom-vif) 40%, #fff);
+  border-top: 7px solid var(--dom-vif); transition: box-shadow 0.15s, transform 0.15s; }
+.bloc:hover { box-shadow: 0 6px 22px color-mix(in srgb, var(--dom) 28%, transparent); transform: translateY(-2px); }
+.nombre { font-size: 34px; font-weight: 800; color: var(--dom-vif); line-height: 1; }
+.nombre small { font-size: 14px; font-weight: 600; color: #666; }
+.bloc b { font-size: 21px; color: var(--dom); margin: 8px 0 4px; }
+.bloc .desc { font-size: 14px; color: #555; line-height: 1.4; min-height: 2.8em; }
+.bloc ul { margin: 12px 0 16px; padding-left: 18px; font-size: 13.5px; color: #444; line-height: 1.7; flex: 1; }
+.bloc .ouvrir { align-self: flex-start; font-size: 14px; padding: 7px 14px; }
 </style>
 <link rel="stylesheet" href="domaines.css">
 </head>
@@ -40,23 +62,35 @@ footer { margin-top: 32px; font-size: 12px; color: #777; line-height: 1.5; }
   <h1>Applets de physique <span style="color:#3b5f96">— MP* Malherbe</span></h1>
   <p class="sous">Simulations interactives: elles s'ouvrent dans le navigateur, sans installation ni connexion internet.</p>
 
-  <h2 data-domaine="outils">Révision du cours</h2>
-  <div class="grille" data-domaine="outils">
-    <a class="carte qcm" href="qcm.html"><b>QCM de révision du cours de physique-chimie MP</b>
-      <span>Plus de 640 questions de cours de physique et de chimie (MP et révisions de première année), tirées au hasard chapitre par chapitre, avec correction expliquée et suivi des questions ratées.</span></a>
-  </div>
+  <a class="bandeau" data-domaine="outils" href="qcm.html">
+    <div class="b-texte"><div class="b-sur">Révision du cours</div>
+      <b>QCM de révision du cours de physique-chimie MP</b>
+      <span>Plus de 640 questions de cours, tirées au hasard chapitre par chapitre, avec correction expliquée et suivi des questions ratées.</span></div>
+    <div class="b-bouton">Commencer →</div>
+  </a>
 
-  <h2 data-domaine="outils">Les applets</h2>
-  <div class="grille grandes">
-    <div class="grille" data-domaine="mesures" style="display:block">
-    <a class="carte" href="outils.html"><b>Outils →</b>
-      <span>Calcul d'incertitudes et méthode de Monte-Carlo, oscilloscope et GBF, titrage pH-métrique, traitement de données (LaboAnalyse), Python en ligne.</span></a></div>
-    <div class="grille" data-domaine="em" style="display:block">
-    <a class="carte" href="cours.html"><b>Cours →</b>
-      <span>61 simulations et animations pas à pas, rangées chapitre par chapitre dans l'ordre du cours: électrocinétique, mécanique, électromagnétisme, thermodynamique, optique, physique quantique, physique statistique, chimie.</span></a></div>
-    <div class="grille" data-domaine="complements" style="display:block">
-    <a class="carte" href="complements.html"><b>Compléments →</b>
-      <span>Des simulations pour aller plus loin: formation d'une galaxie, trou noir, ondes gravitationnelles, vie et mort d'une étoile, Univers en expansion, marées, points de Lagrange, système solaire, problème à trois corps, limite de Roche, lentille gravitationnelle, attracteur de Lorenz, pendule double, billards chaotiques, feu de forêt et percolation, synchronisation, tourbillons, modèle d'Ising, éclairs fractals, gaz de sphères dures, arc-en-ciel, bulles de savon, orbitales de l'atome d'hydrogène, rayonnement d'une charge accélérée, holographie, caustiques, cône de Mach, aurores polaires, fentes d'Young particule par particule, voyage relativiste…</span></a></div>
+  <div class="trois">
+    <a class="bloc" data-domaine="mesures" href="outils.html">
+      <div class="nombre">6 <small>outils</small></div>
+      <b>Outils</b>
+      <span class="desc">Pour les TP et le travail personnel.</span>
+      <ul><li>Calcul d'incertitudes, Monte-Carlo</li><li>Oscilloscope et GBF</li><li>Traitement de données</li><li>Python en ligne</li></ul>
+      <div class="ouvrir">Ouvrir →</div>
+    </a>
+    <a class="bloc" data-domaine="em" href="cours.html">
+      <div class="nombre">61 <small>applets</small></div>
+      <b>Cours</b>
+      <span class="desc">Simulations et animations pas à pas, chapitre par chapitre.</span>
+      <ul><li>Électrocinétique, mécanique</li><li>Électromagnétisme, thermodynamique</li><li>Optique, physique quantique</li><li>Physique statistique, chimie</li></ul>
+      <div class="ouvrir">Ouvrir →</div>
+    </a>
+    <a class="bloc" data-domaine="complements" href="complements.html">
+      <div class="nombre">35 <small>simulations</small></div>
+      <b>Compléments</b>
+      <span class="desc">Pour aller plus loin, en grand écran.</span>
+      <ul><li>Galaxies, trous noirs, étoiles</li><li>Chaos, fractales, synchronisation</li><li>Fluides, feu de forêt, Ising</li><li>Arc-en-ciel, aurores, holographie</li></ul>
+      <div class="ouvrir">Ouvrir →</div>
+    </a>
   </div>
 
   <footer>Testé avec Chrome. Utiliser le bouton « retour » du navigateur pour revenir à cette page.</footer>
