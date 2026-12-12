@@ -224,7 +224,7 @@ function Graphe(o) {
       const py = Math.round(g.Y(y)) + 0.5;
       if (g.grille) { ctx.strokeStyle = maj ? "#e3e8ee" : "#f2f4f7"; ctx.beginPath(); ctx.moveTo(g.x0, py); ctx.lineTo(g.x1, py); ctx.stroke(); }
       if (maj) ctx.fillText(g.fmty ? g.fmty(y) : fmtAxe(y, g.logy), g.x0 - 6, py);
-    }, (g.y0 - g.y1) / 40);
+    }, (g.y0 - g.y1) / 40, g.pasy);
     // axes zéro
     ctx.strokeStyle = "#9aa5b4"; ctx.lineWidth = 1;
     if (!g.logy && g.ymin < 0 && g.ymax > 0) { const py = Math.round(g.Y(0)) + 0.5; ctx.beginPath(); ctx.moveTo(g.x0, py); ctx.lineTo(g.x1, py); ctx.stroke(); }
@@ -278,7 +278,7 @@ function Graphe(o) {
   };
   return g;
 }
-function graduations(a, b, log, f, nMax) {
+function graduations(a, b, log, f, nMax, pasForce) {
   if (log) {
     const e0 = Math.floor(Math.log10(a)), e1 = Math.ceil(Math.log10(b));
     const saut = Math.max(1, Math.ceil((e1 - e0) / Math.max(2, nMax)));
@@ -289,7 +289,8 @@ function graduations(a, b, log, f, nMax) {
     }
     return;
   }
-  const p = pasJoli(b - a, Math.max(2, nMax));
+  let p = pasJoli(b - a, Math.max(2, nMax));
+  if (pasForce) { p = pasForce; while ((b - a) / p > Math.max(2, nMax) * 1.6) p *= 2; }
   for (let x = Math.ceil(a / p - 1e-9) * p; x <= b + p * 1e-9; x += p) f(Math.abs(x) < p * 1e-9 ? 0 : x, true);
 }
 function fmtAxe(x, log) {

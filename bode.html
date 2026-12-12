@@ -1,0 +1,460 @@
+<!doctype html>
+<html lang="fr" data-domaine="signal">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Diagramme de Bode interactif — MP* Malherbe</title>
+<link rel="stylesheet" href="outils.css">
+<link rel="stylesheet" href="domaines.css">
+<style>
+.colonne { display: flex; flex-direction: column; gap: 10px; flex: 1.35; min-width: 0; }
+.bloc { border: 1px solid #e0e6ee; border-radius: 8px; padding: 6px 8px; margin: 6px 0; background: #fbfcfe; position: relative; }
+.bloc .ent { display: flex; align-items: center; gap: 6px; }
+.bloc .ent select { flex: 1; }
+.bloc .x { border: none; background: none; color: #b71c1c; font-size: 16px; cursor: pointer; padding: 0 4px; }
+.bloc .pastille { width: 10px; height: 10px; border-radius: 50%; flex: none; }
+.formuleH { font-family: "Cambria Math", "STIX Two Math", Georgia, serif; font-size: 15px; background: #f5f8fb; border: 1px solid #e0e6ee; border-radius: 6px; padding: 8px 10px; line-height: 1.7; overflow-x: auto; }
+.formuleH .frac { display: inline-flex; flex-direction: column; vertical-align: middle; text-align: center; margin: 0 2px; }
+.formuleH .frac > span:first-child { border-bottom: 1px solid #333; padding: 0 3px; }
+.formuleH .frac > span:last-child { padding: 0 3px; }
+.err { color: #b71c1c; font-size: 12px; }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="principal"></div>
+  <div id="panneau"></div>
+</div>
+<script src="outils.js"></script>
+<script>
+"use strict";
+// =================================================================== nombres complexes
+const cx = (re, im) => ({ re, im: im || 0 });
+const cadd = (a, b) => cx(a.re + b.re, a.im + b.im), csub = (a, b) => cx(a.re - b.re, a.im - b.im);
+const cmul = (a, b) => cx(a.re * b.re - a.im * b.im, a.re * b.im + a.im * b.re);
+const cdiv = (a, b) => { const d = b.re * b.re + b.im * b.im; return cx((a.re * b.re + a.im * b.im) / d, (a.im * b.re - a.re * b.im) / d); };
+const cabs = a => Math.hypot(a.re, a.im), carg = a => Math.atan2(a.im, a.re);
+const cexp = a => { const m = Math.exp(a.re); return cx(m * Math.cos(a.im), m * Math.sin(a.im)); };
+const cpow = (a, n) => { let r = cx(1); const neg = n < 0; n = Math.abs(n); for (let k = 0; k < n; k++) r = cmul(r, a); return neg ? cdiv(cx(1), r) : r; };
+function csqrt(a) { const m = Math.sqrt(cabs(a)), t = carg(a) / 2; return cx(m * Math.cos(t), m * Math.sin(t)); }
+
+// =================================================================== analyseur d'expressions complexes
+// variables: w (pulsation, rad/s), f (fréquence, Hz), j (unité imaginaire), p = jw; fonctions exp, sqrt
+function compiler(src) {
+  const s = src.replace(/,/g, ".").replace(/ω/g, "w").replace(/π/g, "pi").replace(/\s+/g, "");
+  let i = 0;
+  const err = m => { throw new Error(m + " (position " + (i + 1) + ")"); };
+  const peek = () => s[i];
+  function nombre() {
+    const m = s.slice(i).match(/^(\d+\.?\d*|\.\d+)(e[+-]?\d+)?/i);
+    if (!m) err("nombre attendu"); i += m[0].length; const v = parseFloat(m[0]); return () => cx(v);
+  }
+  function primaire() {
+    const c = peek();
+    if (c === "(") { i++; const e = somme(); if (peek() !== ")") err("parenthèse fermante attendue"); i++; return e; }
+    if (/[\d.]/.test(c)) return nombre();
+    const m = s.slice(i).match(/^[a-zA-Z_]+/);
+    if (m) {
+      const n = m[0]; i += n.length;
+      if (n === "exp" || n === "sqrt") { if (peek() !== "(") err("parenthèse attendue après " + n); i++; const a = somme(); if (peek() !== ")") err("parenthèse fermante attendue"); i++; return n === "exp" ? (w => cexp(a(w))) : (w => csqrt(a(w))); }
+      if (n === "j" || n === "i") return () => cx(0, 1);
+      if (n === "w") return w => cx(w);
+      if (n === "f") return w => cx(w / (2 * Math.PI));
+      if (n === "p" || n === "s") return w => cx(0, w);
+      if (n === "pi") return () => cx(Math.PI);
+      if (n === "jw") return w => cx(0, w);
+      err("nom inconnu « " + n + " »");
+    }
+    err("expression incomplète");
+  }
+  function puissance() {
+    let b = primaire();
+    if (peek() === "^") { i++; let sg = 1; if (peek() === "-") { sg = -1; i++; } const m = s.slice(i).match(/^\d+/); if (!m) err("exposant entier attendu"); i += m[0].length; const n = sg * parseInt(m[0]); const bb = b; b = w => cpow(bb(w), n); }
+    return b;
+  }
+  function unaire() { if (peek() === "-") { i++; const a = unaire(); return w => cx(-a(w).re, -a(w).im); } if (peek() === "+") { i++; return unaire(); } return puissance(); }
+  function produit() {
+    let a = unaire();
+    for (;;) {
+      const c = peek();
+      if (c === "*") { i++; const b = unaire(), aa = a; a = w => cmul(aa(w), b(w)); }
+      else if (c === "/") { i++; const b = unaire(), aa = a; a = w => cdiv(aa(w), b(w)); }
+      else if (c && (c === "(" || /[a-zA-Z\d.]/.test(c))) { const b = unaire(), aa = a; a = w => cmul(aa(w), b(w)); }   // produit implicite (2jw, j w…)
+      else break;
+    }
+    return a;
+  }
+  function somme() {
+    let a = produit();
+    for (;;) {
+      const c = peek();
+      if (c === "+") { i++; const b = produit(), aa = a; a = w => cadd(aa(w), b(w)); }
+      else if (c === "-") { i++; const b = produit(), aa = a; a = w => csub(aa(w), b(w)); }
+      else break;
+    }
+    return a;
+  }
+  if (!s.length) return null;
+  const e = somme();
+  if (i < s.length) err("caractère inattendu « " + s[i] + " »");
+  return e;
+}
+
+// =================================================================== blocs
+const TYPES = {
+  K: { nom: "Gain K", par: [["K", "K", 1, -100, 100, false]] },
+  pb1: { nom: "Passe-bas du 1er ordre", par: [["fc", "f<sub>c</sub>", 1000, 0.01, 1e7, true]] },
+  ph1: { nom: "Passe-haut du 1er ordre", par: [["fc", "f<sub>c</sub>", 1000, 0.01, 1e7, true]] },
+  int: { nom: "Intégrateur ω₀/(jω)", par: [["f0", "f<sub>0</sub>", 1000, 0.01, 1e7, true]] },
+  der: { nom: "Dérivateur jω/ω₀", par: [["f0", "f<sub>0</sub>", 1000, 0.01, 1e7, true]] },
+  pb2: { nom: "Passe-bas du 2e ordre", par: [["f0", "f<sub>0</sub>", 1000, 0.01, 1e7, true], ["Q", "Q", 0.707, 0.05, 50, true]] },
+  pbd: { nom: "Passe-bande du 2e ordre", par: [["f0", "f<sub>0</sub>", 1000, 0.01, 1e7, true], ["Q", "Q", 2, 0.05, 50, true]] },
+  ph2: { nom: "Passe-haut du 2e ordre", par: [["f0", "f<sub>0</sub>", 1000, 0.01, 1e7, true], ["Q", "Q", 0.707, 0.05, 50, true]] },
+  cb: { nom: "Coupe-bande (réjecteur)", par: [["f0", "f<sub>0</sub>", 1000, 0.01, 1e7, true], ["Q", "Q", 2, 0.05, 50, true]] },
+  ret: { nom: "Retard pur e<sup>−jωτ</sup>", par: [["tau", "τ", 1e-4, 1e-8, 10, true]] }
+};
+const COULB = ["#1565c0", "#c62828", "#2e7d32", "#6a1b9a", "#ef6c00", "#00838f", "#ad1457", "#5d4037"];
+function Hbloc(b, w) {
+  const p = b.p;
+  switch (b.type) {
+    case "K": return cx(p.K);
+    case "pb1": { const x = w / (2 * Math.PI * p.fc); return cdiv(cx(1), cx(1, x)); }
+    case "ph1": { const x = w / (2 * Math.PI * p.fc); return cdiv(cx(0, x), cx(1, x)); }
+    case "int": { const x = w / (2 * Math.PI * p.f0); return cdiv(cx(1), cx(0, x)); }
+    case "der": { const x = w / (2 * Math.PI * p.f0); return cx(0, x); }
+    case "pb2": { const x = w / (2 * Math.PI * p.f0); return cdiv(cx(1), cx(1 - x * x, x / p.Q)); }
+    case "pbd": { const x = w / (2 * Math.PI * p.f0); return cdiv(cx(1), cx(1, p.Q * (x - 1 / x))); }
+    case "ph2": { const x = w / (2 * Math.PI * p.f0); return cdiv(cx(-x * x), cx(1 - x * x, x / p.Q)); }
+    case "cb": { const x = w / (2 * Math.PI * p.f0); return cdiv(cx(1 - x * x), cx(1 - x * x, x / p.Q)); }
+    case "ret": return cexp(cx(0, -w * p.tau));
+  }
+}
+/** Asymptotes d'un bloc: [gain dB, phase en degrés] */
+function asymBloc(b, w) {
+  const p = b.p, L = Math.log10;
+  switch (b.type) {
+    case "K": return [20 * L(Math.abs(p.K) || 1e-12), p.K < 0 ? 180 : 0];
+    case "pb1": { const x = w / (2 * Math.PI * p.fc); return x < 1 ? [0, 0] : [-20 * L(x), -90]; }
+    case "ph1": { const x = w / (2 * Math.PI * p.fc); return x < 1 ? [20 * L(x), 90] : [0, 0]; }
+    case "int": { const x = w / (2 * Math.PI * p.f0); return [-20 * L(x), -90]; }
+    case "der": { const x = w / (2 * Math.PI * p.f0); return [20 * L(x), 90]; }
+    case "pb2": { const x = w / (2 * Math.PI * p.f0); return x < 1 ? [0, 0] : [-40 * L(x), -180]; }
+    case "pbd": { const x = w / (2 * Math.PI * p.f0); return x < 1 ? [20 * L(x / p.Q), 90] : [-20 * L(x * p.Q), -90]; }
+    case "ph2": { const x = w / (2 * Math.PI * p.f0); return x < 1 ? [40 * L(x), 180] : [0, 0]; }
+    case "cb": return [0, 0];
+    case "ret": return [0, -w * p.tau * 180 / Math.PI];
+  }
+}
+function freqsCar(b) { const p = b.p; return b.type === "K" ? [] : b.type === "ret" ? [1 / (2 * Math.PI * p.tau)] : [p.fc || p.f0]; }
+
+// =================================================================== état
+const B = { blocs: [], libre: "", libreF: null, libreOn: false, unite: "Hz", fmin: 10, fmax: 1e5, auto: true, fcur: 1000, asym: true, detail: true,
+  ent: "carre", fe: 200, suivre: false, A: 1, off: 0 };
+let idB = 1;
+const PRESETS = [
+  ["Filtre RC passe-bas", [["pb1", { fc: 1000 }]]],
+  ["Filtre RC passe-haut", [["ph1", { fc: 1000 }]]],
+  ["RLC série: tension aux bornes de R (passe-bande, Q = 5)", [["pbd", { f0: 1000, Q: 5 }]]],
+  ["RLC série: tension aux bornes de C (Q = 0,3 / 0,707 / 5 à essayer)", [["pb2", { f0: 1000, Q: 5 }]]],
+  ["Pont de Wien (passe-bande, Q = 1/3, gain 1/3)", [["K", { K: 1 / 3 }], ["pbd", { f0: 1000, Q: 1 / 3 }]]],
+  ["Deux passe-bas RC identiques en cascade (sans interaction)", [["pb1", { fc: 1000 }], ["pb1", { fc: 1000 }]]],
+  ["Pseudo-intégrateur: K/(1 + jω/ωc)", [["K", { K: 100 }], ["pb1", { fc: 10 }]]],
+  ["Amplificateur non inverseur réel (ALI, produit gain-bande 1 MHz)", [["K", { K: 11 }], ["pb1", { fc: 1e6 / 11 }]]],
+  ["Filtre passe-bas d'ordre 4 (Butterworth)", [["pb2", { f0: 1000, Q: 0.541 }], ["pb2", { f0: 1000, Q: 1.307 }]]],
+  ["Réjecteur à 50 Hz", [["cb", { f0: 50, Q: 3 }]]],
+  ["Passe-bas avec retard pur", [["pb1", { fc: 1000 }], ["ret", { tau: 2e-4 }]]]
+];
+
+// =================================================================== interface
+const principal = document.getElementById("principal");
+const panneau = document.getElementById("panneau");
+const ligne = el("div", { class: "ligne-zones" }, principal);
+const col = el("div", { class: "colonne" }, ligne);
+const zG = zone(col, "Gain en décibels", "flex:1.15");
+const zP = zone(col, "Phase", "flex:1");
+const zT = zone(ligne, "Réponse temporelle");
+const bulle = el("div", { class: "bulle" }, principal);
+entete(panneau, "Diagramme de Bode interactif", "Construire une fonction de transfert par blocs ou l'écrire directement, et observer gain, phase, asymptotes et réponse à un signal.");
+
+let s = section(panneau, "Exemples");
+liste(s, [["", "— Choisir un filtre —"]].concat(PRESETS.map((p, i) => [String(i), p[0]])), "", v => { if (v !== "") prereglage(+v); });
+s = section(panneau, "Fonction de transfert H(jω) = produit des blocs");
+const boxBlocs = el("div", {}, s);
+const bAj = el("div", { class: "boutons" }, s);
+const selAj = liste(bAj, Object.keys(TYPES).map(k => [k, TYPES[k].nom]), "pb1");
+selAj.style.width = "auto"; selAj.style.flex = "1";
+bouton(bAj, "+ Ajouter", () => { ajouterBloc(selAj.value); tout(); }, "pri");
+caseACocher(s, "Multiplier aussi par une expression libre:", false, v => { B.libreOn = v; boxLibre.style.display = v ? "" : "none"; tout(); });
+const boxLibre = el("div", { style: "display:none" }, s);
+const inLibre = el("input", { class: "texte", type: "text", placeholder: "ex. (1 + j*w/1e3)/(1 + j*w/1e4)" }, boxLibre);
+const errLibre = el("div", { class: "err" }, boxLibre);
+el("div", { class: "note", html: "Variables: <span class='kbd'>w</span> (rad/s), <span class='kbd'>f</span> (Hz), <span class='kbd'>j</span>, <span class='kbd'>p</span> = jω; opérations + − * / ^ (entier); fonctions <span class='kbd'>exp</span>, <span class='kbd'>sqrt</span>; <span class='kbd'>pi</span>." }, boxLibre);
+inLibre.addEventListener("input", () => { try { B.libreF = compiler(inLibre.value); errLibre.textContent = ""; } catch (e) { B.libreF = null; errLibre.textContent = e.message; } tout(); });
+const fH = el("div", { class: "formuleH" }, s);
+
+s = section(panneau, "Affichage");
+radios(s, "unite", [["Hz", "Abscisse en fréquence f (Hz)"], ["rad", "Abscisse en pulsation ω (rad/s)"]], "Hz", v => { B.unite = v; tout(); });
+caseACocher(s, "Diagramme asymptotique", true, v => { B.asym = v; tout(); });
+caseACocher(s, "Contribution de chaque bloc", true, v => { B.detail = v; tout(); });
+const cbAuto = caseACocher(s, "Échelle automatique", true, v => { B.auto = v; tout(); });
+const cFmin = curseur(s, { nom: "f<sub>min</sub>", min: 0.01, max: 1e7, log: true, val: 10, unite: "Hz", change: v => { B.fmin = v; B.auto = false; cbAuto.checked = false; tout(); } });
+const cFmax = curseur(s, { nom: "f<sub>max</sub>", min: 0.1, max: 1e8, log: true, val: 1e5, unite: "Hz", change: v => { B.fmax = v; B.auto = false; cbAuto.checked = false; tout(); } });
+s = section(panneau, "Curseur (cliquer ou glisser sur les diagrammes)");
+const infoCur = el("div", { class: "info" }, s);
+s = section(panneau, "Signal d'entrée");
+liste(s, [["sin", "Sinusoïde"], ["carre", "Créneau"], ["tri", "Triangle"], ["scie", "Dents de scie"], ["echelon", "Échelon (réponse indicielle)"], ["impulsion", "Impulsions brèves (peigne)"]], "carre", v => { B.ent = v; cFe.montrer(v !== "echelon"); tout(); });
+const cFe = curseur(s, { nom: "Fréquence du signal", min: 0.01, max: 1e7, log: true, val: 200, unite: "Hz", change: v => { B.fe = v; tout(); } });
+caseACocher(s, "La fréquence du signal suit le curseur", false, v => { B.suivre = v; tout(); });
+curseur(s, { nom: "Composante continue (offset)", min: -2, max: 2, pas: 0.05, val: 0, unite: "V", change: v => { B.off = v; tout(); } });
+const infoT = el("div", { class: "info" }, s);
+s = section(panneau, "Comprendre");
+comprendre(s, "Gain et phase", "<i>G</i><sub>dB</sub> = 20 log |<i>H</i>(jω)| et φ = arg <i>H</i>(jω). Comme le logarithme transforme un produit en somme, le diagramme d'une cascade de blocs est la <b>somme</b> des diagrammes des blocs: c'est tout l'intérêt de l'échelle logarithmique.");
+comprendre(s, "Diagramme asymptotique", "À basse et haute fréquence, chaque bloc est équivalent à une puissance de jω: des droites de pente ±20 dB par décade (1er ordre) ou ±40 dB par décade (2e ordre). Pour un 1er ordre, la courbe réelle passe 3 dB sous l'intersection des asymptotes, à la fréquence de coupure.");
+comprendre(s, "Résonance et facteur de qualité", "Pour un passe-bas du 2e ordre, il y a résonance si <i>Q</i> &gt; 1/√2: le gain maximal vaut environ 20 log <i>Q</i> pour <i>Q</i> grand. Pour un passe-bande, la bande passante à −3 dB vaut Δ<i>f</i> = <i>f</i><sub>0</sub>/<i>Q</i>.");
+comprendre(s, "Réponse à un signal périodique", "On décompose l'entrée en série de Fourier; chaque harmonique de fréquence <i>nf</i> est multipliée par |<i>H</i>(j<i>n</i>ω)| et déphasée de φ(<i>n</i>ω). Un passe-bas lisse un créneau, un passe-haut le dérive, un intégrateur en fait un triangle quand <i>f</i> est grande devant <i>f</i><sub>c</sub>.");
+comprendre(s, "Caractère intégrateur ou dérivateur", "Dans une zone où la pente est de −20 dB/décade et la phase −90°, le filtre se comporte comme un intégrateur: tester un créneau de fréquence située dans cette zone. Pente +20 dB/décade et phase +90°: dérivateur.");
+
+function ajouterBloc(type, p) {
+  const b = { id: idB++, type, p: {} };
+  TYPES[type].par.forEach(([k, , d]) => b.p[k] = p && p[k] !== undefined ? p[k] : d);
+  B.blocs.push(b); majBlocs();
+}
+function majBlocs() {
+  boxBlocs.innerHTML = "";
+  B.blocs.forEach((b, i) => {
+    const d = el("div", { class: "bloc" }, boxBlocs);
+    const ent = el("div", { class: "ent" }, d);
+    el("span", { class: "pastille", style: "background:" + COULB[i % COULB.length] }, ent);
+    el("b", { html: TYPES[b.type].nom, style: "flex:1;font-size:12.5px" }, ent);
+    el("button", { class: "x", text: "×", title: "Supprimer", onclick: () => { B.blocs = B.blocs.filter(x => x !== b); majBlocs(); tout(); } }, ent);
+    TYPES[b.type].par.forEach(([k, lib, , mn, mx, log]) => {
+      const unite = k === "fc" || k === "f0" ? "Hz" : k === "tau" ? "s" : "";
+      curseur(d, { nom: lib, min: mn, max: mx, log, pas: log ? undefined : 0.01, val: b.p[k], unite, change: v => { b.p[k] = v; tout(); } });
+    });
+  });
+  if (!B.blocs.length) el("div", { class: "note", text: "Aucun bloc: H = 1." }, boxBlocs);
+}
+function prereglage(i) { B.blocs = []; PRESETS[i][1].forEach(([t, p]) => ajouterBloc(t, p)); B.auto = true; cbAuto.checked = true; B.fcur = PRESETS[i][1].find(x => x[1].fc || x[1].f0) ? (PRESETS[i][1].find(x => x[1].fc || x[1].f0)[1].fc || PRESETS[i][1].find(x => x[1].fc || x[1].f0)[1].f0) : 1000; tout(); }
+
+// =================================================================== calcul
+function Htot(w) {
+  let h = cx(1);
+  B.blocs.forEach(b => h = cmul(h, Hbloc(b, w)));
+  if (B.libreOn && B.libreF) { try { h = cmul(h, B.libreF(w)); } catch (e) {} }
+  return h;
+}
+function echelleAuto() {
+  let fs = [];
+  B.blocs.forEach(b => fs = fs.concat(freqsCar(b)));
+  if (!fs.length) fs = [1000];
+  const a = Math.min(...fs), b = Math.max(...fs);
+  B.fmin = Math.pow(10, Math.floor(Math.log10(a)) - 2); B.fmax = Math.pow(10, Math.ceil(Math.log10(b)) + 2);
+  if (B.fmax / B.fmin > 1e9) B.fmin = B.fmax / 1e9;
+  cFmin.fixer(B.fmin, true); cFmax.fixer(B.fmax, true);
+}
+let courbe = null;
+function calculer() {
+  if (B.auto) echelleAuto();
+  const N = 700, fs = [], g = [], ph = [], ga = [], pa = [], det = B.blocs.map(() => ({ g: [], ph: [], ga: [], pa: [] }));
+  let phPrec = null, decal = 0;
+  for (let k = 0; k <= N; k++) {
+    const f = B.fmin * Math.pow(B.fmax / B.fmin, k / N), w = 2 * Math.PI * f;
+    const h = Htot(w);
+    fs.push(f); g.push(20 * Math.log10(cabs(h)));
+    // phase « déroulée » pour éviter les sauts de 360°
+    let p = carg(h) * 180 / Math.PI;
+    if (phPrec !== null) { while (p + decal - phPrec > 180) decal -= 360; while (p + decal - phPrec < -180) decal += 360; }
+    p += decal; phPrec = p; ph.push(p);
+    let sg = 0, sp = 0;
+    B.blocs.forEach((b, i) => {
+      const hb = Hbloc(b, w), [ag, ap] = asymBloc(b, w);
+      det[i].g.push(20 * Math.log10(cabs(hb))); det[i].ph.push(carg(hb) * 180 / Math.PI);
+      det[i].ga.push(ag); det[i].pa.push(ap); sg += ag; sp += ap;
+    });
+    ga.push(sg); pa.push(sp);
+  }
+  // recalage de la phase: valeur basse fréquence cohérente avec les asymptotes
+  if (B.blocs.length && !(B.libreOn && B.libreF)) { const d = Math.round((pa[0] - ph[0]) / 360) * 360; for (let k = 0; k <= N; k++) ph[k] += d; }
+  courbe = { fs, g, ph, ga, pa, det };
+}
+const X = f => B.unite === "Hz" ? f : 2 * Math.PI * f;
+
+// =================================================================== graphes
+const gG = Graphe({ logx: true, ylabel: "G (dB)", marges: [58, 18, 26, 30] });
+const gP = Graphe({ logx: true, ylabel: "φ (°)", marges: [58, 18, 26, 44] });
+const cvG = canevas(zG, (ctx, w, h) => dessinerBode(ctx, w, h, gG, "g"));
+const cvP = canevas(zP, (ctx, w, h) => dessinerBode(ctx, w, h, gP, "ph"));
+function dessinerBode(ctx, w, h, G, quoi) {
+  if (!courbe) return;
+  const C = courbe, xs = C.fs.map(X);
+  G.xmin = X(B.fmin); G.xmax = X(B.fmax);
+  G.xlabel = quoi === "ph" ? (B.unite === "Hz" ? "f (Hz)" : "ω (rad/s)") : "";
+  const ys = quoi === "g" ? C.g : C.ph;
+  const fin = ys.filter(isFinite);
+  let a = Math.min(...fin), b = Math.max(...fin);
+  if (quoi === "g") { a = Math.max(a, b - 140); const pasg = 20; G.ymin = Math.floor((a - 5) / pasg) * pasg; G.ymax = Math.ceil((b + 5) / pasg) * pasg; if (G.ymax - G.ymin < 40) G.ymin = G.ymax - 40; }
+  else { G.ymin = Math.floor((a - 10) / 45) * 45; G.ymax = Math.ceil((b + 10) / 45) * 45; if (G.ymax - G.ymin < 90) { G.ymin -= 45; G.ymax += 45; } }
+  G.pasy = quoi === "ph" ? 45 : 20;
+  G.fmty = quoi === "ph" ? (y => String(Math.round(y)).replace("-", "−")) : null;
+  G.cadre(ctx, w, h);
+  if (quoi === "ph") { // repères ±90, ±180
+    ctx.save(); G.clip(ctx); ctx.strokeStyle = "rgba(90,100,120,0.25)"; ctx.setLineDash([2, 3]);
+    [-270, -180, -90, 0, 90, 180].forEach(v => { if (v > G.ymin && v < G.ymax) { ctx.beginPath(); ctx.moveTo(G.x0, G.Y(v)); ctx.lineTo(G.x1, G.Y(v)); ctx.stroke(); } });
+    ctx.restore();
+  } else {
+    // −3 dB sous le maximum
+    const gm = Math.max(...fin);
+    ctx.save(); G.clip(ctx); ctx.strokeStyle = "rgba(216,27,96,0.35)"; ctx.setLineDash([3, 4]);
+    ctx.beginPath(); ctx.moveTo(G.x0, G.Y(gm - 3)); ctx.lineTo(G.x1, G.Y(gm - 3)); ctx.stroke(); ctx.restore();
+    ctx.fillStyle = "rgba(216,27,96,0.7)"; ctx.font = "11px system-ui"; ctx.textAlign = "right"; ctx.fillText("G_max − 3 dB", G.x1 - 6, G.Y(gm - 3) - 6);
+  }
+  if (B.detail && B.blocs.length > 1) C.det.forEach((d, i) => G.courbe(ctx, xs, quoi === "g" ? d.g : d.ph, COULB[i % COULB.length] + "88", 1.3, [4, 3]));
+  if (B.asym && B.blocs.length) G.courbe(ctx, xs, quoi === "g" ? C.ga : C.pa, "#f57c00", 2, [8, 5]);
+  G.courbe(ctx, xs, ys, "#1e2733", 2.6);
+  // curseur
+  const xc = X(B.fcur);
+  if (xc > G.xmin && xc < G.xmax) {
+    const k = indiceF(B.fcur);
+    ctx.strokeStyle = "#d81b60"; ctx.lineWidth = 1.4; ctx.beginPath(); ctx.moveTo(G.X(xc), G.y0); ctx.lineTo(G.X(xc), G.y1); ctx.stroke();
+    G.points(ctx, [xc], [quoi === "g" ? C.g[k] : C.ph[k]], "#d81b60", 5);
+  }
+  if (B.ent !== "echelon" && !B.suivre) { const xe = X(B.fe); if (xe > G.xmin && xe < G.xmax) { ctx.fillStyle = "#00897b"; ctx.beginPath(); ctx.moveTo(G.X(xe), G.y0); ctx.lineTo(G.X(xe) - 6, G.y0 + 9); ctx.lineTo(G.X(xe) + 6, G.y0 + 9); ctx.fill(); } }
+  const items = [["réel", "#1e2733"]];
+  if (B.asym && B.blocs.length) items.push(["asymptotique", "#f57c00", [8, 5]]);
+  if (B.detail && B.blocs.length > 1) B.blocs.forEach((b, i) => items.push([TYPES[b.type].nom.replace(/<[^>]+>/g, ""), COULB[i % COULB.length], [4, 3]]));
+  if (quoi === "g") G.legende(ctx, items, "basgauche");
+}
+function indiceF(f) { const C = courbe, N = C.fs.length - 1; return Math.max(0, Math.min(N, Math.round(N * Math.log(f / B.fmin) / Math.log(B.fmax / B.fmin)))); }
+[cvG, cvP].forEach((c, k) => {
+  let bas = false;
+  const G = k ? gP : gG;
+  const prendre = e => { const [px, py] = c.pos(e); if (px < G.x0 || px > G.x1) return; const x = G.Xinv(px); B.fcur = B.unite === "Hz" ? x : x / (2 * Math.PI); tout(true); };
+  c.cv.addEventListener("pointerdown", e => { bas = true; c.cv.setPointerCapture(e.pointerId); prendre(e); });
+  c.cv.addEventListener("pointermove", e => {
+    if (bas) prendre(e);
+    const [px, py] = c.pos(e);
+    if (G.dedans(px, py)) {
+      const x = G.Xinv(px), f = B.unite === "Hz" ? x : x / (2 * Math.PI), h = Htot(2 * Math.PI * f);
+      bulle.innerHTML = (B.unite === "Hz" ? "f = " + fmtSI(f, "Hz", 3) : "ω = " + fmtSI(2 * Math.PI * f, "rad/s", 3)) + " · G = " + fmt(20 * Math.log10(cabs(h)), 3) + " dB · φ = " + fmt(carg(h) * 180 / Math.PI, 3) + "°";
+      const pr = principal.getBoundingClientRect(); bulle.style.left = (e.clientX - pr.left + 14) + "px"; bulle.style.top = (e.clientY - pr.top + 14) + "px"; bulle.style.display = "block";
+    } else bulle.style.display = "none";
+  });
+  c.cv.addEventListener("pointerup", () => bas = false);
+  c.cv.addEventListener("pointerleave", () => bulle.style.display = "none");
+});
+
+// =================================================================== réponse temporelle
+const gT = Graphe({ xlabel: "t", ylabel: "", marges: [52, 16, 26, 44] });
+const cvT = canevas(zT, dessinerTemps);
+function serie(type, n) {   // coefficients complexes c_n (série en e^{jnωt}, n ≥ 1, signal réel: x = 2 Re Σ c_n e^{jnωt})
+  if (type === "sin") return n === 1 ? cx(0, -0.5) : cx(0);
+  if (type === "carre" || type === "echelon") return n % 2 ? cx(0, -2 / (Math.PI * n)) : cx(0);
+  if (type === "tri") return n % 2 ? cx(-4 / (Math.PI * Math.PI * n * n), 0) : cx(0);
+  if (type === "scie") return cx(0, (n % 2 ? 1 : -1) / (Math.PI * n));
+  if (type === "impulsion") return cx(0.05 * Math.sin(Math.PI * n * 0.05) / (Math.PI * n * 0.05 + 1e-12) * 2, 0);
+  return cx(0);
+}
+function dessinerTemps(ctx, w, h) {
+  const fe = B.ent === "echelon" ? null : (B.suivre ? B.fcur : B.fe);
+  let T, fBase, t0 = 0, duree, Nh;
+  if (B.ent === "echelon") {
+    let fs = []; B.blocs.forEach(b => fs = fs.concat(freqsCar(b))); if (!fs.length) fs = [1000];
+    const fmin = Math.min(...fs);
+    const qmax = Math.max(0.5, ...B.blocs.filter(b => b.p.Q).map(b => b.p.Q));
+    duree = Math.max(12 / (2 * Math.PI * fmin), 5 * qmax / (Math.PI * fmin));
+    T = 4 * duree; fBase = 1 / T; Nh = 1601; t0 = 0;
+  } else { fBase = fe; T = 1 / fe; duree = 3 * T; Nh = B.ent === "sin" ? 1 : 801; }
+  const N = 600, ts = [], xe = [], ys = [];
+  const coefs = [];
+  for (let n = 1; n <= Nh; n++) {
+    let c = serie(B.ent, n);
+    if (c.re === 0 && c.im === 0) { coefs.push(null); continue; }
+    if (B.ent === "echelon") c = cmul(c, cx(0.5));
+    const sigma = Nh > 1 ? Math.sin(Math.PI * n / (Nh + 1)) / (Math.PI * n / (Nh + 1)) : 1;   // facteurs de Lanczos (atténuent le phénomène de Gibbs)
+    c = cmul(c, cx(sigma));
+    coefs.push([c, cmul(c, Htot(2 * Math.PI * n * fBase))]);
+  }
+  const h0 = Htot(2 * Math.PI * fBase * 1e-4), H0 = cabs(h0) < 1e6 ? cx(h0.re, 0) : cx(0);
+  const dc = B.ent === "echelon" ? 0.5 : B.off;
+  for (let k = 0; k <= N; k++) {
+    const t = t0 + duree * k / N - (B.ent === "echelon" ? 0 : 0);
+    let a = dc, b = dc * H0.re;
+    coefs.forEach((cc, i) => { if (!cc) return; const n = i + 1, e = cx(Math.cos(2 * Math.PI * n * fBase * t), Math.sin(2 * Math.PI * n * fBase * t)); a += 2 * (cc[0].re * e.re - cc[0].im * e.im); b += 2 * (cc[1].re * e.re - cc[1].im * e.im); });
+    if (B.ent === "echelon") { a = a; }
+    ts.push(t); xe.push(a); ys.push(b);
+  }
+  if (B.ent === "echelon") {   // centrer l'échelon: de 0 à 1
+    const t1 = T / 2;
+  }
+  // échelle
+  const tous = xe.concat(ys).filter(isFinite);
+  let mn = Math.min(...tous), mx = Math.max(...tous); if (mx - mn < 1e-9) { mn -= 1; mx += 1; }
+  const m = 0.1 * (mx - mn);
+  gT.xmin = 0; gT.xmax = duree; gT.ymin = mn - m; gT.ymax = mx + m;
+  const pt = Math.pow(10, Math.floor(Math.log10(duree))), uT = duree < 1e-3 ? [1e-6, "µs"] : duree < 1 ? [1e-3, "ms"] : [1, "s"];
+  gT.fmtx = x => fmt(x / uT[0], 3); gT.xlabel = "t (" + uT[1] + ")"; gT.ylabel = "e(t), s(t)";
+  gT.cadre(ctx, w, h);
+  gT.courbe(ctx, ts, xe, "#00897b", 2);
+  gT.courbe(ctx, ts, ys, "#d81b60", 2.6);
+  gT.legende(ctx, [["entrée e(t)", "#00897b"], ["sortie s(t)", "#d81b60"]], "gauche");
+  const smx = Math.max(...ys.filter(isFinite)), smn = Math.min(...ys.filter(isFinite));
+  let html = B.ent === "echelon" ? "Réponse à un échelon unité (la sortie part de son état de repos)." : "Signal de fréquence " + fmtSI(fe, "Hz", 3) + " (amplitude 1 V). ";
+  if (B.ent !== "echelon") { const hh = Htot(2 * Math.PI * fe); html += "<br>Au fondamental: |H| = " + fmt(cabs(hh), 3) + " (" + fmt(20 * Math.log10(cabs(hh)), 3) + " dB), φ = " + fmt(carg(hh) * 180 / Math.PI, 3) + "°"; }
+  html += "<br>Sortie: de " + fmt(smn, 3) + " V à " + fmt(smx, 3) + " V (crête à crête " + fmt(smx - smn, 3) + " V)";
+  infoT.innerHTML = html;
+}
+function b0(f) { const l = B.blocs.filter(b => b.p.f0).map(f); return l.length ? Math.min(...l) : 1000; }
+
+// =================================================================== mise à jour
+function formule() {
+  if (!B.blocs.length && !(B.libreOn && B.libreF)) { fH.innerHTML = "<i>H</i>(jω) = 1"; return; }
+  const fr = (a, b) => "<span class='frac'><span>" + a + "</span><span>" + b + "</span></span>";
+  const x = (k, b) => "jω/ω<sub>" + k + "</sub>";
+  const parts = B.blocs.map((b, i) => {
+    const c = "<span style='color:" + COULB[i % COULB.length] + "'>";
+    let t;
+    switch (b.type) {
+      case "K": t = fmt(b.p.K, 3); break;
+      case "pb1": t = fr("1", "1 + jω/ω<sub>c</sub>"); break;
+      case "ph1": t = fr("jω/ω<sub>c</sub>", "1 + jω/ω<sub>c</sub>"); break;
+      case "int": t = fr("ω<sub>0</sub>", "jω"); break;
+      case "der": t = fr("jω", "ω<sub>0</sub>"); break;
+      case "pb2": t = fr("1", "1 − (ω/ω<sub>0</sub>)² + jω/(Qω<sub>0</sub>)"); break;
+      case "pbd": t = fr("1", "1 + jQ(ω/ω<sub>0</sub> − ω<sub>0</sub>/ω)"); break;
+      case "ph2": t = fr("−(ω/ω<sub>0</sub>)²", "1 − (ω/ω<sub>0</sub>)² + jω/(Qω<sub>0</sub>)"); break;
+      case "cb": t = fr("1 − (ω/ω<sub>0</sub>)²", "1 − (ω/ω<sub>0</sub>)² + jω/(Qω<sub>0</sub>)"); break;
+      case "ret": t = "e<sup>−jωτ</sup>"; break;
+    }
+    return c + t + "</span>";
+  });
+  if (B.libreOn && B.libreF) parts.push("(" + inLibre.value + ")");
+  fH.innerHTML = "<i>H</i>(jω) = " + parts.join(" × ");
+}
+function majCurseur() {
+  const f = B.fcur, h = Htot(2 * Math.PI * f), C = courbe;
+  let html = (B.unite === "Hz" ? "f = <b>" + fmtSI(f, "Hz", 4) + "</b>" : "ω = <b>" + fmtSI(2 * Math.PI * f, "rad/s", 4) + "</b>") +
+    "<br>|H| = " + fmt(cabs(h), 4) + ", G = <b>" + fmt(20 * Math.log10(cabs(h)), 4) + " dB</b>, φ = <b>" + fmt(C.ph[indiceF(f)], 4) + "°</b>";
+  // fréquences de coupure à −3 dB et maximum
+  const gm = Math.max(...C.g.filter(isFinite)), km = C.g.indexOf(gm);
+  const cps = [];
+  for (let k = 1; k < C.g.length; k++) { const a = C.g[k - 1] - gm + 3, b = C.g[k] - gm + 3; if (a * b < 0) { const t = a / (a - b); cps.push(C.fs[k - 1] * Math.pow(C.fs[k] / C.fs[k - 1], t)); } }
+  const U = f => B.unite === "Hz" ? fmtSI(f, "Hz", 3) : fmtSI(2 * Math.PI * f, "rad/s", 3);
+  if (km > 0 && km < C.g.length - 1) html += "<br>Maximum: " + fmt(gm, 3) + " dB à " + U(C.fs[km]);
+  else html += "<br>Gain maximal (sur la plage): " + fmt(gm, 3) + " dB";
+  if (cps.length) html += "<br>Coupure(s) à −3 dB: " + cps.slice(0, 4).map(U).join(", ");
+  if (cps.length === 2) html += "<br>Bande passante: " + U(cps[1] - cps[0]) + (km > 0 ? ", Q = f<sub>max</sub>/Δf ≈ " + fmt(C.fs[km] / (cps[1] - cps[0]), 3) : "");
+  // pente locale
+  const k = indiceF(f), k2 = Math.min(C.g.length - 1, k + 20), k1 = Math.max(0, k - 20);
+  const pente = (C.g[k2] - C.g[k1]) / Math.log10(C.fs[k2] / C.fs[k1]);
+  html += "<br>Pente locale: " + fmt(pente, 2) + " dB/décade";
+  infoCur.innerHTML = html;
+}
+function tout(curseurSeul) {
+  if (!curseurSeul) { calculer(); formule(); }
+  majCurseur(); cvG.redessiner(); cvP.redessiner(); cvT.redessiner();
+}
+prereglage(3);
+</script>
+<script src="mobile.js"></script>
+</body>
+</html>
