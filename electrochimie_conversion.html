@@ -1,0 +1,926 @@
+<!doctype html>
+<html lang="fr" data-domaine="chimie">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Électrochimie V: piles, électrolyseurs, accumulateurs — MP* Malherbe</title>
+<style>
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body {
+  font-family: system-ui, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  font-size: 13px; color: #222; background: #eef0f3;
+}
+#app { display: flex; height: 100vh; }
+#principal { position: relative; flex: 1; display: flex; flex-direction: column; min-width: 0;
+  padding: 8px; gap: 8px; }
+.ligne-zones { display: flex; gap: 8px; min-height: 0; }
+.zone { position: relative; flex: 1; min-height: 0; min-width: 0; background: #fff;
+  border: 1px solid #d5d9df; border-radius: 6px; overflow: hidden; }
+.zone canvas { position: absolute; left: 0; top: 0; touch-action: none; }
+#panneau { width: 340px; flex: none; overflow-y: auto; background: #fff;
+  border-left: 1px solid #d5d9df; padding: 10px 14px 20px; }
+#panneau h1 { font-size: 16px; margin: 4px 0 2px; }
+.retour { font-size: 12px; color: #4a6fa5; text-decoration: none; }
+.retour:hover { text-decoration: underline; }
+.section { margin: 8px 0; padding-bottom: 8px; border-bottom: 1px solid #eceef1; }
+.section:last-child { border-bottom: none; }
+.titre { font-weight: 600; margin-bottom: 4px; color: #333; }
+.choix { display: flex; align-items: center; gap: 6px; padding: 1px 0; cursor: pointer;
+  user-select: none; }
+.choix input { margin: 0 2px 0 0; }
+.choix.off { color: #aaa; cursor: default; }
+.curseur { margin: 7px 0; }
+.curseur .tete { display: flex; justify-content: space-between; align-items: center;
+  gap: 6px; }
+.curseur .valeur { display: flex; align-items: center; gap: 2px; flex: none; }
+.saisie { width: 66px; text-align: right; font: inherit; padding: 1px 4px;
+  border: 1px solid #c9cdd3; border-radius: 3px; }
+.pm { width: 20px; height: 20px; padding: 0; border: 1px solid #c9cdd3;
+  background: #f5f6f8; border-radius: 3px; cursor: pointer; line-height: 1; }
+.pm:hover { background: #e6e9ee; }
+input[type=range] { width: 100%; margin: 3px 0 0; accent-color: #3b6fb6; }
+.boutons { display: flex; gap: 6px; flex-wrap: wrap; margin: 8px 0; }
+button.b { padding: 5px 10px; border: 1px solid #b8bec8; background: #f3f4f6;
+  border-radius: 4px; cursor: pointer; font: inherit; }
+button.b:hover { background: #e4e7ec; }
+button.b.actif { background: #dce7f7; border-color: #7f9fcf; }
+.info { background: #f6f8fa; border: 1px solid #e1e4e8; border-radius: 4px;
+  padding: 6px 8px; line-height: 1.5; }
+.note { font-size: 11.5px; color: #666; font-style: italic; line-height: 1.4; }
+.dialogue { position: fixed; inset: 0; background: rgba(0,0,0,0.3); display: none;
+  align-items: center; justify-content: center; z-index: 10; }
+.dialogue .boite { background: #fff; border-radius: 8px; padding: 16px 20px;
+  min-width: 340px; box-shadow: 0 6px 30px rgba(0,0,0,0.25); }
+.dialogue table td { padding: 3px 6px; }
+.dialogue input[type=text] { width: 80px; font: inherit; padding: 2px 4px; }
+.erreur { color: #c62828; }
+@media (max-width: 900px) {
+  #app { flex-direction: column; height: auto; }
+  #principal { height: 75vh; }
+  #panneau { width: 100%; border-left: none; border-top: 1px solid #d5d9df; }
+}
+.haut { display: flex; justify-content: space-between; align-items: center; }
+.etiquette { font-size: 11.5px; font-weight: 600; color: #fff; background: #3b5f96;
+  border-radius: 10px; padding: 2px 9px; letter-spacing: 0.02em; }
+.filigrane { position: absolute; right: 16px; bottom: 14px; z-index: 5; pointer-events: none;
+  font-size: 13px; font-weight: 700; color: #3b5f96; background: rgba(255,255,255,0.82);
+  border: 1px solid rgba(59,95,150,0.35); border-radius: 12px; padding: 3px 11px; }
+.etapes { display: flex; flex-direction: column; gap: 3px; margin-bottom: 4px; }
+button.b.etape { text-align: left; padding: 4px 8px; }
+button.b:disabled { opacity: 0.45; cursor: default; }
+.explication { line-height: 1.55; }
+.onglets { display: flex; gap: 0; margin: 8px 0 6px; border-bottom: 2px solid #d5d9df; }
+button.onglet { flex: 1; padding: 6px 4px; border: 1px solid #d5d9df; border-bottom: none; background: #f3f4f6;
+  border-radius: 6px 6px 0 0; cursor: pointer; font: inherit; font-weight: 600; color: #555; margin-bottom: -2px; }
+button.onglet.actif { background: #fff; color: var(--dom, #15803d); border-color: var(--dom-vif, #22c55e);
+  border-bottom: 2px solid #fff; }
+.question { margin: 8px 0; padding: 7px 8px; border: 1px solid #e1e4e8; border-radius: 5px; background: #fbfcfd; line-height: 1.5; }
+.ligne-rep { display: flex; align-items: center; gap: 6px; margin-top: 4px; flex-wrap: wrap; }
+.saisie.rep { width: 110px; }
+.retour-q { font-size: 12.5px; line-height: 1.45; }
+.retour-q.juste { color: #2e7d32; font-weight: 600; }
+.retour-q.faux { color: #c62828; }
+.retour-q.sol { background: #f1f8e9; border: 1px solid #c5e1a5; border-radius: 4px; padding: 5px 7px; color: #33402a; }
+select.choix-exo { width: 100%; font: inherit; padding: 3px; }
+.lecture { font-variant-numeric: tabular-nums; }
+.lecture td { padding: 1px 6px 1px 0; }
+.lecture td:last-child { text-align: right; font-weight: 600; }
+</style>
+<link rel="stylesheet" href="domaines.css">
+</head>
+<body>
+<div id="app">
+  <div id="principal">
+    <div class="zone" id="z_vue" data-mt-nom="Vue" style="flex: 1"></div>
+  </div>
+  <div id="panneau"></div>
+</div>
+
+<script src="neon.js"></script>
+<script>
+"use strict";
+/* ======================================================================
+   Bibliothèque commune aux applets (aucune dépendance externe)
+   - interface: sections, curseurs (−/+, saisie, molette), boutons radio,
+     cases à cocher, boutons
+   - canvas: adaptation à la taille et à la résolution de l'écran,
+     repères gradués, courbes, flèches, légendes
+   - 3D: projection en perspective, rotation à la souris, tri en profondeur
+   ====================================================================== */
+
+// ---------------------------------------------------------------- DOM
+function el(tag, attrs, parent) {
+  const e = document.createElement(tag);
+  if (attrs) {
+    for (const k in attrs) {
+      const v = attrs[k];
+      if (k === "text") e.textContent = v;
+      else if (k === "html") e.innerHTML = v;
+      else if (k === "class") e.className = v;
+      else if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
+      else e.setAttribute(k, v);
+    }
+  }
+  if (parent) parent.appendChild(e);
+  return e;
+}
+
+/** Nombre écrit avec une virgule décimale. */
+function fmt(v, d) {
+  if (v === Infinity) return "∞";
+  if (v === -Infinity) return "−∞";
+  if (!isFinite(v)) return "—";
+  let s = v.toFixed(d);
+  if (/^-0(\.0*)?$/.test(s)) s = s.slice(1);
+  return s.replace(".", ",").replace("-", "−");
+}
+
+function section(parent, titre) {
+  const s = el("div", { class: "section" }, parent);
+  if (titre) el("div", { class: "titre", html: titre }, s);
+  return s;
+}
+
+/** Curseur avec boutons −/+, saisie au clavier et molette.
+    o = {label, min, max, val, pas, dec, onchange} */
+function curseur(parent, o) {
+  const ligne = el("div", { class: "curseur" }, parent);
+  const tete = el("div", { class: "tete" }, ligne);
+  el("span", { html: o.label }, tete);
+  const zone = el("span", { class: "valeur" }, tete);
+  const moins = el("button", { class: "pm", text: "−", title: "diminuer" }, zone);
+  const saisie = el("input", { type: "text", class: "saisie" }, zone);
+  const plus = el("button", { class: "pm", text: "+", title: "augmenter" }, zone);
+  const r = el("input", { type: "range", min: o.min, max: o.max, step: "any" }, ligne);
+  const dec = o.dec !== undefined ? o.dec
+    : Math.max(0, -Math.floor(Math.log10(o.pas) + 1e-9));
+  let v = o.val;
+  function borne(x) {
+    x = Math.min(Math.max(x, o.min), o.max);
+    return +(o.min + Math.round((x - o.min) / o.pas) * o.pas).toFixed(10);
+  }
+  function afficher() { r.value = v; saisie.value = fmt(v, dec); }
+  function regler(x, silencieux) {
+    x = borne(x);
+    const change = Math.abs(x - v) > 1e-12;
+    v = x;
+    afficher();
+    if (change && !silencieux && o.onchange) o.onchange(v);
+  }
+  r.addEventListener("input", () => regler(parseFloat(r.value)));
+  saisie.addEventListener("change", () => {
+    const x = parseFloat(saisie.value.replace(",", ".").replace("−", "-"));
+    if (isFinite(x)) regler(x); else afficher();
+  });
+  saisie.addEventListener("keydown", (e) => { if (e.key === "Enter") saisie.blur(); });
+  moins.addEventListener("click", () => regler(v - o.pas));
+  plus.addEventListener("click", () => regler(v + o.pas));
+  r.addEventListener("keydown", (e) => {
+    const sauts = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1,
+                    PageUp: 10, PageDown: -10 };
+    if (e.key in sauts) { e.preventDefault(); regler(v + sauts[e.key] * o.pas); }
+  });
+  ligne.addEventListener("wheel", (e) => {
+    e.preventDefault();
+    regler(v + (e.deltaY < 0 ? 1 : -1) * o.pas * (e.shiftKey ? 10 : 1));
+  }, { passive: false });
+  afficher();
+  return {
+    get: () => v,
+    set: (x, silencieux) => regler(x, silencieux),
+    ligne,
+    montrer: (b) => { ligne.style.display = b ? "" : "none"; },
+  };
+}
+
+/** Groupe de boutons radio. onchange(valeur, indice). */
+function radios(parent, titre, options, actif, onchange) {
+  const s = section(parent, titre);
+  const nom = "r" + Math.random().toString(36).slice(2);
+  const items = options.map((opt, i) => {
+    const lab = el("label", { class: "choix" }, s);
+    const inp = el("input", { type: "radio", name: nom }, lab);
+    el("span", { html: opt }, lab);
+    if (i === actif) inp.checked = true;
+    inp.addEventListener("change", () => {
+      if (inp.checked && onchange) onchange(opt, i);
+    });
+    return { inp, lab };
+  });
+  return {
+    indice: () => items.findIndex((o) => o.inp.checked),
+    valeur: () => options[items.findIndex((o) => o.inp.checked)],
+    set: (i, silencieux) => {
+      items[i].inp.checked = true;
+      if (!silencieux && onchange) onchange(options[i], i);
+    },
+    desactiver: (i, b) => {
+      items[i].inp.disabled = b;
+      items[i].lab.classList.toggle("off", b);
+    },
+    section: s,
+  };
+}
+
+/** Cases à cocher. options = [[libellé, coché], ...]. onchange(indice, état). */
+function cases(parent, titre, options, onchange) {
+  const s = section(parent, titre);
+  const items = options.map(([texte, coche], i) => {
+    const lab = el("label", { class: "choix" }, s);
+    const inp = el("input", { type: "checkbox" }, lab);
+    inp.checked = coche;
+    el("span", { html: texte }, lab);
+    inp.addEventListener("change", () => onchange && onchange(i, inp.checked));
+    return inp;
+  });
+  return {
+    get: (i) => items[i].checked,
+    set: (i, b, silencieux) => {
+      items[i].checked = b;
+      if (!silencieux && onchange) onchange(i, b);
+    },
+    section: s,
+  };
+}
+
+function boutons(parent) { return el("div", { class: "boutons" }, parent); }
+function bouton(parent, texte, onclick) {
+  return el("button", { class: "b", html: texte, onclick }, parent);
+}
+
+/** En-tête du panneau de commandes. */
+function entete(panneau, titre) {
+  const haut = el("div", { class: "haut" }, panneau);
+  el("a", { class: "retour", href: "electrochimie.html", text: "← Électrochimie" }, haut);
+  el("span", { class: "etiquette", text: "MP* Malherbe" }, haut);
+  // filigrane visible en permanence sur la zone de simulation
+  const principal = document.getElementById("principal");
+  if (principal) el("div", { class: "filigrane", text: "MP* Malherbe" }, principal);
+  el("h1", { html: titre }, panneau);
+}
+
+// ---------------------------------------------------------------- canvas
+/** Canvas qui remplit son conteneur et se redessine quand il change de taille. */
+function canevas(conteneur, dessiner) {
+  const cv = el("canvas", null, conteneur);
+  const ctx = cv.getContext("2d");
+  const obj = { cv, ctx, w: 1, h: 1, dessiner };
+  function taille() {
+    const r = conteneur.getBoundingClientRect();
+    const dpr = window.devicePixelRatio || 1;
+    obj.w = Math.max(10, Math.floor(r.width));
+    obj.h = Math.max(10, Math.floor(r.height));
+    cv.width = Math.round(obj.w * dpr);
+    cv.height = Math.round(obj.h * dpr);
+    cv.style.width = obj.w + "px";
+    cv.style.height = obj.h + "px";
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    if (obj.dessiner) obj.dessiner(obj);
+  }
+  obj.effacer = (fond) => {
+    if (fond && fond !== "#fff") { ctx.fillStyle = nc(fond); ctx.fillRect(0, 0, obj.w, obj.h); }
+    else fondNuit(obj);
+  };
+  neonInscrire(obj);
+  new ResizeObserver(taille).observe(conteneur);
+  taille();
+  return obj;
+}
+
+function boucle(pas) {
+  let t0 = null;
+  function image(t) {
+    const dt = t0 === null ? 0 : Math.min(0.1, (t - t0) / 1000);
+    t0 = t;
+    pas(dt);
+    requestAnimationFrame(image);
+  }
+  requestAnimationFrame(image);
+}
+// ---------------------------------------------------------------- outils communs de dessin
+function texteIndices(ctx, x, y, t, police, aligne) {
+  const morceaux = []; let i = 0;
+  while (i < t.length) {
+    if (t[i] === "_") { if (t[i + 1] === "{") { const j = t.indexOf("}", i); morceaux.push([t.slice(i + 2, j), 1]); i = j + 1; }
+      else { morceaux.push([t[i + 1], 1]); i += 2; } }
+    else { let j = i; while (j < t.length && t[j] !== "_") j++; morceaux.push([t.slice(i, j), 0]); i = j; }
+  }
+  const taille = parseInt((police.match(/(\d+)px/) || [0, 14])[1]), petite = police.replace(/\d+px/, Math.round(taille * 0.7) + "px");
+  let L = 0; morceaux.forEach(([m, ind]) => { ctx.font = ind ? petite : police; L += ctx.measureText(m).width; });
+  let xx = aligne === "g" ? x : aligne === "d" ? x - L : x - L / 2; ctx.textAlign = "left";
+  morceaux.forEach(([m, ind]) => { ctx.font = ind ? petite : police; ctx.fillText(m, xx, y + (ind ? taille * 0.3 : 0)); xx += ctx.measureText(m).width; });
+}
+function txt(ctx, x, y, t, coul, police, aligne) {
+  ctx.save();
+  const n = rgbNeon(coul);
+  if (n) { ctx.shadowColor = "rgba(" + n[0] + ",0.7)"; ctx.shadowBlur = 6; }
+  ctx.fillStyle = nc(coul); texteIndices(ctx, x, y, t, police || "bold 14px system-ui", aligne); ctx.restore();
+}
+function fleche(ctx, x1, y1, x2, y2, coul, larg) {
+  const a = Math.atan2(y2 - y1, x2 - x1), L = Math.hypot(x2 - x1, y2 - y1);
+  if (L < 2) return;
+  const t = Math.min(12, L * 0.6), n = rgbNeon(coul);
+  const tige = new Path2D(); tige.moveTo(x1, y1); tige.lineTo(x2 - 0.7 * t * Math.cos(a), y2 - 0.7 * t * Math.sin(a));
+  const pointe = new Path2D(); pointe.moveTo(x2, y2); pointe.lineTo(x2 - t * Math.cos(a - 0.4), y2 - t * Math.sin(a - 0.4));
+  pointe.lineTo(x2 - t * Math.cos(a + 0.4), y2 - t * Math.sin(a + 0.4)); pointe.closePath();
+  ctx.save();
+  if (n) {
+    traitNeon(ctx, tige, n[0], larg || 2, n[1]);
+    ctx.globalCompositeOperation = "lighter"; ctx.globalAlpha *= Math.min(1, n[1] * 1.3);
+    ctx.shadowColor = "rgb(" + n[0] + ")"; ctx.shadowBlur = 12;
+    ctx.fillStyle = "rgb(" + n[0] + ")"; ctx.fill(pointe);
+    ctx.shadowBlur = 0; ctx.fillStyle = "rgba(255,255,255,0.4)"; ctx.fill(pointe);
+  } else {
+    ctx.strokeStyle = nc(coul); ctx.fillStyle = nc(coul); ctx.lineWidth = larg || 2;
+    ctx.stroke(tige); ctx.fill(pointe);
+  }
+  ctx.restore();
+}
+function trace(ctx, pts, coul, larg, tirets) {
+  if (pts.length < 2) return;
+  const chemin = new Path2D();
+  pts.forEach(([x, y], i) => i ? chemin.lineTo(x, y) : chemin.moveTo(x, y));
+  const n = rgbNeon(coul);
+  ctx.save(); ctx.setLineDash(tirets || []);
+  if (n) traitNeon(ctx, chemin, n[0], larg, n[1] * (tirets ? 0.75 : 1));
+  else { ctx.strokeStyle = nc(coul); ctx.lineWidth = larg; ctx.stroke(chemin); }
+  ctx.restore();
+}
+function seg(ctx, A, B, coul, larg, tirets) { trace(ctx, [A, B], coul, larg, tirets); }
+function point(ctx, P, n, coul, dx, dy, r) {
+  const q = rgbNeon(coul);
+  if (q) pointNeon(ctx, P[0], P[1], (r || 4) * 3, q[0], 0.9);
+  ctx.save(); ctx.fillStyle = nc(coul); ctx.beginPath(); ctx.arc(P[0], P[1], r || 4, 0, 2 * Math.PI); ctx.fill(); ctx.restore();
+  if (n) txt(ctx, P[0] + (dx || 0), P[1] + (dy || 0), n, coul, "bold 14px system-ui");
+}
+/** Glissière sans affichage de valeur numérique. */
+function glissiere(parent, label, min, max, val, onchange) {
+  const l = el("div", { class: "curseur" }, parent);
+  el("div", { html: label }, l);
+  const r = el("input", { type: "range", min, max, step: (max - min) / 500, value: val }, l);
+  r.style.width = "100%"; r.addEventListener("input", () => onchange(parseFloat(r.value)));
+  return { r, l };
+}
+const fr = (u, a, b) => Math.max(0, Math.min(1, (u - a) / (b - a)));
+/** Interface standard des étapes. */
+function interfaceEtapes(titre) {
+  const panneau = document.getElementById("panneau");
+  entete(panneau, titre);
+  const sEt = section(panneau, "Étapes");
+  const liste = el("div", { class: "etapes" }, sEt);
+  const boutonsEt = ETAPES.map((e, k) => el("button", { class: "b etape", html: (k + 1) + ". " + e.titre, onclick: () => aller(k) }, liste));
+  const bt = boutons(sEt);
+  const bPrec = bouton(bt, "◀ Précédente", () => aller(p.etape - 1));
+  bouton(bt, "⟲ Rejouer", () => aller(p.etape));
+  const bSuiv = bouton(bt, "Suivante ▶", () => aller(p.etape + 1));
+  const explication = el("div", { class: "info explication" }, section(panneau, "Raisonnement"));
+  const maj = () => {
+    boutonsEt.forEach((b, k) => b.classList.toggle("actif", k === p.etape));
+    bPrec.disabled = p.etape === 0; bSuiv.disabled = p.etape === ETAPES.length - 1;
+    explication.innerHTML = "<b>" + (p.etape + 1) + ". " + ETAPES[p.etape].titre + "</b><br>" + ETAPES[p.etape].texte;
+  };
+  return { panneau, sEt, bt, explication, maj };
+}
+
+
+// ====================================================================== outils propres aux applets d'électrochimie
+/* Interface en trois onglets: « Pas à pas » (étapes + raisonnement + Tout enchaîner),
+   « Simulation » (réglages libres) et « Questions » (exercices auto-corrigés à valeurs aléatoires). */
+
+/** Nombre lu au clavier (virgule ou point, signe moins typographique, puissances 1e-3 ou 10^-3). */
+function lireNombre(s) {
+  if (typeof s !== "string") return NaN;
+  let t = s.trim().replace(/\s/g, "").replace(/,/g, ".").replace(/[−–]/g, "-").replace(/×10\^?/g, "e").replace(/\*10\^/g, "e").replace(/x10\^/g, "e");
+  if (t === "") return NaN;
+  return Number(t);
+}
+/** Écriture scientifique lisible: 1,23 × 10⁻⁴ */
+function sci(v, chiffres) {
+  if (!isFinite(v)) return "—";
+  if (v === 0) return "0";
+  const c = chiffres || 3, ex = Math.floor(Math.log10(Math.abs(v)));
+  if (ex >= -2 && ex <= 3) return fmt(v, Math.max(0, c - 1 - ex));
+  const m = v / Math.pow(10, ex), sup = { "-": "⁻", 0: "⁰", 1: "¹", 2: "²", 3: "³", 4: "⁴", 5: "⁵", 6: "⁶", 7: "⁷", 8: "⁸", 9: "⁹" };
+  return fmt(m, c - 1) + " × 10" + String(ex).split("").map((ch) => sup[ch]).join("");
+}
+const alea = (a, b, pas) => { const n = Math.round((b - a) / pas); return +(a + pas * Math.floor(Math.random() * (n + 1))).toFixed(10); };
+const choisir = (t) => t[Math.floor(Math.random() * t.length)];
+const F_ = 96500;
+
+/** Onglets + trois zones de panneau. Renvoie {zones: {etapes, simulation, questions}, mode()} */
+function interfaceOnglets(titre, intro, surChangement) {
+  const panneau = document.getElementById("panneau");
+  entete(panneau, titre);
+  if (intro) el("div", { class: "note", style: "margin:2px 0 6px", html: intro }, panneau);
+  const barre = el("div", { class: "onglets" }, panneau);
+  const noms = [["etapes", "Pas à pas"], ["simulation", "Simulation"], ["questions", "Questions"]];
+  const zones = {}, bts = {};
+  let mode = "etapes";
+  noms.forEach(([cle, lib]) => {
+    bts[cle] = el("button", { class: "onglet", text: lib, onclick: () => choisirMode(cle) }, barre);
+    zones[cle] = el("div", { class: "zone-panneau" }, panneau);
+  });
+  function choisirMode(cle) {
+    mode = cle;
+    noms.forEach(([c]) => { zones[c].style.display = c === cle ? "" : "none"; bts[c].classList.toggle("actif", c === cle); });
+    if (surChangement) surChangement(cle);
+  }
+  choisirMode("etapes");
+  return { panneau, zones, mode: () => mode, choisirMode };
+}
+
+/** Étapes pas à pas dans une zone. etat = {etape, tau}; renvoie {aller, explication, bt}. */
+function etapesDans(zone, ETAPES, etat, surAller) {
+  const sEt = section(zone, "Étapes");
+  const liste = el("div", { class: "etapes" }, sEt);
+  const boutonsEt = ETAPES.map((e, k) => el("button", { class: "b etape", html: (k + 1) + ". " + e.titre, onclick: () => aller(k) }, liste));
+  const bt = boutons(sEt);
+  const bPrec = bouton(bt, "◀ Précédente", () => aller(etat.etape - 1));
+  bouton(bt, "⟲ Rejouer", () => aller(etat.etape));
+  const bSuiv = bouton(bt, "Suivante ▶", () => aller(etat.etape + 1));
+  const explication = el("div", { class: "info explication" }, section(zone, "Raisonnement"));
+  const ench = { on: false, t: 0, der: null };
+  const bEnch = bouton(bt, "▶ Tout enchaîner", () => {
+    ench.on = !ench.on;
+    if (ench.on) aller(etat.etape === ETAPES.length - 1 ? 0 : etat.etape);
+    ench.t = 0; majEnch();
+  });
+  const barreEnch = el("div", { style: "height:4px;background:#e3e8ef;border-radius:2px;margin-top:6px;display:none" }, sEt);
+  const jaugeEnch = el("div", { style: "height:4px;width:0;background:#3d6fb3;border-radius:2px" }, barreEnch);
+  function majEnch() { bEnch.innerHTML = ench.on ? "■ Arrêter" : "▶ Tout enchaîner"; barreEnch.style.display = ench.on ? "" : "none"; }
+  function aller(k) {
+    if (k < 0 || k >= ETAPES.length) return;
+    etat.etape = k; etat.tau = 0; ench.t = 0;
+    boutonsEt.forEach((b, j) => b.classList.toggle("actif", j === k));
+    bPrec.disabled = k === 0; bSuiv.disabled = k === ETAPES.length - 1;
+    explication.innerHTML = "<b>" + (k + 1) + ". " + ETAPES[k].titre + "</b><br>" + ETAPES[k].texte;
+    if (surAller) surAller(k);
+  }
+  function tick(ts) {
+    const dt = ench.der === null ? 0 : Math.min(0.1, (ts - ench.der) / 1000); ench.der = ts;
+    if (ench.on) {
+      ench.t += dt; const D = 6 + (explication.innerText || "").split(/\s+/).length / 4;
+      jaugeEnch.style.width = Math.min(100, 100 * ench.t / D) + "%";
+      if (ench.t >= D) { if (etat.etape < ETAPES.length - 1) aller(etat.etape + 1); else { ench.on = false; majEnch(); } }
+    }
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+  aller(0);
+  return { aller, explication, bt, section: sEt };
+}
+
+/** Exercices auto-corrigés. generer() renvoie une liste de questions:
+    {enonce, type: "num"|"choix", rep, tol (relative, défaut 0.03), unite, options, indice, solution}.
+    Les données aléatoires sont tirées à chaque « Nouvel énoncé ». */
+function exercicesDans(zone, titres, generateurs) {
+  const sChoix = section(zone, "Exercice");
+  const sel = el("select", { class: "choix-exo" }, sChoix);
+  titres.forEach((t, i) => el("option", { value: i, text: (i + 1) + ". " + t }, sel));
+  const bt = boutons(sChoix);
+  bouton(bt, "🎲 Nouvel énoncé", () => construire());
+  const score = el("div", { class: "note", style: "margin-top:4px" }, sChoix);
+  const corps = el("div", {}, zone);
+  sel.addEventListener("change", () => construire());
+  let questions = [], reussies = new Set();
+  function majScore() { score.textContent = "Questions réussies: " + reussies.size + " / " + questions.length; }
+  function construire() {
+    corps.innerHTML = ""; reussies = new Set();
+    const ex = generateurs[+sel.value]();
+    if (ex.contexte) el("div", { class: "info", style: "margin:6px 0", html: ex.contexte }, corps);
+    questions = ex.questions;
+    questions.forEach((q, k) => {
+      const s = el("div", { class: "question" }, corps);
+      el("div", { html: "<b>" + (k + 1) + ".</b> " + q.enonce }, s);
+      const ligne = el("div", { class: "ligne-rep" }, s);
+      let lire;
+      if (q.type === "choix") {
+        const nom = "q" + Math.random().toString(36).slice(2);
+        const inps = q.options.map((o, i) => {
+          const lab = el("label", { class: "choix" }, ligne);
+          const inp = el("input", { type: "radio", name: nom, value: i }, lab);
+          el("span", { html: o }, lab);
+          return inp;
+        });
+        lire = () => inps.findIndex((i) => i.checked);
+        ligne.style.flexDirection = "column"; ligne.style.alignItems = "flex-start";
+      } else {
+        const inp = el("input", { type: "text", class: "saisie rep", placeholder: "valeur" }, ligne);
+        if (q.unite) el("span", { html: q.unite }, ligne);
+        inp.addEventListener("keydown", (e) => { if (e.key === "Enter") verifier(); });
+        lire = () => lireNombre(inp.value);
+      }
+      const bq = el("div", { class: "boutons", style: "margin:4px 0" }, s);
+      const retour = el("div", { class: "retour-q" }, s);
+      function verifier() {
+        const v = lire();
+        let ok;
+        if (q.type === "choix") ok = v === q.rep;
+        else { const tol = q.tol === undefined ? 0.03 : q.tol; ok = isFinite(v) && Math.abs(v - q.rep) <= Math.max(tol * Math.abs(q.rep), q.abs || 1e-12); }
+        if (q.type !== "choix" && !isFinite(v)) { retour.className = "retour-q faux"; retour.innerHTML = "Écrire un nombre (virgule acceptée, ex. 1,5e-3)."; return; }
+        retour.className = "retour-q " + (ok ? "juste" : "faux");
+        retour.innerHTML = ok ? "✔ Juste." : "✘ Pas encore." + (q.indice ? " Indice: " + q.indice : "");
+        if (ok) reussies.add(k);
+        majScore();
+      }
+      bouton(bq, "Vérifier", verifier);
+      bouton(bq, "Solution", () => { retour.className = "retour-q sol"; retour.innerHTML = q.solution; });
+    });
+    majScore();
+  }
+  construire();
+  return { construire };
+}
+
+/** Repère gradué simple. o = {x0,x1,y0,y1 (pixels), xmin,xmax,ymin,ymax, gx, gy, nomX, nomY, dec}.
+    Renvoie {X(v), Y(v)}. */
+function repere(ctx, o) {
+  const X = (v) => o.x0 + (o.x1 - o.x0) * (v - o.xmin) / (o.xmax - o.xmin);
+  const Y = (v) => o.y0 - (o.y0 - o.y1) * (v - o.ymin) / (o.ymax - o.ymin);
+  ctx.save();
+  ctx.strokeStyle = nc("#eee"); ctx.lineWidth = 1;
+  if (o.gx) for (let v = Math.ceil(o.xmin / o.gx) * o.gx; v <= o.xmax + 1e-9; v += o.gx) { ctx.beginPath(); ctx.moveTo(X(v), o.y0); ctx.lineTo(X(v), o.y1); ctx.stroke(); }
+  if (o.gy) for (let v = Math.ceil(o.ymin / o.gy) * o.gy; v <= o.ymax + 1e-9; v += o.gy) { ctx.beginPath(); ctx.moveTo(o.x0, Y(v)); ctx.lineTo(o.x1, Y(v)); ctx.stroke(); }
+  ctx.fillStyle = nc("#555"); ctx.font = "11px system-ui";
+  if (o.gx) { ctx.textAlign = "center"; for (let v = Math.ceil(o.xmin / o.gx) * o.gx; v <= o.xmax + 1e-9; v += o.gx) ctx.fillText(fmt(v, o.decx === undefined ? 1 : o.decx), X(v), (o.yaxe !== undefined ? Y(o.yaxe) : o.y0) + 14); }
+  if (o.gy) { ctx.textAlign = "right"; for (let v = Math.ceil(o.ymin / o.gy) * o.gy; v <= o.ymax + 1e-9; v += o.gy) ctx.fillText(fmt(v, o.decy === undefined ? 1 : o.decy), (o.xaxe !== undefined ? X(o.xaxe) : o.x0) - 4, Y(v) + 4); }
+  ctx.restore();
+  const ya = o.yaxe !== undefined ? Y(o.yaxe) : o.y0, xa = o.xaxe !== undefined ? X(o.xaxe) : o.x0;
+  fleche(ctx, o.x0, ya, o.x1 + 12, ya, "#333", 1.3);
+  fleche(ctx, xa, o.y0, xa, o.y1 - 10, "#333", 1.3);
+  if (o.nomX) txt(ctx, o.x1 + 8, ya - 8, o.nomX, "#333", "italic bold 14px 'Times New Roman', serif", "d");
+  if (o.nomY) txt(ctx, xa + 6, o.y1 - 2, o.nomY, "#333", "italic bold 14px 'Times New Roman', serif", "g");
+  return { X, Y };
+}
+/** Courbe d'une fonction sur [a, b] dans un repère (coupée hors cadre). */
+function courbeF(ctx, R, f, a, b, ymin, ymax, coul, larg, tirets) {
+  let pts = [];
+  for (let k = 0; k <= 400; k++) {
+    const x = a + (b - a) * k / 400, y = f(x);
+    if (!isFinite(y) || y < ymin || y > ymax) { trace(ctx, pts, coul, larg, tirets); pts = []; continue; }
+    pts.push([R.X(x), R.Y(y)]);
+  }
+  trace(ctx, pts, coul, larg, tirets);
+}
+/** Rectangle plein (couleur adaptée au thème). */
+function rect(ctx, x, y, w, h, coul) { ctx.save(); ctx.fillStyle = nc(coul); ctx.fillRect(x, y, w, h); ctx.restore(); }
+function cadre(ctx, x, y, w, h, coul, larg) { ctx.save(); ctx.strokeStyle = nc(coul); ctx.lineWidth = larg || 1.5; ctx.strokeRect(x, y, w, h); ctx.restore(); }
+/** Bulle de texte multiligne. */
+function bulle(ctx, x, y, lignes, coul, police) {
+  ctx.save(); ctx.font = police || "13px system-ui";
+  const w = Math.max(...lignes.map((l) => ctx.measureText(l.replace(/_\{?([^}]*)\}?/g, "$1")).width)) + 14, h = lignes.length * 17 + 8;
+  ctx.fillStyle = nc("rgba(255,255,255,0.88)"); ctx.strokeStyle = nc(coul); ctx.lineWidth = 1.2;
+  ctx.beginPath(); ctx.roundRect ? ctx.roundRect(x, y, w, h, 6) : ctx.rect(x, y, w, h); ctx.fill(); ctx.stroke(); ctx.restore();
+  lignes.forEach((l, i) => txt(ctx, x + 7, y + 18 + 17 * i, l, coul, police || "13px system-ui", "g"));
+  return { w, h };
+}
+
+// ====================================================================== applet
+/* Électrochimie, partie V: piles, électrolyseurs, accumulateurs.
+   Pas à pas, simulation (pile H₂/O₂, pile Daniell, électrolyse de l'eau, accumulateur au plomb en décharge
+   ou en charge: points de fonctionnement sur les courbes i(E), caractéristique U(I)), exercices. */
+
+const COUL = { a: "#c62828", c: "#1565c0", tot: "#111", eq: "#2e7d32", eau: "#7b8794", mix: "#7b2d8e", e: "#e67e22" };
+const P = { etape: 0, tau: 0, t: 0 };
+const fF = 96500 / (8.314 * 298);
+
+/* ---------------------------------------------------------------- modèle: une branche (oxydation ou réduction) d'un couple
+   b = {Eeq, n, eta (seuil, signé), iL (limite, positif) ou null, sens: +1 oxydation / −1 réduction}, iref: courant « notable » */
+function branche(b, E, iref) {
+  const x = 0.5 * b.n * fF, eta = E - b.Eeq;
+  let i = iref * Math.exp(-x * Math.abs(b.eta)) * Math.exp(b.sens * x * eta);
+  // couple rapide: loi de Butler-Volmer complète (le courant change de signe en Eeq)
+  if (b.rapide) i = 2000 * iref * (Math.exp(b.sens * x * eta) - Math.exp(-b.sens * x * eta));
+  i = Math.min(Math.max(i, -1e9), 1e9);
+  return b.sens * (b.iL ? i / (1 + Math.abs(i) / b.iL) : i);
+}
+/** Potentiel où la somme des branches vaut la cible (fonction monotone croissante de E). */
+function resoudre(bs, cible, iref, a, b) {
+  const f = (E) => bs.reduce((s, x) => s + branche(x, E, iref), 0) - cible;
+  if (f(a) > 0) return a; if (f(b) < 0) return b;
+  for (let k = 0; k < 80; k++) { const m = (a + b) / 2; if (f(m) > 0) b = m; else a = m; }
+  return (a + b) / 2;
+}
+
+const SYSTEMES = [
+  { nom: "Pile à combustible H₂/O₂", type: "pile", unite: "A", iref: 0.004, r: 0.012, Imax: 34, ech: 40,
+    anode: [{ Eeq: 0, n: 2, eta: 0.01, iL: 60, sens: 1, rapide: true }], cathode: [{ Eeq: 1.23, n: 2, eta: -0.12, iL: 35, sens: -1 }],
+    texteA: "H₂ → 2H⁺ + 2e⁻", texteC: "O₂ + 4H⁺ + 4e⁻ → 2H₂O", e0: 1.23, dH: 1.48, Emin: -0.3, Emax: 1.5 },
+  { nom: "Pile Daniell", type: "pile", unite: "mA", iref: 0.01, r: 8, Imax: 95, ech: 110,
+    anode: [{ Eeq: -0.79, n: 2, eta: 0.01, iL: null, sens: 1, rapide: true }], cathode: [{ Eeq: 0.31, n: 2, eta: -0.01, iL: 100, sens: -1, rapide: true }],
+    texteA: "Zn → Zn²⁺ + 2e⁻", texteC: "Cu²⁺ + 2e⁻ → Cu", e0: 1.10, dH: null, Emin: -1.1, Emax: 0.6, mA: true },
+  { nom: "Électrolyse de l'eau (platine, milieu acide)", type: "elec", unite: "A", iref: 0.002, r: 0.15, Imax: 10, ech: 12,
+    anode: [{ Eeq: 1.23, n: 2, eta: 0.35, iL: null, sens: 1 }], cathode: [{ Eeq: 0, n: 2, eta: -0.05, iL: null, sens: -1 }],
+    texteA: "2H₂O → O₂ + 4H⁺ + 4e⁻", texteC: "2H⁺ + 2e⁻ → H₂", e0: 1.23, dH: 1.48, Emin: -0.6, Emax: 2.4 },
+  { nom: "Accumulateur au plomb: décharge", type: "pile", unite: "A", iref: 0.05, r: 0.001, Imax: 300, ech: 330,
+    anode: [{ Eeq: -0.36, n: 2, eta: 0.01, iL: 600, sens: 1, rapide: true }], cathode: [{ Eeq: 1.69, n: 2, eta: -0.01, iL: 400, sens: -1, rapide: true }],
+    texteA: "Pb + SO₄²⁻ → PbSO₄ + 2e⁻", texteC: "PbO₂ + 4H⁺ + SO₄²⁻ + 2e⁻ → PbSO₄ + 2H₂O", e0: 2.05, dH: null, Emin: -1.3, Emax: 2.6, murs: true },
+  { nom: "Accumulateur au plomb: charge", type: "elec", unite: "A", iref: 0.05, r: 0.002, Imax: 60, ech: 70,
+    anode: [{ Eeq: 1.69, n: 2, eta: 0.01, iL: 40, sens: 1, rapide: true }, { Eeq: 1.23, n: 2, eta: 0.95, iL: null, sens: 1 }],
+    cathode: [{ Eeq: -0.36, n: 2, eta: -0.01, iL: 40, sens: -1, rapide: true }, { Eeq: 0, n: 2, eta: -0.85, iL: null, sens: -1 }],
+    texteA: "PbSO₄ + 2H₂O → PbO₂ + 4H⁺ + SO₄²⁻ + 2e⁻ (puis O₂)", texteC: "PbSO₄ + 2e⁻ → Pb + SO₄²⁻ (puis H₂)", e0: 2.05, dH: null, Emin: -1.3, Emax: 3.0 },
+];
+const S = { sys: 0, frac: 0.3, r: 1 };
+function pointFonctionnement(sy, I) {
+  // à courant nul, chaque électrode est à son potentiel d'équilibre (branches unidirectionnelles: on borne)
+  const Ea = Math.max(resoudre(sy.anode, I, sy.iref, sy.Emin - 1, sy.Emax + 2), sy.anode[0].Eeq);
+  const Ec = Math.min(resoudre(sy.cathode, -I, sy.iref, sy.Emin - 2, sy.Emax + 1), sy.cathode[0].Eeq);
+  const r = sy.r * S.r * (sy.mA ? 1e-3 : 1);
+  const U = sy.type === "pile" ? Ec - Ea - r * I : Ea - Ec + r * I;
+  return { Ea, Ec, U, ri: r * I };
+}
+
+/* ---------------------------------------------------------------- étapes */
+const ETAPES = [
+  { titre: "Pile ou électrolyseur", texte:
+    "Une <b>pile</b> convertit l'énergie chimique en énergie électrique (réaction spontanée, Δ<sub>r</sub>G &lt; 0); un <b>électrolyseur</b> fait l'inverse " +
+    "(réaction forcée, Δ<sub>r</sub>G &gt; 0); un <b>accumulateur</b> est alternativement l'un et l'autre.<br>Dans les deux cas, l'oxydation a lieu à l'<b>anode</b>: " +
+    "pôle − d'une pile, mais reliée à la borne + du générateur pour un électrolyseur. Contrairement à la corrosion, les deux électrodes " +
+    "<b>ne sont pas au même potentiel</b> mais sont traversées par le <b>même courant</b>." },
+  { titre: "Pile qui débite: lecture des courbes", texte:
+    "Pour une intensité I, on lit le potentiel de l'anode E<sub>a</sub> sur la branche d'oxydation au niveau <b>+I</b>, et celui de la cathode E<sub>c</sub> sur la branche " +
+    "de réduction au niveau <b>−I</b>. Quand I augmente, E<sub>a</sub> monte, E<sub>c</sub> descend: la différence ΔE = E<sub>c</sub> − E<sub>a</sub> diminue.<br>" +
+    "Ici, pile H₂/O₂: H₂/H⁺ est rapide sur le platine, O₂/H₂O est lent." },
+  { titre: "U = e − η_a + η_c − rI", texte:
+    "Avec les surpotentiels η<sub>a</sub> = E<sub>a</sub> − E<sub>eq,a</sub> &gt; 0, η<sub>c</sub> = E<sub>c</sub> − E<sub>eq,c</sub> &lt; 0 et la chute ohmique dans l'électrolyte:<br>" +
+    "<b>U = e − η<sub>a</sub> + η<sub>c</sub> − rI = e − |η<sub>a</sub>| − |η<sub>c</sub>| − rI &lt; e</b>.<br>La tension d'une pile qui débite est toujours inférieure à sa fem." },
+  { titre: "Caractéristique U(I) d'une pile", texte:
+    "Trois zones: chute rapide aux faibles intensités (<b>surpotentiels d'activation</b> des systèmes lents), zone quasi linéaire (<b>chute ohmique</b>), " +
+    "chute brutale quand un <b>palier de diffusion</b> est atteint.<br>La puissance P = UI passe par un maximum; on préfère souvent travailler à une tension plus élevée, " +
+    "où le rendement est meilleur." },
+  { titre: "Électrolyse: tension minimale", texte:
+    "Le générateur fournit le travail électrique δW = n F U dξ. À T et P fixées, le second principe impose dG ≤ δW, soit Δ<sub>r</sub>G dξ ≤ n F U dξ:<br>" +
+    "<b>U ≥ U<sub>min</sub> = Δ<sub>r</sub>G/(nF) = E<sub>eq,a</sub> − E<sub>eq,c</sub></b>, la fem de la pile qui fonctionnerait en sens inverse.<br>Eau: U<sub>min</sub> = 474 000/(4 × 96 500) = 1,23 V." },
+  { titre: "Tension réelle d'électrolyse", texte:
+    "Pour faire passer I, il faut porter l'anode à E<sub>a</sub> = E<sub>eq,a</sub> + η<sub>a</sub> et la cathode à E<sub>c</sub> = E<sub>eq,c</sub> + η<sub>c</sub>:<br>" +
+    "<b>U = U<sub>min</sub> + η<sub>a</sub> − η<sub>c</sub> + rI</b>.<br>Sur platine, le surpotentiel de dégagement de O₂ domine: l'électrolyse de l'eau ne devient notable que vers 1,6 à 1,8 V." },
+  { titre: "Prévoir les réactions aux électrodes", texte:
+    "À l'anode se produit l'oxydation atteinte au potentiel <b>le plus bas</b>; à la cathode, la réduction atteinte au potentiel <b>le plus haut</b> " +
+    "(en tenant compte des surpotentiels, pas seulement des E°).<br>Dépôt de zinc en milieu acide: la réduction de H⁺ est thermodynamiquement favorisée, " +
+    "mais son surpotentiel sur le zinc est si grand que <b>Zn²⁺ est réduit d'abord</b>." },
+  { titre: "Loi de Faraday et rendement faradique", texte:
+    "La charge Q = ∫ I dt correspond à Q/F moles d'électrons. Une partie peut servir à des réactions parasites (ici, dégagement de H₂ pendant un dépôt): " +
+    "<b>n<sub>produit</sub> = ρ<sub>F</sub> Q/(nF)</b>, avec ρ<sub>F</sub> ≤ 1.<br>Énergie consommée: W = U Q à tension constante: on cherche une tension faible et un rendement faradique élevé." },
+  { titre: "L'accumulateur au plomb", texte:
+    "Décharge (pile): Pb + PbO₂ + 4H⁺ + 2SO₄²⁻ → 2PbSO₄ + 2H₂O, fem ≈ 1,69 − (−0,36) = 2,05 V. Charge (électrolyseur): réaction inverse, PbSO₄ solide et adhérent " +
+    "est retransformé sur place.<br>On charge vers 2,3 V sans électrolyser l'eau (U<sub>min</sub> = 1,23 V) grâce aux <b>grands surpotentiels</b> de H₂ sur Pb et de O₂ sur PbO₂. " +
+    "En fin de charge, plus de PbSO₄: le courant électrolyse l'eau." },
+];
+
+/* ---------------------------------------------------------------- interface */
+const UI = interfaceOnglets("Piles, électrolyseurs, accumulateurs", "Partie V du poly: tension d'une pile qui débite, caractéristique, tension d'électrolyse, Faraday, accumulateur au plomb.");
+etapesDans(UI.zones.etapes, ETAPES, P);
+const zs = UI.zones.simulation;
+radios(zs, "Système", SYSTEMES.map((s) => s.nom), 0, (v, i) => { S.sys = i; });
+const sR = section(zs, "Fonctionnement");
+curseur(sR, { label: "Intensité (fraction du maximum)", min: 0, max: 1, val: S.frac, pas: 0.01, dec: 2, onchange: (v) => { S.frac = v; } });
+curseur(sR, { label: "Résistance interne (× valeur typique)", min: 0, max: 4, val: 1, pas: 0.1, dec: 1, onchange: (v) => { S.r = v; } });
+const lecture = el("div", { class: "info lecture" }, section(zs, "Lectures"));
+el("div", { class: "note", html: "Modèle qualitatif réaliste: lois de Butler-Volmer avec surpotentiels typiques, paliers de diffusion et résistance interne. Potentiels par rapport à l'ESH." }, zs);
+
+/* ---------------------------------------------------------------- questions */
+function exoFem() {
+  const cas = choisir([
+    { r: "H₂ + ½O₂ → H₂O(ℓ)", dG: -237.1, n: 2, dH: -285.8 },
+    { r: "CH₃OH + 3/2 O₂ → CO₂ + 2H₂O(ℓ) (pile au méthanol)", dG: -702, n: 6, dH: -726 },
+    { r: "Zn + ½O₂ → ZnO (pile zinc-air)", dG: -318, n: 2, dH: -348 },
+  ]);
+  const e = -cas.dG * 1000 / (cas.n * 96500), eta = cas.dG / cas.dH;
+  return { contexte: `Pile de réaction ${cas.r}: Δ<sub>r</sub>G° = ${fmt(cas.dG, 1)} kJ/mol, Δ<sub>r</sub>H° = ${fmt(cas.dH, 1)} kJ/mol, ${cas.n} électrons échangés.`,
+    questions: [
+      { enonce: "Fem standard (en V).", type: "num", rep: e, abs: 0.005, unite: "V", indice: "Δ<sub>r</sub>G° = −n F e°.", solution: `e° = ${fmt(-cas.dG, 1)} × 10³/(${cas.n} × 96 500) = ${fmt(e, 3)} V.` },
+      { enonce: "Rendement maximal |W<sub>él</sub>|/|Δ<sub>r</sub>H°| (en %).", type: "num", rep: 100 * eta, abs: 0.5, unite: "%", solution: `|Δ<sub>r</sub>G°|/|Δ<sub>r</sub>H°| = ${fmt(100 * eta, 1)} %.` },
+      { enonce: "Quand la pile débite, sa tension est…", type: "choix", options: ["inférieure à e°", "égale à e°", "supérieure à e°"], rep: 0, solution: "Inférieure: U = e − |η<sub>a</sub>| − |η<sub>c</sub>| − rI." },
+    ] };
+}
+function exoTensionPile() {
+  const e = 1.23, ea = alea(0.01, 0.06, 0.01), ec = alea(0.25, 0.45, 0.05), r = alea(2, 10, 1), I = alea(10, 40, 5);
+  const U = e - ea - ec - r * 1e-3 * I, P2 = U * I;
+  return { contexte: `Cellule de pile H₂/O₂ (e = 1,23 V) débitant I = ${I} A. Surpotentiels: η<sub>a</sub> = ${fmt(ea, 2)} V, η<sub>c</sub> = −${fmt(ec, 2)} V; résistance interne r = ${r} mΩ.`,
+    questions: [
+      { enonce: "Tension aux bornes (en V).", type: "num", rep: U, abs: 0.004, unite: "V", indice: "U = e − η<sub>a</sub> + η<sub>c</sub> − rI.", solution: `U = 1,23 − ${fmt(ea, 2)} − ${fmt(ec, 2)} − ${fmt(r * 1e-3, 3)} × ${I} = ${fmt(U, 3)} V.` },
+      { enonce: "Puissance électrique fournie (en W).", type: "num", rep: P2, unite: "W", solution: `P = UI = ${fmt(P2, 1)} W.` },
+      { enonce: "Rendement U/1,48 (rapporté à |Δ<sub>r</sub>H|/(2F)), en %.", type: "num", rep: 100 * U / 1.48, abs: 0.5, unite: "%", solution: `${fmt(U, 3)}/1,48 = ${fmt(100 * U / 1.48, 1)} %.` },
+      { enonce: "Débit de dihydrogène consommé (en mol/s).", type: "num", rep: I / (2 * 96500), unite: "mol/s", solution: `I/(2F) = ${sci(I / (2 * 96500))} mol/s.` },
+      { enonce: "Quel terme de perte domine ici?", type: "choix", options: ["le surpotentiel cathodique (O₂ lent)", "le surpotentiel anodique", "la chute ohmique"],
+        rep: ec >= Math.max(ea, r * 1e-3 * I) ? 0 : r * 1e-3 * I > ea ? 2 : 1, solution: `|η<sub>c</sub>| = ${fmt(ec, 2)} V, η<sub>a</sub> = ${fmt(ea, 2)} V, rI = ${fmt(r * 1e-3 * I, 3)} V.` },
+    ] };
+}
+function exoElectrolyse() {
+  const U = alea(1.7, 2.2, 0.05), rf = alea(0.9, 1, 0.01);
+  const W = U * 2 * 96500 / 2e-3 / rf / 3.6e6;   // kWh/kg H₂
+  return { contexte: `Électrolyse de l'eau: 2H₂O → 2H₂ + O₂; Δ<sub>f</sub>G°(H₂O) = −237 kJ/mol, Δ<sub>f</sub>H°(H₂O) = −285,8 kJ/mol. Une cellule fonctionne sous U = ${fmt(U, 2)} V avec un rendement faradique ρ<sub>F</sub> = ${fmt(rf, 2)}.`,
+    questions: [
+      { enonce: "Tension minimale d'électrolyse (en V).", type: "num", rep: 1.228, abs: 0.006, unite: "V", indice: "U<sub>min</sub> = Δ<sub>r</sub>G/(nF) avec n = 4 pour 2 H₂O.", solution: "U<sub>min</sub> = 2 × 237 000/(4 × 96 500) = 1,23 V." },
+      { enonce: "Énergie électrique pour produire 1 kg de dihydrogène (en kWh).", type: "num", rep: W, unite: "kWh", solution: `n(H₂) = 500 mol, Q = 2F n/ρ<sub>F</sub>, W = UQ = ${fmt(W, 1)} kWh.` },
+      { enonce: "Rendement énergétique 1,48/U × ρ<sub>F</sub> (en %).", type: "num", rep: 100 * 1.48 / U * rf, abs: 0.6, unite: "%", solution: `${fmt(100 * 1.48 / U * rf, 1)} %.` },
+      { enonce: "Sur électrodes de platine, l'écart entre U et U<sub>min</sub> vient surtout…", type: "choix", options: ["du surpotentiel de dégagement de O₂ à l'anode", "du surpotentiel de H₂ à la cathode", "de l'enthalpie de vaporisation"], rep: 0,
+        solution: "Le couple O₂/H₂O est lent: grand surpotentiel anodique; H⁺/H₂ est rapide sur le platine." },
+    ] };
+}
+function exoFaraday() {
+  const I = alea(1, 20, 0.5), t = alea(10, 120, 10), rf = alea(0.8, 1, 0.01), M = choisir([["cuivre", 63.5, 2], ["zinc", 65.4, 2], ["nickel", 58.7, 2], ["argent", 107.9, 1], ["chrome", 52.0, 3]]);
+  const m = rf * I * t * 60 / (M[2] * 96500) * M[1];
+  return { contexte: `On dépose du ${M[0]} (M = ${M[1]} g/mol, ion de charge ${M[2]}+) par électrolyse sous I = ${fmt(I, 1)} A pendant ${t} min, avec un rendement faradique ρ<sub>F</sub> = ${fmt(rf, 2)}.`,
+    questions: [
+      { enonce: "Charge ayant traversé la cellule (en C).", type: "num", rep: I * t * 60, unite: "C", solution: `Q = ${fmt(I, 1)} × ${t * 60} = ${fmt(I * t * 60, 0)} C.` },
+      { enonce: "Masse de métal déposée (en g).", type: "num", rep: m, unite: "g", solution: `m = ρ<sub>F</sub> Q M/(nF) = ${fmt(m, 3)} g.` },
+      { enonce: "À la cathode, une réaction parasite fréquente est…", type: "choix", options: ["la réduction de H⁺ (ou de l'eau) en H₂", "l'oxydation de l'eau en O₂", "l'oxydation du métal déposé"], rep: 0,
+        solution: "La réduction de H⁺/H₂O en H₂, qui consomme une partie des électrons." },
+    ] };
+}
+function exoAccu() {
+  const mPb = alea(2, 10, 0.5), U = alea(1.9, 2.0, 0.02), N = 6;
+  const Q = mPb * 1000 / 207.2 * 2 * 96500, Ah = Q / 3600;
+  return { contexte: `Un élément d'accumulateur au plomb contient ${fmt(mPb, 1)} kg de plomb actif à l'électrode négative (M = 207,2 g/mol). E°(PbO₂/PbSO₄) = 1,69 V, E°(PbSO₄/Pb) = −0,36 V.`,
+    questions: [
+      { enonce: "Fem (standard) d'un élément (en V).", type: "num", rep: 2.05, abs: 0.006, unite: "V", solution: "e = 1,69 − (−0,36) = 2,05 V." },
+      { enonce: "Capacité maximale associée à ce plomb (en A·h).", type: "num", rep: Ah, unite: "A·h", indice: "Pb → PbSO₄: 2 électrons par atome.", solution: `Q = 2F × ${fmt(mPb * 1000 / 207.2, 1)} = ${sci(Q)} C = ${fmt(Ah, 0)} A·h.` },
+      { enonce: `Énergie restituée par une batterie de ${N} éléments en série, sous ${fmt(U, 2)} V par élément (en kWh).`, type: "num", rep: N * U * Ah / 1000, unite: "kWh",
+        solution: `W = ${N} × ${fmt(U, 2)} × ${fmt(Ah, 0)} = ${fmt(N * U * Ah / 1000, 2)} kWh.` },
+      { enonce: "Pendant la charge, l'électrode de PbO₂ est…", type: "choix", options: ["l'anode (reliée à la borne + du chargeur)", "la cathode"], rep: 0,
+        solution: "L'anode: PbSO₄ y est oxydé en PbO₂. Elle reste le pôle + de l'accumulateur." },
+    ] };
+}
+exercicesDans(UI.zones.questions, ["Fem et rendement maximal d'une pile", "Tension d'une pile qui débite", "Électrolyse de l'eau", "Loi de Faraday", "Accumulateur au plomb"],
+  [exoFem, exoTensionPile, exoElectrolyse, exoFaraday, exoAccu]);
+
+/* ---------------------------------------------------------------- dessins */
+const cv = canevas(document.getElementById("z_vue"), () => {});
+
+/** Courbes i(E) d'un système, points de fonctionnement à l'intensité I. Zone (x0..x1, y0..y1). */
+function dessinIE(ctx, sy, I, x0, x1, y0, y1, opts) {
+  const o = opts || {}, ech = sy.ech;
+  const R = repere(ctx, { x0, x1, y0, y1, xmin: sy.Emin, xmax: sy.Emax, ymin: -ech, ymax: ech, gx: 0.5, decx: 1, yaxe: 0, xaxe: sy.Emin, nomX: "E (V)", nomY: "i (" + sy.unite + ")" });
+  const fa = (E) => sy.anode.reduce((s, b) => s + branche(b, E, sy.iref), 0), fc = (E) => sy.cathode.reduce((s, b) => s + branche(b, E, sy.iref), 0);
+  courbeF(ctx, R, fa, sy.Emin, sy.Emax, -ech * 1.05, ech * 1.05, COUL.a, 3);
+  courbeF(ctx, R, fc, sy.Emin, sy.Emax, -ech * 1.05, ech * 1.05, COUL.c, 3);
+  if (sy.murs) {   // murs du solvant sur les électrodes de plomb (pour l'accumulateur en décharge)
+    const mo = { Eeq: 1.23, n: 2, eta: 0.95, sens: 1 }, mr = { Eeq: 0, n: 2, eta: -0.85, sens: -1 };
+    courbeF(ctx, R, (E) => branche(mo, E, sy.iref), sy.Emin, sy.Emax, -ech * 1.05, ech * 1.05, COUL.eau, 1.6, [6, 4]);
+    courbeF(ctx, R, (E) => branche(mr, E, sy.iref), sy.Emin, sy.Emax, -ech * 1.05, ech * 1.05, COUL.eau, 1.6, [6, 4]);
+  }
+  sy.anode.concat(sy.cathode).forEach((b) => { seg(ctx, [R.X(b.Eeq), R.Y(0) - 6], [R.X(b.Eeq), R.Y(0) + 6], COUL.eq, 2); });
+  const pf = pointFonctionnement(sy, I);
+  if (I > 0) {
+    seg(ctx, [R.X(sy.Emin), R.Y(I)], [R.X(sy.Emax), R.Y(I)], "#999", 1, [4, 4]); seg(ctx, [R.X(sy.Emin), R.Y(-I)], [R.X(sy.Emax), R.Y(-I)], "#999", 1, [4, 4]);
+    point(ctx, [R.X(pf.Ea), R.Y(I)], "", COUL.a, 0, 0, 6); point(ctx, [R.X(pf.Ec), R.Y(-I)], "", COUL.c, 0, 0, 6);
+    txt(ctx, R.X(sy.Emin) + 4, R.Y(I) - 6, "+I", "#777", "bold 12px system-ui", "g"); txt(ctx, R.X(sy.Emin) + 4, R.Y(-I) + 16, "−I", "#777", "bold 12px system-ui", "g");
+    seg(ctx, [R.X(pf.Ea), R.Y(I)], [R.X(pf.Ea), R.Y(0)], COUL.a, 1.2, [3, 3]); seg(ctx, [R.X(pf.Ec), R.Y(-I)], [R.X(pf.Ec), R.Y(0)], COUL.c, 1.2, [3, 3]);
+    txt(ctx, R.X(pf.Ea), R.Y(0) + (sy.type === "pile" ? 34 : -26), "E_a", COUL.a, "bold 14px system-ui");
+    txt(ctx, R.X(pf.Ec), R.Y(0) + (sy.type === "pile" ? -26 : 34), "E_c", COUL.c, "bold 14px system-ui");
+    if (o.delta !== false) { const yy = R.Y(0) + 54; fleche(ctx, R.X(Math.min(pf.Ea, pf.Ec)), yy, R.X(Math.max(pf.Ea, pf.Ec)), yy, COUL.mix, 1.8); fleche(ctx, R.X(Math.max(pf.Ea, pf.Ec)), yy, R.X(Math.min(pf.Ea, pf.Ec)), yy, COUL.mix, 1.8);
+      txt(ctx, (R.X(pf.Ea) + R.X(pf.Ec)) / 2, yy + 18, "|E_c − E_a| = " + fmt(Math.abs(pf.Ec - pf.Ea), 2) + " V", COUL.mix, "bold 13px system-ui"); }
+  }
+  txt(ctx, x1 - 4, y1 + 16, sy.texteA, COUL.a, "bold 12px system-ui", "d");
+  txt(ctx, x0 + 50, y0 - 8, sy.texteC, COUL.c, "bold 12px system-ui", "g");
+  return { R, pf };
+}
+/** Caractéristique U(I) (et P(I) pour une pile). */
+function dessinCaract(ctx, sy, I, x0, x1, y0, y1) {
+  const N = 120, pts = [], Pp = [];
+  let Umax = 0, Pmax = 0;
+  for (let k = 0; k <= N; k++) { const Ik = sy.Imax * k / N, pf = pointFonctionnement(sy, Ik); pts.push([Ik, pf.U]); Pp.push([Ik, pf.U * Ik]); Umax = Math.max(Umax, pf.U); Pmax = Math.max(Pmax, pf.U * Ik); }
+  const ymax = Math.ceil((Umax * 1.15) * 4) / 4;
+  const R = repere(ctx, { x0, x1, y0, y1, xmin: 0, xmax: sy.Imax * 1.05, ymin: 0, ymax, gy: ymax > 2 ? 0.5 : 0.25, decy: 2, nomX: "I (" + sy.unite + ")", nomY: "U (V)" });
+  trace(ctx, pts.filter((p) => p[1] >= 0).map(([a, b]) => [R.X(a), R.Y(b)]), COUL.mix, 3);
+  if (sy.type === "pile") {
+    trace(ctx, Pp.filter((p) => p[1] >= 0).map(([a, b]) => [R.X(a), R.Y(b / Pmax * ymax * 0.9)]), COUL.e, 2, [6, 4]);
+    txt(ctx, x1 - 4, y1 + 16, "U(I)   — —  P(I) (échelle relative)", COUL.mix, "bold 12px system-ui", "d");
+    seg(ctx, [R.X(0), R.Y(sy.e0)], [R.X(sy.Imax), R.Y(sy.e0)], COUL.eq, 1.2, [4, 4]); txt(ctx, R.X(sy.Imax * 0.5), R.Y(sy.e0) - 6, "e (fem thermodynamique)", COUL.eq, "12px system-ui");
+  } else {
+    seg(ctx, [R.X(0), R.Y(sy.e0 === 2.05 ? 2.05 : 1.23)], [R.X(sy.Imax), R.Y(sy.e0 === 2.05 ? 2.05 : 1.23)], COUL.eq, 1.2, [4, 4]);
+    txt(ctx, R.X(sy.Imax * 0.5), R.Y(sy.e0 === 2.05 ? 2.05 : 1.23) + 16, sy.e0 === 2.05 ? "fem de l'accumulateur" : "U_{min} = 1,23 V", COUL.eq, "12px system-ui");
+    txt(ctx, x1 - 4, y1 + 16, "U(I) de l'électrolyseur", COUL.mix, "bold 12px system-ui", "d");
+  }
+  const pf = pointFonctionnement(sy, I);
+  point(ctx, [R.X(I), R.Y(Math.max(0, pf.U))], "", COUL.mix, 0, 0, 6);
+  return { R, Pmax };
+}
+
+function dessinerEtapes(ctx) {
+  const e = P.etape, W = cv.w, H = cv.h, u = fr(P.tau, 0, 1);
+  if (e === 0) {
+    const cell = (x, titre, pile) => {
+      const w = W * 0.4, y = H * 0.32, h = H * 0.42;
+      rect(ctx, x, y + h * 0.25, w, h * 0.75, "rgba(30,136,229,0.12)"); cadre(ctx, x, y, w, h, "#555", 2);
+      rect(ctx, x + w * 0.2, y - 20, 16, h * 0.85, "#9e9e9e"); rect(ctx, x + w * 0.8 - 16, y - 20, 16, h * 0.85, "#9e9e9e");
+      txt(ctx, x + w * 0.2 + 8, y + h + 20, pile ? "anode (pôle −)" : "anode (borne +)", COUL.a, "bold 13px system-ui");
+      txt(ctx, x + w * 0.8 - 8, y + h + 20, pile ? "cathode (pôle +)" : "cathode (borne −)", COUL.c, "bold 13px system-ui");
+      txt(ctx, x + w * 0.2 + 8, y + h + 38, "oxydation", COUL.a, "12px system-ui"); txt(ctx, x + w * 0.8 - 8, y + h + 38, "réduction", COUL.c, "12px system-ui");
+      const yf = y - 60, xa = x + w * 0.2 + 8, xc = x + w * 0.8 - 8;
+      seg(ctx, [xa, y - 20], [xa, yf], "#333", 2); seg(ctx, [xc, y - 20], [xc, yf], "#333", 2); seg(ctx, [xa, yf], [xc, yf], "#333", 2);
+      rect(ctx, (xa + xc) / 2 - 30, yf - 12, 60, 24, pile ? "#fff" : "#f3e5f5"); cadre(ctx, (xa + xc) / 2 - 30, yf - 12, 60, 24, "#333", 2);
+      txt(ctx, (xa + xc) / 2, yf + 5, pile ? "R" : "G", "#333", "bold 14px system-ui");
+      if (!pile) { txt(ctx, (xa + xc) / 2 - 38, yf - 6, "+", COUL.a, "bold 16px system-ui"); txt(ctx, (xa + xc) / 2 + 38, yf - 6, "−", COUL.c, "bold 16px system-ui"); }
+      for (let j = 0; j < 6; j++) { const s = (P.t * 0.35 + j / 6) % 1; const xx = xa + s * (xc - xa); if (Math.abs(xx - (xa + xc) / 2) > 32) point(ctx, [xx, yf], "", COUL.e, 0, 0, 3.5); }
+      txt(ctx, x + w / 2, y - 92, titre, "#333", "bold 16px system-ui");
+      txt(ctx, x + w / 2, y + h * 0.6, pile ? "Δ_rG < 0 : spontané" : "Δ_rG > 0 : forcé", COUL.mix, "bold 14px system-ui");
+    };
+    cell(W * 0.06, "Pile", true); cell(W * 0.54, "Électrolyseur", false);
+    txt(ctx, W / 2, H * 0.97, "dans les deux cas, les électrons sortent de l'anode par le circuit extérieur", "#555", "13px system-ui");
+    return;
+  }
+  if (e === 1 || e === 2) {
+    const sy = SYSTEMES[0], I = e === 1 ? sy.Imax * 0.85 * (0.5 - 0.5 * Math.cos(Math.PI * Math.min(1, P.tau / 1.2))) : sy.Imax * 0.45;
+    if (e === 1) { dessinIE(ctx, sy, I, 60, W - 40, H - 30, 30); return; }
+    const { R, pf } = dessinIE(ctx, sy, I, 60, W * 0.62, H - 30, 30, { delta: false });
+    // décomposition de e en barres
+    const x = W * 0.7, yb = H * 0.85, k = (H * 0.7) / 1.3, w = 60;
+    const ea = pf.Ea - 0, ec = pf.Ec - 1.23, ri = pf.ri;
+    let y = yb;
+    const barre = (v, col, nom) => { rect(ctx, x, y - v * k, w, v * k, col); txt(ctx, x + w + 8, y - v * k / 2 + 4, nom + " = " + fmt(v, 2) + " V", col === "rgba(123,45,142,0.6)" ? COUL.mix : "#333", "bold 13px system-ui", "g"); y -= v * k; };
+    barre(pf.U, "rgba(123,45,142,0.6)", "U");
+    barre(ri, "rgba(230,126,34,0.6)", "rI"); barre(Math.abs(ec), "rgba(21,101,192,0.55)", "|η_c|"); barre(ea, "rgba(198,40,40,0.6)", "η_a");
+    cadre(ctx, x, yb - 1.23 * k, w, 1.23 * k, COUL.eq, 2); txt(ctx, x + w / 2, yb - 1.23 * k - 10, "e = 1,23 V", COUL.eq, "bold 14px system-ui");
+    return;
+  }
+  if (e === 3) {
+    const sy = SYSTEMES[0], I = sy.Imax * 0.97 * Math.min(1, P.tau / 1.5);
+    const { R } = dessinCaract(ctx, sy, I, 70, W - 50, H - 40, 40);
+    if (u > 0.9) {
+      txt(ctx, R.X(sy.Imax * 0.05), R.Y(0.75), "activation", "#555", "bold 13px system-ui", "g");
+      txt(ctx, R.X(sy.Imax * 0.45), R.Y(0.68), "zone ohmique", "#555", "bold 13px system-ui");
+      txt(ctx, R.X(sy.Imax * 0.97), R.Y(0.35), "diffusion", "#555", "bold 13px system-ui", "d");
+    }
+    return;
+  }
+  if (e === 4) {
+    const x0 = W * 0.1, yb = H * 0.8, k = H * 0.5 / 1.5, w = 80;
+    rect(ctx, x0, yb - 1.23 * k * u, w, 1.23 * k * u, "rgba(46,125,50,0.5)"); txt(ctx, x0 + w / 2, yb + 20, "Δ_rG/(nF)", COUL.eq, "bold 14px system-ui");
+    rect(ctx, x0 + 140, yb - 1.48 * k * u, w, 1.48 * k * u, "rgba(230,126,34,0.45)"); txt(ctx, x0 + 180, yb + 20, "|Δ_rH|/(nF)", COUL.e, "bold 14px system-ui");
+    if (u > 0.9) { txt(ctx, x0 + w / 2, yb - 1.23 * k - 10, "1,23 V", COUL.eq, "bold 14px system-ui"); txt(ctx, x0 + 180, yb - 1.48 * k - 10, "1,48 V", COUL.e, "bold 14px system-ui"); }
+    txt(ctx, W * 0.66, H * 0.3, "dG ≤ δW = n F U dξ", "#333", "bold 20px system-ui");
+    txt(ctx, W * 0.66, H * 0.45, "U ≥ U_{min} = Δ_rG/(nF)", COUL.mix, "bold 22px system-ui");
+    txt(ctx, W * 0.66, H * 0.6, "2 H₂O → 2 H₂ + O₂ : n = 4", "#555", "15px system-ui");
+    txt(ctx, W * 0.66, H * 0.68, "U_{min} = 2 × 237 000/(4 × 96 500) = 1,23 V", "#555", "15px system-ui");
+    return;
+  }
+  if (e === 5) {
+    const sy = SYSTEMES[2], I = sy.Imax * (0.15 + 0.6 * (0.5 - 0.5 * Math.cos(Math.PI * Math.min(1, P.tau / 1.2))));
+    dessinIE(ctx, sy, I, 60, W * 0.58, H - 30, 30);
+    dessinCaract(ctx, sy, I, W * 0.64, W - 30, H - 40, 40);
+    return;
+  }
+  if (e === 6) {
+    const sy = { nom: "", type: "elec", unite: "A", iref: 0.02, r: 0, Imax: 1, ech: 1, Emin: -1.6, Emax: 0.4,
+      anode: [], cathode: [{ Eeq: -0.79, n: 2, eta: -0.01, iL: 0.6, sens: -1 }, { Eeq: 0, n: 2, eta: -0.75, iL: null, sens: -1 }] };
+    const R = repere(ctx, { x0: 60, x1: W - 40, y0: H - 30, y1: 30, xmin: -1.6, xmax: 0.4, ymin: -1, ymax: 0.3, gx: 0.25, decx: 2, yaxe: 0, xaxe: -1.6, nomX: "E (V)", nomY: "i" });
+    const zn = sy.cathode[0], h = sy.cathode[1];
+    courbeF(ctx, R, (E) => branche(zn, E, 0.02), -1.6, 0.4, -1.05, 0.3, COUL.c, 2, [6, 4]);
+    courbeF(ctx, R, (E) => branche(h, E, 0.02), -1.6, 0.4, -1.05, 0.3, "#00897b", 2, [6, 4]);
+    courbeF(ctx, R, (E) => branche(zn, E, 0.02) + branche(h, E, 0.02), -1.6, 0.4, -1.05, 0.3, COUL.tot, 3);
+    seg(ctx, [R.X(0), R.Y(0) - 6], [R.X(0), R.Y(0) + 6], COUL.eq, 2); txt(ctx, R.X(0), R.Y(0) - 12, "E_{eq}(H⁺/H₂)", COUL.eq, "bold 12px system-ui");
+    seg(ctx, [R.X(-0.79), R.Y(0) - 6], [R.X(-0.79), R.Y(0) + 6], COUL.eq, 2); txt(ctx, R.X(-0.79), R.Y(0) - 12, "E_{eq}(Zn²⁺/Zn)", COUL.eq, "bold 12px system-ui");
+    txt(ctx, R.X(-0.9), R.Y(-0.75), "Zn²⁺ + 2e⁻ → Zn (dépôt)", COUL.c, "bold 13px system-ui", "d");
+    txt(ctx, R.X(-1.58), R.Y(-0.95), "puis 2H⁺ + 2e⁻ → H₂ (sur zinc)", "#00897b", "bold 13px system-ui", "g");
+    if (u > 0.5) txt(ctx, R.X(-0.3), R.Y(0.18), "en descendant le potentiel, la réduction de Zn²⁺ est atteinte la première", COUL.mix, "bold 14px system-ui");
+    fleche(ctx, R.X(0.1), R.Y(0.08), R.X(-0.9), R.Y(0.08), COUL.mix, 2);
+    return;
+  }
+  if (e === 7) {
+    const tt = (P.tau * 3) % 12, Q = tt / 12, rho = 0.9;
+    const x0 = W * 0.08, w = W * 0.38, yb = H * 0.8, hm = H * 0.55;
+    rect(ctx, x0, yb - hm * Q, w * 0.4, hm * Q, "rgba(123,45,142,0.45)"); txt(ctx, x0 + w * 0.2, yb + 20, "Q/(nF)", COUL.mix, "bold 14px system-ui");
+    rect(ctx, x0 + w * 0.6, yb - hm * Q * rho, w * 0.4, hm * Q * rho, "rgba(46,125,50,0.5)"); txt(ctx, x0 + w * 0.8, yb + 20, "métal déposé", COUL.eq, "bold 14px system-ui");
+    rect(ctx, x0 + w * 0.6, yb - hm * Q, w * 0.4, hm * Q * (1 - rho), "rgba(0,137,123,0.35)"); txt(ctx, x0 + w * 0.8, yb - hm * Q - 8, "H₂ (parasite)", "#00897b", "bold 12px system-ui");
+    txt(ctx, W * 0.72, H * 0.3, "Q = ∫ I dt", "#333", "bold 20px system-ui");
+    txt(ctx, W * 0.72, H * 0.45, "n_{produit} = ρ_F Q/(n F)", COUL.mix, "bold 22px system-ui");
+    txt(ctx, W * 0.72, H * 0.58, "ici ρ_F = 0,90", "#555", "15px system-ui");
+    txt(ctx, W * 0.72, H * 0.68, "énergie: W = U Q", "#555", "15px system-ui");
+    return;
+  }
+  if (e === 8) {
+    const charge = u > 0.5, sy = SYSTEMES[charge ? 4 : 3], I = sy.Imax * (charge ? 0.5 : 0.4);
+    dessinIE(ctx, sy, I, 60, W - 40, H - 30, 30);
+    txt(ctx, W * 0.5, 52, charge ? "CHARGE (électrolyseur): murs de l'eau repoussés par les surpotentiels" : "DÉCHARGE (pile); pointillés gris: murs de l'eau sur Pb et PbO₂", COUL.mix, "bold 14px system-ui");
+  }
+}
+
+function dessinerSimulation(ctx) {
+  const W = cv.w, H = cv.h, sy = SYSTEMES[S.sys], I = S.frac * sy.Imax;
+  const { pf } = dessinIE(ctx, sy, I, 60, W * 0.57, H - 30, 30);
+  const { Pmax } = dessinCaract(ctx, sy, I, W * 0.64, W - 30, H - 40, 40);
+  const P2 = pf.U * I, u = sy.unite;
+  let html = `<table><tr><td>intensité I</td><td>${fmt(I, 1)} ${u}</td></tr><tr><td>E<sub>a</sub> (anode)</td><td>${fmt(pf.Ea, 3)} V</td></tr><tr><td>E<sub>c</sub> (cathode)</td><td>${fmt(pf.Ec, 3)} V</td></tr>` +
+    `<tr><td>chute ohmique rI</td><td>${fmt(pf.ri, 3)} V</td></tr><tr><td>tension U</td><td>${fmt(pf.U, 3)} V</td></tr>`;
+  if (sy.type === "pile") {
+    html += `<tr><td>puissance UI</td><td>${fmt(P2, sy.mA ? 1 : 2)} ${sy.mA ? "mW" : "W"}</td></tr><tr><td>puissance maximale</td><td>${fmt(Pmax, sy.mA ? 1 : 2)} ${sy.mA ? "mW" : "W"}</td></tr>`;
+    html += `<tr><td>U/e</td><td>${fmt(100 * pf.U / sy.e0, 1)} %</td></tr>`;
+    if (sy.dH) html += `<tr><td>rendement U/(|Δ<sub>r</sub>H|/2F)</td><td>${fmt(100 * pf.U / sy.dH, 1)} %</td></tr><tr><td>H₂ consommé</td><td>${sci(I / (2 * 96500))} mol/s</td></tr>`;
+  } else {
+    html += `<tr><td>puissance consommée</td><td>${fmt(P2, 1)} W</td></tr>`;
+    if (sy.dH) html += `<tr><td>H₂ produit (ρ<sub>F</sub> = 1)</td><td>${sci(I / (2 * 96500))} mol/s</td></tr><tr><td>énergie par kg de H₂</td><td>${fmt(pf.U * 2 * 96500 * 500 / 3.6e6, 1)} kWh</td></tr><tr><td>rendement 1,48/U</td><td>${fmt(100 * 1.48 / pf.U, 1)} %</td></tr>`;
+    else html += `<tr><td>U − e</td><td>${fmt(pf.U - sy.e0, 3)} V</td></tr>`;
+  }
+  lecture.innerHTML = html + "</table>";
+}
+
+function dessiner() { const ctx = cv.ctx; cv.effacer("#fff"); if (UI.mode() === "simulation") dessinerSimulation(ctx); else dessinerEtapes(ctx); }
+boucle((dt) => { P.t += dt; P.tau += dt * 0.25; dessiner(); });
+
+</script>
+<script src="mobile.js"></script>
+</body>
+</html>
