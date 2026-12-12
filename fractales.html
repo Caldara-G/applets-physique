@@ -1,0 +1,449 @@
+<!doctype html>
+<html lang="fr" data-domaine="complements">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fractales — MP* Malherbe</title>
+<link rel="stylesheet" href="complements.css">
+<link rel="stylesheet" href="domaines.css">
+<style>
+#apercuJulia { position: absolute; right: 14px; top: 14px; width: 220px; height: 165px; border: 1px solid rgba(255,255,255,0.5);
+  border-radius: 6px; box-shadow: 0 0 18px rgba(0,0,0,0.6); display: none; pointer-events: none; z-index: 4; }
+#progres { position: absolute; left: 0; bottom: 0; height: 3px; background: #ff2bd6; box-shadow: 0 0 8px #ff2bd6; width: 0; z-index: 4; transition: opacity 0.4s; }
+.lieux { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
+.lieux button { font-size: 12px; padding: 4px 5px; }
+.formule { font-family: 'Times New Roman', serif; font-style: italic; font-size: 15px; }
+</style>
+</head>
+<body>
+<script src="complements.js"></script>
+<script>
+"use strict";
+/* Fractales: Mandelbrot, Julia, Burning Ship, Newton (calcul parallèle en double précision dans des Web Workers),
+   et fractales géométriques (von Koch, Sierpiński, dragon de Heighway) avec mesure de la dimension par comptage de boîtes.
+   Rendu: coloration continue (log du nombre d'itérations lissé), relief par estimation de la dérivée (Mandelbrot, Julia)
+   ou par embossage, palettes en dégradé, cycle des couleurs sans recalcul, suréchantillonnage en qualité HD. */
+const C = Cadre("Fractales: l'infini dans un écran", "Fractales");
+const ctx = C.ctx;
+
+// ====================================================================== moteur de calcul (Web Workers)
+const SOURCE_WORKER = `
+self.onmessage = function (e) {
+  const m = e.data, W = m.w, n = m.maxIter, dx = m.dx, R2 = 1e6, LN2 = Math.log(2);
+  const lx = Math.cos(m.lum), ly = Math.sin(m.lum), hz = 1.5;
+  for (const [r0, r1] of m.blocs) {
+    const nb = (r1 - r0) * W, V = new Float32Array(nb), S = new Float32Array(nb);
+    for (let j = r0; j < r1; j++) {
+      const ci0 = m.y0 - j * dx;
+      for (let i = 0; i < W; i++) {
+        const k = (j - r0) * W + i, cr0 = m.x0 + i * dx;
+        let x, y, cr, ci, it = 0, v = -1, s = 1;
+        if (m.type === 0 || m.type === 1) {                      // Mandelbrot / Julia, avec dérivée pour le relief
+          let dr, di;
+          if (m.type === 0) { x = 0; y = 0; cr = cr0; ci = ci0; dr = 0; di = 0;
+            const q = (cr - 0.25) * (cr - 0.25) + ci * ci;       // cardioïde et disque principal: intérieur direct
+            if (q * (q + (cr - 0.25)) < 0.25 * ci * ci || (cr + 1) * (cr + 1) + ci * ci < 0.0625) { V[k] = -1; S[k] = 1; continue; } }
+          else { x = cr0; y = ci0; cr = m.cr; ci = m.ci; dr = 1; di = 0; }
+          let x2 = x * x, y2 = y * y;
+          while (it < n && x2 + y2 < R2) {
+            const ndr = 2 * (x * dr - y * di) + (m.type === 0 ? 1 : 0), ndi = 2 * (x * di + y * dr);
+            dr = ndr; di = ndi;
+            y = 2 * x * y + ci; x = x2 - y2 + cr; x2 = x * x; y2 = y * y; it++;
+          }
+          if (it < n) {
+            const lz = Math.log(x2 + y2) / 2, nu = it + 1 - Math.log(lz / LN2) / LN2;
+            v = Math.log(Math.max(nu, 0) + 1);
+            // normale: u = z/z' (direction de plus grande pente du potentiel)
+            const den = dr * dr + di * di, ur = (x * dr + y * di) / den, ui = (y * dr - x * di) / den, nn = Math.hypot(ur, ui) || 1;
+            const t = (ur / nn * lx + ui / nn * ly + hz) / (1 + hz);
+            s = Math.max(0, t);
+          }
+        } else if (m.type === 2) {                               // Burning Ship
+          x = 0; y = 0; cr = cr0; ci = -ci0;
+          let x2 = 0, y2 = 0;
+          while (it < n && x2 + y2 < R2) { y = Math.abs(2 * x * y) + ci; x = x2 - y2 + cr; x2 = x * x; y2 = y * y; it++; }
+          if (it < n) { const lz = Math.log(x2 + y2) / 2, nu = it + 1 - Math.log(lz / LN2) / LN2; v = Math.log(Math.max(nu, 0) + 1); }
+        } else {                                                 // Newton pour z^p − 1
+          x = cr0; y = ci0; const p = m.p; let racine = -1, d = 1;
+          while (it < n) {
+            // z^(p−1)
+            let ar = 1, ai = 0; for (let q = 0; q < p - 1; q++) { const t = ar * x - ai * y; ai = ar * y + ai * x; ar = t; }
+            const zr = ar * x - ai * y - 1, zi = ar * y + ai * x;          // f = z^p − 1
+            const fr = p * ar, fi = p * ai, den = fr * fr + fi * fi;        // f' = p z^(p−1)
+            if (den < 1e-30) break;
+            const qr = (zr * fr + zi * fi) / den, qi = (zi * fr - zr * fi) / den;
+            x -= qr; y -= qi; it++;
+            d = qr * qr + qi * qi;
+            if (d < 1e-12) break;
+          }
+          for (let q = 0; q < p; q++) { const a = 2 * Math.PI * q / p; if ((x - Math.cos(a)) ** 2 + (y - Math.sin(a)) ** 2 < 1e-4) { racine = q; break; } }
+          if (racine >= 0) { v = it + Math.log(Math.log(1e-12) / Math.log(Math.max(d, 1e-300))) / Math.log(2); v = Math.max(v, 0); s = racine; }
+          else { v = -1; s = -1; }
+        }
+        V[k] = v; S[k] = s;
+      }
+    }
+    self.postMessage({ gen: m.gen, r0, r1, V, S }, [V.buffer, S.buffer]);
+  }
+  self.postMessage({ gen: m.gen, fini: true });
+};`;
+const NW = Math.max(2, Math.min(8, (navigator.hardwareConcurrency || 4) - 1));
+const urlW = URL.createObjectURL(new Blob([SOURCE_WORKER], { type: "application/javascript" }));
+const workers = Array.from({ length: NW }, () => new Worker(urlW));
+
+// ====================================================================== état
+const TYPES = { mandel: 0, julia: 1, ship: 2, newton: 3 };
+const VUE0 = { mandel: [-0.6, 0, 3.2], julia: [0, 0, 3.4], ship: [-0.45, 0.5, 3.6], newton: [0, 0, 3.4] };
+const P = { fr: "mandel", cx: -0.6, cy: 0, larg: 3.2, iter: 800, autoIter: true, jr: -0.8, ji: 0.156, np: 3,
+  palette: "ocean", densite: 1, decalage: 0, relief: true, lumiere: 45, cycle: false, vcycle: 0.15, qualite: "normale",
+  apercu: true, interieur: "noir", geo: "koch", niv: 5, zoomAuto: false };
+let gen = 0, rendu = null;          // rendu: {w, h, V, S, type, lignesRecues}
+let enCours = 0;
+
+// ====================================================================== palettes (dégradés)
+const PALETTES = {
+  ocean: { nom: "Océan et or (classique)", stops: [[0, "#000764"], [0.16, "#206bcb"], [0.42, "#edffff"], [0.6425, "#ffaa00"], [0.8575, "#000200"], [1, "#000764"]] },
+  or: { nom: "Cité d'or", stops: [[0, "#120700"], [0.2, "#6b3000"], [0.4, "#e0a020"], [0.5, "#fff4b0"], [0.62, "#e0a020"], [0.8, "#5a1a00"], [1, "#120700"]] },
+  neon: { nom: "Néon", stops: [[0, "#05001a"], [0.2, "#ff2bd6"], [0.4, "#1a0033"], [0.6, "#00f0ff"], [0.8, "#0a0030"], [1, "#05001a"]] },
+  psyche: { nom: "Psychédélique", stops: [[0, "#ff0040"], [0.17, "#ffb000"], [0.33, "#d0ff00"], [0.5, "#00ff9c"], [0.67, "#0070ff"], [0.83, "#b000ff"], [1, "#ff0040"]] },
+  glace: { nom: "Glace", stops: [[0, "#000000"], [0.3, "#0d2b52"], [0.55, "#5fb6e8"], [0.75, "#ffffff"], [0.9, "#7fd0ff"], [1, "#000000"]] },
+  feu: { nom: "Feu", stops: [[0, "#000000"], [0.25, "#5c0000"], [0.5, "#ff3a00"], [0.7, "#ffcf3a"], [0.85, "#fffbe0"], [1, "#000000"]] },
+  aurore: { nom: "Aurore boréale", stops: [[0, "#020814"], [0.25, "#0b5d3b"], [0.45, "#39ff9e"], [0.6, "#c2fff0"], [0.75, "#7b2cff"], [1, "#020814"]] },
+  violet: { nom: "Tunnel violet", stops: [[0, "#0a0010"], [0.3, "#5a0a8c"], [0.5, "#d18bff"], [0.62, "#c79a3a"], [0.8, "#3a0a5c"], [1, "#0a0010"]] },
+};
+const NLUT = 2048;
+let LUT = new Uint8Array(NLUT * 3);
+function hexRgb(h) { const n = parseInt(h.slice(1), 16); return [n >> 16, (n >> 8) & 255, n & 255]; }
+function construireLUT() {
+  const st = PALETTES[P.palette].stops.map(([t, c]) => [t, hexRgb(c)]);
+  for (let i = 0; i < NLUT; i++) {
+    const t = i / NLUT; let k = 0; while (k < st.length - 2 && t > st[k + 1][0]) k++;
+    const [t0, c0] = st[k], [t1, c1] = st[k + 1], u = (t - t0) / (t1 - t0), s = u * u * (3 - 2 * u);   // interpolation douce
+    for (let q = 0; q < 3; q++) LUT[3 * i + q] = Math.round(c0[q] + (c1[q] - c0[q]) * s);
+  }
+}
+construireLUT();
+const COUL_NEWTON = [["#ff2bd6", "#5a0040"], ["#00f0ff", "#003a50"], ["#ffe600", "#4a3a00"], ["#39ff14", "#0a4000"], ["#ff6a00", "#4a1500"], ["#8a5cff", "#1a0a50"]];
+
+// ====================================================================== lancement d'un calcul
+function echelleRendu(apercu) {
+  if (apercu) return 0.25;
+  return { rapide: 0.5, normale: 1, hd: 1.6 }[P.qualite] * Math.min(C.dpr, 2);
+}
+function itersAuto() { const z = Math.log2(Math.max(1, VUE0[P.fr][2] / P.larg)); return Math.round(Math.min(20000, (P.fr === "newton" ? 60 : 300) + (P.fr === "newton" ? 2 : 90) * z)); }
+function calculer(apercu) {
+  if (P.fr === "geo") return;
+  if (P.autoIter) { P.iter = itersAuto(); if (cIter) cIter.fixer(P.iter); }
+  const s = echelleRendu(apercu), w = Math.max(16, Math.round(C.W * s)), h = Math.max(16, Math.round(C.H * s));
+  const dx = P.larg / w, x0 = P.cx - P.larg / 2 + dx / 2, y0 = P.cy + dx * h / 2 - dx / 2;
+  gen++;
+  if (rendu && rendu.recu >= rendu.h) { ancien = { vue: rendu.vue }; toileA.width = toile.width; toileA.height = toile.height; toileA.getContext("2d").drawImage(toile, 0, 0); }
+  rendu = { w, h, V: new Float32Array(w * h).fill(NaN), S: new Float32Array(w * h), type: TYPES[P.fr], recu: 0, apercu, gen, s,
+    vue: { cx: P.cx, cy: P.cy, larg: P.larg } };
+  const blocsPar = Array.from({ length: NW }, () => []), B = 6;
+  for (let r = 0, k = 0; r < h; r += B, k++) blocsPar[k % NW].push([r, Math.min(h, r + B)]);
+  enCours = NW;
+  workers.forEach((wk, i) => wk.postMessage({ gen, type: rendu.type, w, x0, y0, dx, maxIter: P.iter, cr: P.jr, ci: P.ji, p: P.np,
+    lum: P.lumiere * Math.PI / 180, blocs: blocsPar[i] }));
+  imgDirty = true;
+}
+workers.forEach((wk) => wk.onmessage = (e) => {
+  const m = e.data; if (!rendu || m.gen !== rendu.gen) return;
+  if (m.fini) { enCours--; if (enCours === 0 && rendu.apercu && P.apercu !== "stop") { calculer(false); } return; }
+  rendu.V.set(m.V, m.r0 * rendu.w); rendu.S.set(m.S, m.r0 * rendu.w); rendu.recu += m.r1 - m.r0; imgDirty = true;
+});
+
+// ====================================================================== coloration
+let image = null, imgDirty = true, toile = document.createElement("canvas"), toileA = document.createElement("canvas"), ancien = null;
+function coloriser() {
+  if (!rendu) return;
+  const { w, h, V, S, type } = rendu;
+  if (!image || image.width !== w || image.height !== h) { image = new ImageData(w, h); toile.width = w; toile.height = h; }
+  const D = image.data, dens = P.densite * 0.9 * NLUT / 6, off = P.decalage * NLUT, relief = P.relief;
+  const lx = Math.cos(P.lumiere * Math.PI / 180), ly = -Math.sin(P.lumiere * Math.PI / 180);
+  const intR = P.interieur === "noir" ? [0, 0, 0] : [8, 10, 30];
+  for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
+    const k = j * w + i, v = V[k], q = 4 * k;
+    if (v !== v) { D[q + 3] = 0; continue; }
+    if (v < 0) { D[q] = intR[0]; D[q + 1] = intR[1]; D[q + 2] = intR[2]; D[q + 3] = 255; continue; }
+    let r, g, b;
+    if (type === 3) {                                  // Newton: teinte par racine, luminosité par vitesse de convergence
+      const pal = COUL_NEWTON[S[k] % 6], c1 = hexRgb(pal[0]), c0 = hexRgb(pal[1]);
+      const u = 0.5 + 0.5 * Math.cos(v * 0.55 * P.densite + P.decalage * 2 * Math.PI), f = Math.exp(-v * 0.07);
+      r = (c0[0] + (c1[0] - c0[0]) * u) * (0.35 + 0.65 * f); g = (c0[1] + (c1[1] - c0[1]) * u) * (0.35 + 0.65 * f); b = (c0[2] + (c1[2] - c0[2]) * u) * (0.35 + 0.65 * f);
+    } else {
+      let t = (v * dens + off) % NLUT; if (t < 0) t += NLUT; const n0 = t | 0, fr = t - n0, n1 = (n0 + 1) % NLUT;
+      r = LUT[3 * n0] * (1 - fr) + LUT[3 * n1] * fr; g = LUT[3 * n0 + 1] * (1 - fr) + LUT[3 * n1 + 1] * fr; b = LUT[3 * n0 + 2] * (1 - fr) + LUT[3 * n1 + 2] * fr;
+    }
+    if (relief) {
+      let sh;
+      if (type <= 1) sh = S[k];
+      else {                                            // embossage: pente de v dans la direction de la lumière
+        const vx = i + 1 < w ? V[k + 1] : v, vy = j + 1 < h ? V[k + w] : v;
+        const gx = (vx >= 0 && vx === vx ? vx : v) - v, gy = (vy >= 0 && vy === vy ? vy : v) - v;
+        sh = 0.55 + Math.max(-0.5, Math.min(0.5, (gx * lx + gy * ly) * (type === 3 ? 0.25 : 6) / Math.max(1e-6, rendu.s)));
+      }
+      const f = 0.25 + 1.05 * sh, spec = Math.pow(Math.max(0, sh), 18) * 120;
+      r = r * f + spec; g = g * f + spec; b = b * f + spec;
+    }
+    D[q] = r > 255 ? 255 : r; D[q + 1] = g > 255 ? 255 : g; D[q + 2] = b > 255 ? 255 : b; D[q + 3] = 255;
+  }
+  toile.getContext("2d").putImageData(image, 0, 0);
+}
+
+// ====================================================================== fractales géométriques
+function pointsKoch(n) {
+  let P0 = [[0, 0], [1, 0], [0.5, -Math.sqrt(3) / 2]].map(([x, y]) => [x - 0.5, y + Math.sqrt(3) / 6]);
+  let pts = [P0[0], P0[1], P0[2], P0[0]];
+  pts = [P0[0], P0[2], P0[1], P0[0]];
+  for (let k = 0; k < n; k++) {
+    const nv = [pts[0]];
+    for (let i = 0; i < pts.length - 1; i++) {
+      const [ax, ay] = pts[i], [bx, by] = pts[i + 1], dx = (bx - ax) / 3, dy = (by - ay) / 3;
+      const p1 = [ax + dx, ay + dy], p3 = [ax + 2 * dx, ay + 2 * dy];
+      const p2 = [p1[0] + dx * 0.5 + dy * Math.sqrt(3) / 2, p1[1] + dy * 0.5 - dx * Math.sqrt(3) / 2];
+      nv.push(p1, p2, p3, pts[i + 1]);
+    }
+    pts = nv;
+  }
+  return pts;
+}
+function triSierpinski(n) {
+  let T = [[[-0.5, 0.29], [0.5, 0.29], [0, -0.577]]];
+  for (let k = 0; k < n; k++) {
+    const nt = [];
+    for (const [a, b, c] of T) { const m = (p, q) => [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2]; const ab = m(a, b), bc = m(b, c), ca = m(c, a); nt.push([a, ab, ca], [ab, b, bc], [ca, bc, c]); }
+    T = nt;
+  }
+  return T;
+}
+function pointsDragon(n) {
+  let seq = [];
+  for (let k = 0; k < n; k++) seq = seq.concat([1], seq.slice().reverse().map((t) => -t));
+  const pts = [[0, 0], [1, 0]]; let d = 0;
+  for (const t of seq) { d = (d + t + 4) % 4; const [x, y] = pts[pts.length - 1]; pts.push([x + [1, 0, -1, 0][d], y + [0, 1, 0, -1][d]]); }
+  return pts;
+}
+function comptageBoites(pts) {          // dimension par comptage de boîtes sur un nuage de points
+  let xmin = Infinity, xmax = -Infinity, ymin = Infinity, ymax = -Infinity;
+  for (const [x, y] of pts) { xmin = Math.min(xmin, x); xmax = Math.max(xmax, x); ymin = Math.min(ymin, y); ymax = Math.max(ymax, y); }
+  const L = Math.max(xmax - xmin, ymax - ymin) * 1.0001, res = [];
+  for (let k = 2; k <= 8; k++) { const e = L / 2 ** k, set = new Set(); for (const [x, y] of pts) set.add(Math.floor((x - xmin) / e) * 100000 + Math.floor((y - ymin) / e)); res.push([Math.log(2 ** k), Math.log(set.size)]); }
+  const n = res.length, sx = res.reduce((s, r) => s + r[0], 0), sy = res.reduce((s, r) => s + r[1], 0), sxx = res.reduce((s, r) => s + r[0] * r[0], 0), sxy = res.reduce((s, r) => s + r[0] * r[1], 0);
+  return { pente: (n * sxy - sx * sy) / (n * sxx - sx * sx), res };
+}
+let geoCache = { cle: "" }, tGeo = 0;
+function dessinerGeo(dt) {
+  const W = C.W, H = C.H; C.effacer();
+  const cle = P.geo + P.niv;
+  if (geoCache.cle !== cle) {
+    let pts, tris = null, dimTh, txt;
+    if (P.geo === "koch") { pts = pointsKoch(P.niv); dimTh = Math.log(4) / Math.log(3); }
+    else if (P.geo === "sierp") { tris = triSierpinski(P.niv); pts = tris.flat(); dimTh = Math.log(3) / Math.log(2); }
+    else { pts = pointsDragon(Math.min(16, P.niv + 6)); dimTh = 2; }
+    let densePts = pts;
+    if (P.geo === "koch") densePts = pointsKoch(Math.max(P.niv, 6));
+    if (P.geo === "sierp") densePts = triSierpinski(Math.max(P.niv, 7)).flat();
+    if (P.geo === "dragon") densePts = pointsDragon(16);
+    geoCache = { cle, pts, tris, dimTh, boites: comptageBoites(densePts) };
+  }
+  const g = geoCache;
+  tGeo += dt * (P.zoomAuto ? 0.12 : 0);
+  // cadre de dessin
+  let xmin = Infinity, xmax = -Infinity, ymin = Infinity, ymax = -Infinity;
+  for (const [x, y] of g.pts) { xmin = Math.min(xmin, x); xmax = Math.max(xmax, x); ymin = Math.min(ymin, y); ymax = Math.max(ymax, y); }
+  const zx = W * 0.62, zy = H * 0.5, ech0 = Math.min(W * 0.55 / (xmax - xmin), H * 0.82 / (ymax - ymin));
+  let ech = ech0, fx = (xmin + xmax) / 2, fy = (ymin + ymax) / 2;
+  const X = (p) => [zx + (p[0] - fx) * ech, zy + (p[1] - fy) * ech];
+  ctx.save(); ctx.globalCompositeOperation = "lighter";
+  if (g.tris) {
+    g.tris.forEach((t, i) => { const a = X(t[0]), b = X(t[1]), c = X(t[2]); const hue = (i / g.tris.length * 300 + tGeo * 200) % 360;
+      ctx.fillStyle = "hsla(" + hue + ",100%,60%,0.85)"; ctx.beginPath(); ctx.moveTo(...a); ctx.lineTo(...b); ctx.lineTo(...c); ctx.closePath(); ctx.fill(); });
+  } else {
+    const n = g.pts.length, pas = Math.max(1, Math.floor(n / 4000));
+    for (let pass = 0; pass < 2; pass++) {
+      ctx.lineWidth = pass ? 1.4 : 5; ctx.globalAlpha = pass ? 1 : 0.25; ctx.lineJoin = "round";
+      for (let i = 0; i < n - 1; i += pas) {
+        const hue = (P.geo === "dragon" ? 280 * i / n : 190 + 60 * Math.sin(i / n * Math.PI * 6)) + tGeo * 120;
+        ctx.strokeStyle = "hsl(" + hue % 360 + ",100%," + (pass ? 70 : 55) + "%)";
+        const a = X(g.pts[i]), b = X(g.pts[Math.min(n - 1, i + pas)]); ctx.beginPath(); ctx.moveTo(...a); ctx.lineTo(...b); ctx.stroke();
+      }
+    }
+  }
+  ctx.restore();
+  // panneau d'informations à gauche: comptage de boîtes
+  const gx = 30, gy = H * 0.52, gw = Math.min(300, W * 0.28), gh = Math.min(220, H * 0.35);
+  ctx.fillStyle = "rgba(10,10,30,0.7)"; ctx.fillRect(gx - 10, gy - 40, gw + 30, gh + 80);
+  ctx.strokeStyle = "rgba(255,255,255,0.6)"; ctx.lineWidth = 1; ctx.strokeRect(gx + 20, gy, gw, gh);
+  ctx.fillStyle = "#fff"; ctx.font = "bold 13px system-ui"; ctx.fillText("Comptage de boîtes: ln N(ε) en fonction de ln(1/ε)", gx - 2, gy - 18);
+  const r = g.boites.res, x0 = r[0][0], x1 = r[r.length - 1][0], y0 = Math.min(...r.map((q) => q[1])), y1 = Math.max(...r.map((q) => q[1]));
+  const GX = (u) => gx + 20 + (u - x0) / (x1 - x0) * gw, GY = (v) => gy + gh - (v - y0) / (y1 - y0 || 1) * gh;
+  ctx.strokeStyle = "#ffe600"; ctx.lineWidth = 2; ctx.beginPath(); r.forEach((q, i) => i ? ctx.lineTo(GX(q[0]), GY(q[1])) : ctx.moveTo(GX(q[0]), GY(q[1]))); ctx.stroke();
+  r.forEach((q) => { C.halo(GX(q[0]), GY(q[1]), 8, "#ff2bd6", 1); });
+  ctx.fillStyle = "#fff"; ctx.font = "13px system-ui";
+  ctx.fillText("pente mesurée: D ≈ " + C.fr(g.boites.pente, 3), gx + 24, gy + gh + 22);
+  ctx.fillText("valeur exacte: " + (P.geo === "koch" ? "ln 4 / ln 3 = " : P.geo === "sierp" ? "ln 3 / ln 2 = " : "") + C.fr(g.dimTh, 3), gx + 24, gy + gh + 40);
+  // titre et grandeurs
+  ctx.font = "bold 18px system-ui"; ctx.fillStyle = "#fff";
+  const n = P.niv;
+  if (P.geo === "koch") {
+    ctx.fillText("Flocon de von Koch — étape " + n, 24, 34); ctx.font = "14px system-ui";
+    ctx.fillText("nombre de côtés: 3 × 4^n = " + (3 * 4 ** n).toLocaleString("fr-FR"), 24, 60);
+    ctx.fillText("périmètre: 3 × (4/3)^n = " + C.fr(3 * (4 / 3) ** n, 3) + " (→ ∞)", 24, 80);
+    ctx.fillText("aire: → 8/5 de l'aire du triangle initial (finie)", 24, 100);
+  } else if (P.geo === "sierp") {
+    ctx.fillText("Triangle de Sierpiński — étape " + n, 24, 34); ctx.font = "14px system-ui";
+    ctx.fillText("nombre de triangles: 3^n = " + (3 ** n).toLocaleString("fr-FR"), 24, 60);
+    ctx.fillText("aire restante: (3/4)^n = " + C.fr(0.75 ** n, 4) + " (→ 0)", 24, 80);
+  } else {
+    ctx.fillText("Courbe du dragon (Heighway) — " + (2 ** Math.min(16, n + 6)).toLocaleString("fr-FR") + " segments", 24, 34); ctx.font = "14px system-ui";
+    ctx.fillText("une bande de papier pliée en deux " + Math.min(16, n + 6) + " fois puis dépliée à angle droit", 24, 60);
+    ctx.fillText("la courbe remplit une surface: dimension 2 (sa frontière: ≈ 1,52)", 24, 80);
+  }
+}
+
+// ====================================================================== interface
+const sF = C.section("Fractale");
+C.radios(sF, [["mandel", "Ensemble de Mandelbrot"], ["julia", "Ensemble de Julia"], ["ship", "Burning Ship"], ["newton", "Fractale de Newton"], ["geo", "Fractales géométriques"]], P, "fr", () => changerFractale());
+const explication = C.texte(sF, "");
+const blocCalc = C.el("div", {}, C.pan), blocGeo = C.el("div", {}, C.pan);
+// ---- lieux célèbres
+const sL = C.section("Lieux célèbres", blocCalc);
+const lieuxDiv = C.el("div", { class: "lieux" }, sL);
+const LIEUX = {
+  mandel: [["Vue d'ensemble", -0.6, 0, 3.2], ["Vallée des hippocampes", -0.7453, 0.1127, 0.0065], ["Spirale en coquille", -0.761574, -0.0847596, 0.0004], ["Double spirale", -0.743643135, 0.131825963, 2.2e-5],
+    ["Vallée des éléphants", 0.2925, 0.0155, 0.012], ["Mini-Mandelbrot", -1.7685736562, 0.0017391425, 3e-6], ["Éclair", -0.170337, -1.06506, 0.004], ["Couronne dorée", -0.1011, 0.9563, 0.0006],
+    ["Zoom profond", -0.743643887037151, 0.131825904205330, 4e-11], ["Antenne", -1.9854, 0, 0.0012]],
+  julia: [["Dragon", -0.8, 0.156], ["Lapin de Douady", -0.123, 0.745], ["Flocon", -0.1, 0.651], ["Spirales", 0.285, 0.01], ["Dendrite", 0, 1], ["Galaxies", -0.7269, 0.1889], ["Éclats", -0.835, -0.2321], ["Poussière de Fatou", 0.38, 0.32]],
+  ship: [["Le navire", -0.45, 0.5, 3.6], ["Le petit navire", -1.7575, 0.025, 0.11], ["Mât et voiles", -1.7865, 0.0035, 0.012], ["Cathédrale", -1.6295, 0.0035, 0.025]],
+  newton: [["z³ = 1", 3], ["z⁴ = 1", 4], ["z⁵ = 1", 5], ["z⁶ = 1", 6]],
+};
+function majLieux() {
+  lieuxDiv.innerHTML = "";
+  for (const L of LIEUX[P.fr] || []) C.bouton(lieuxDiv, L[0], () => {
+    if (P.fr === "julia") { P.jr = L[1]; P.ji = L[2]; [P.cx, P.cy, P.larg] = VUE0.julia; }
+    else if (P.fr === "newton") { P.np = L[1]; [P.cx, P.cy, P.larg] = VUE0.newton; }
+    else { P.cx = L[1]; P.cy = L[2]; P.larg = L[3]; }
+    calculer(true); majHud();
+  });
+}
+// ---- couleurs
+const sC = C.section("Couleurs", blocCalc);
+C.select(sC, Object.entries(PALETTES).map(([k, v]) => [k, v.nom]), P, "palette", () => { construireLUT(); imgDirty = true; });
+C.curseur(sC, "Densité des couleurs", P, "densite", 0.2, 5, 0.05, (v) => C.fr(v, 2), () => { imgDirty = true; });
+const cDec = C.curseur(sC, "Décalage des couleurs", P, "decalage", 0, 1, 0.005, (v) => C.fr(v, 2), () => { imgDirty = true; });
+C.caseC(sC, "Relief éclairé", P, "relief", () => { imgDirty = true; });
+C.curseur(sC, "Direction de la lumière (°)", P, "lumiere", 0, 360, 5, (v) => Math.round(v) + "°", () => { if (rendu && rendu.type <= 1) calculer(true); imgDirty = true; });
+C.caseC(sC, "Cycle des couleurs (animation)", P, "cycle");
+C.curseur(sC, "Vitesse du cycle", P, "vcycle", 0.02, 1, 0.01, (v) => C.fr(v, 2));
+// ---- calcul
+const sQ = C.section("Calcul", blocCalc);
+C.radios(sQ, [["rapide", "Rapide"], ["normale", "Normale"], ["hd", "HD (suréchantillonnage)"]], P, "qualite", () => calculer(true));
+C.caseC(sQ, "Nombre d'itérations automatique (selon le zoom)", P, "autoIter", () => calculer(true));
+const cIter = C.curseur(sQ, "Itérations maximales", P, "iter", 20, 20000, 10, (v) => Math.round(v).toString(), () => { P.autoIter = false; calculer(true); });
+const bt = C.boutons(sQ);
+C.bouton(bt, "⟲ Vue d'ensemble", () => { [P.cx, P.cy, P.larg] = VUE0[P.fr]; calculer(true); majHud(); });
+C.bouton(bt, "⛶ Plein écran", C.pleinEcran);
+C.bouton(bt, "💾 Image PNG", () => { const a = document.createElement("a"); a.download = "fractale.png"; a.href = toile.toDataURL("image/png"); a.click(); });
+C.caseC(sQ, "Zoom automatique vers le centre", P, "zoomAuto");
+C.note(sQ, "Molette: zoom; glisser: déplacer; double-clic: zoom ×4 (Maj: dézoom). Mandelbrot: survoler pour voir l'ensemble de Julia associé, touche J ou clic droit pour l'ouvrir. Calcul en double précision sur " + NW + " processeurs: zoom possible jusqu'à 10¹³ environ.");
+// ---- géométriques
+const sG = C.section("Fractale géométrique", blocGeo);
+C.radios(sG, [["koch", "Flocon de von Koch"], ["sierp", "Triangle de Sierpiński"], ["dragon", "Courbe du dragon"]], P, "geo", () => { P.niv = Math.min(P.niv, P.geo === "sierp" ? 8 : 7); cNiv.fixer(P.niv); });
+const cNiv = C.curseur(sG, "Étape de construction n", P, "niv", 0, 8, 1, (v) => String(v), () => { if (P.geo === "koch") P.niv = Math.min(P.niv, 7); });
+C.caseC(sG, "Animation des couleurs", P, "zoomAuto");
+C.texte(sG, "<b>Dimension fractale.</b> Si l'on agrandit d'un facteur k une figure autosimilaire formée de N copies d'elle-même réduites d'un facteur k, sa dimension vaut <b>D = ln N / ln k</b>.<br>Von Koch: N = 4, k = 3, D ≈ 1,26 (entre une ligne et une surface). Sierpiński: N = 3, k = 2, D ≈ 1,58.<br>Le comptage de boîtes mesure D: on recouvre la figure de carrés de côté ε et on compte N(ε) ∝ ε<sup>−D</sup>.");
+// ---- textes
+const TEXTES = {
+  mandel: "<span class='formule'>z<sub>n+1</sub> = z<sub>n</sub>² + c</span>, z<sub>0</sub> = 0. Le point c appartient à l'ensemble de Mandelbrot (noir) si la suite reste bornée. Les couleurs indiquent la vitesse à laquelle |z<sub>n</sub>| diverge (nombre d'itérations lissé). La frontière est infiniment détaillée: chaque zoom révèle de nouvelles spirales et des copies de l'ensemble entier.",
+  julia: "<span class='formule'>z<sub>n+1</sub> = z<sub>n</sub>² + c</span> avec c fixé, z<sub>0</sub> = point du plan. Chaque valeur de c donne un ensemble de Julia: connexe si c est dans l'ensemble de Mandelbrot, « poussière » (ensemble de Cantor) sinon. Ouvrir un Julia depuis l'ensemble de Mandelbrot: touche J.",
+  ship: "<span class='formule'>z<sub>n+1</sub> = (|Re z<sub>n</sub>| + i |Im z<sub>n</sub>|)² + c</span>: une petite modification de la formule de Mandelbrot donne le « Burning Ship », dont les détails évoquent des navires en flammes et des cathédrales.",
+  newton: "Méthode de Newton <span class='formule'>z<sub>n+1</sub> = z<sub>n</sub> − f(z<sub>n</sub>)/f'(z<sub>n</sub>)</span> pour f(z) = z<sup>p</sup> − 1. Chaque couleur indique vers quelle racine converge la suite (bassins d'attraction); la frontière entre bassins est une fractale: en tout point de la frontière, les p couleurs se touchent.",
+  geo: "Construites par une règle répétée à l'infini, ces figures sont <b>autosimilaires</b>: chaque morceau est une copie réduite du tout.",
+};
+function changerFractale() {
+  explication.innerHTML = TEXTES[P.fr];
+  blocCalc.style.display = P.fr === "geo" ? "none" : ""; blocGeo.style.display = P.fr === "geo" ? "" : "none";
+  if (P.fr !== "geo") { [P.cx, P.cy, P.larg] = VUE0[P.fr]; majLieux(); calculer(true); }
+  apercuJ.style.display = "none"; majHud();
+}
+
+// ====================================================================== interaction
+const apercuJ = C.el("canvas", { id: "apercuJulia", width: 220, height: 165 }, C.zone);
+const barre = C.el("div", { id: "progres" }, C.zone);
+const versPlan = (x, y) => [P.cx + (x / C.W - 0.5) * P.larg, P.cy - (y - C.H / 2) * P.larg / C.W];
+let drag = null, survol = null;
+C.pointeur({
+  bas: (x, y, e) => { if (P.fr === "geo") return; if (e.button === 2) { ouvrirJulia(x, y); return; } drag = { x, y, cx: P.cx, cy: P.cy, bouge: false }; },
+  glisse: (x, y) => { if (!drag) return; const dx = x - drag.x, dy = y - drag.y; if (Math.abs(dx) + Math.abs(dy) > 3) drag.bouge = true;
+    P.cx = drag.cx - dx * P.larg / C.W; P.cy = drag.cy + dy * P.larg / C.W; decalVue(); },
+  haut: () => { if (drag && drag.bouge) calculer(true); drag = null; },
+  survol: (x, y) => { survol = [x, y]; if (P.fr === "mandel") apercuJulia(x, y); },
+  molette: (dy, x, y) => { if (P.fr === "geo") return; zoomer(x, y, dy < 0 ? 0.8 : 1.25); },
+});
+C.canvas.addEventListener("contextmenu", (e) => e.preventDefault());
+C.canvas.addEventListener("dblclick", (e) => { const r = C.canvas.getBoundingClientRect(); zoomer(e.clientX - r.left, e.clientY - r.top, e.shiftKey ? 4 : 0.25); });
+C.canvas.addEventListener("pointerleave", () => { apercuJ.style.display = "none"; });
+window.addEventListener("keydown", (e) => { if ((e.key === "j" || e.key === "J") && survol && P.fr === "mandel") ouvrirJulia(...survol); });
+let tZoom = null;
+function zoomer(x, y, f) {
+  const [px, py] = versPlan(x, y);
+  P.cx = px + (P.cx - px) * f; P.cy = py + (P.cy - py) * f; P.larg *= f;
+  decalVue(); clearTimeout(tZoom); tZoom = setTimeout(() => calculer(true), 60);
+}
+function decalVue() { imgDirty = true; majHud(); }
+function ouvrirJulia(x, y) {
+  const [cr, ci] = versPlan(x, y); P.jr = cr; P.ji = ci; P.fr = "julia";
+  document.querySelectorAll("input[type=radio]").forEach((r) => { if (r.nextSibling && r.nextSibling.textContent === "Ensemble de Julia") r.checked = true; });
+  changerFractale();
+}
+function apercuJulia(x, y) {
+  const [cr, ci] = versPlan(x, y), W = 220, H = 165, cx = apercuJ.getContext("2d"), im = cx.createImageData(W, H), d = im.data;
+  const sc = 3.4 / W;
+  for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) {
+    let zx = (i - W / 2) * sc, zy = (H / 2 - j) * sc, n = 0;
+    while (n < 120 && zx * zx + zy * zy < 64) { const t = zx * zx - zy * zy + cr; zy = 2 * zx * zy + ci; zx = t; n++; }
+    const q = 4 * (j * W + i);
+    if (n >= 120) { d[q] = d[q + 1] = d[q + 2] = 0; }
+    else { const nu = n + 1 - Math.log(Math.log(zx * zx + zy * zy) / 2 / Math.LN2) / Math.LN2, t = ((Math.log(nu + 1) * 0.9 * NLUT / 6 * P.densite + P.decalage * NLUT) % NLUT + NLUT) % NLUT | 0;
+      d[q] = LUT[3 * t]; d[q + 1] = LUT[3 * t + 1]; d[q + 2] = LUT[3 * t + 2]; }
+    d[q + 3] = 255;
+  }
+  cx.putImageData(im, 0, 0); cx.fillStyle = "#fff"; cx.font = "bold 11px system-ui";
+  cx.fillText("Julia c = " + C.fr(cr, 4) + (ci >= 0 ? " + " : " − ") + C.fr(Math.abs(ci), 4) + " i", 6, 14); cx.fillText("J ou clic droit: ouvrir", 6, H - 6);
+  apercuJ.style.display = "block";
+}
+function majHud() {
+  if (P.fr === "geo") { C.hud.innerHTML = ""; return; }
+  const z = VUE0[P.fr][2] / P.larg, ze = Math.floor(Math.log10(z));
+  C.hud.innerHTML = "centre: " + P.cx.toPrecision(12).replace(".", ",") + (P.cy >= 0 ? " + " : " − ") + Math.abs(P.cy).toPrecision(12).replace(".", ",") + " i<br>" +
+    "grossissement: ×" + (z < 1e4 ? C.fr(z, z < 10 ? 1 : 0) : C.fr(z / 10 ** ze, 2) + "·10<sup>" + ze + "</sup>") + " — itérations: " + P.iter +
+    (P.fr === "julia" ? "<br>c = " + C.fr(P.jr, 4) + (P.ji >= 0 ? " + " : " − ") + C.fr(Math.abs(P.ji), 4) + " i" : "") +
+    (P.larg / C.W < 2e-15 ? "<br><span style='color:#ff6a00'>limite de la double précision atteinte</span>" : "");
+}
+
+// ====================================================================== boucle
+C.surRedim(() => { if (P.fr !== "geo") calculer(true); });
+C.demarrer(null, (dt) => {
+  if (P.fr === "geo") { dessinerGeo(dt); C.legende.innerHTML = ""; return; }
+  if (P.cycle) { P.decalage = (P.decalage + dt * P.vcycle * 0.2) % 1; cDec.fixer(P.decalage); imgDirty = true; }
+  if (P.zoomAuto) { P.larg *= Math.pow(0.55, dt); imgDirty = true; majHud(); if (!rendu || (enCours === 0)) calculer(true); }
+  if (imgDirty && rendu) { coloriser(); imgDirty = false; }
+  C.effacer();
+  if (rendu) {
+    // la vue a pu bouger depuis le calcul: on replace l'image calculée
+    const v = rendu.vue, f = v.larg / P.larg, w = C.W * f, h = C.H * f;
+    const ox = C.W / 2 + (v.cx - P.cx) / P.larg * C.W - w / 2, oy = C.H / 2 - (v.cy - P.cy) / P.larg * C.W - h / 2;
+    ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = "high";
+    const placer = (cv, v) => { const f = v.larg / P.larg, w = C.W * f, h = C.H * f;
+      ctx.drawImage(cv, C.W / 2 + (v.cx - P.cx) / P.larg * C.W - w / 2, C.H / 2 - (v.cy - P.cy) / P.larg * C.W - h / 2, w, h); };
+    if (ancien && rendu.recu < rendu.h) placer(toileA, ancien.vue);
+    placer(toile, v);
+    const pr = rendu.recu / rendu.h; barre.style.width = (100 * pr) + "%"; barre.style.opacity = pr >= 1 && !rendu.apercu ? 0 : 1;
+  }
+});
+changerFractale();
+</script>
+<script src="mobile.js"></script>
+</body>
+</html>
