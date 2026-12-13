@@ -29,12 +29,24 @@ ul.evts li { cursor: pointer; } ul.evts li:hover { color: #ffe27a; }
 #carteVisite .nav span { margin-right: auto; font-size: 12px; color: #9fb4cc; }
 #carteVisite button { background: #1f2c3e; color: #e8eef6; border: 1px solid #3b5170; border-radius: 6px; padding: 4px 12px; cursor: pointer; font: inherit; font-size: 13px; }
 #carteVisite button.pri { background: #c9a227; color: #111; border-color: #c9a227; font-weight: 700; }
+#carteVisite.seance { width: min(860px, 94%); background: rgba(4,8,18,0.82); border-color: rgba(140,180,255,0.35); }
+#carteVisite .chap { font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; color: #8fb2ff; }
+#carteVisite.seance h4 { font-size: 18px; margin: 2px 0 6px; }
+#carteVisite.seance .txt { font-size: 15.5px; line-height: 1.6; }
+#carteVisite .barre { height: 3px; background: rgba(255,255,255,0.12); border-radius: 2px; margin-top: 10px; overflow: hidden; }
+#carteVisite .barre i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #8fb2ff, #ffe27a); }
+#carteVisite.seance .nav button { padding: 4px 10px; }
+.grosBouton { display: block; width: 100%; margin: 4px 0 8px; padding: 10px; font: inherit; font-weight: 700; font-size: 14.5px; cursor: pointer; border-radius: 10px;
+  border: 1px solid #c9a227; background: linear-gradient(135deg, #2a2156, #13284a); color: #ffe27a; }
+.grosBouton:hover { filter: brightness(1.2); }
+.menuAstres { width: 100%; margin-top: 6px; font: inherit; background: #10161f; color: #e8eef6; border: 1px solid #2c3a4c; border-radius: 6px; padding: 5px 6px; }
 </style>
 </head>
 <body>
 <script src="complements.js"></script>
 <script src="planetarium/donnees.js"></script>
 <script src="planetarium/astro.js"></script>
+<script src="planetarium/musique.js"></script>
 <script>
 "use strict";
 const C = Cadre("Planétarium de Caen", "Planétarium");
@@ -49,7 +61,7 @@ const S = {
   lignes: true, nomsCons: true, limites: false, nomsEt: true, messier: true, nomsMes: true, planetes: true, voieLactee: true,
   gEq: false, gHz: false, ecl: false, eqC: false, meridien: false, cardinaux: true, trainees: false, luneGrande: false,
   sel: null, suivre: false,
-  orbYaw: -35, orbPitch: 22, orbZoom: 1, cielTourne: true
+  orbYaw: -35, orbPitch: 22, orbZoom: 1, cielTourne: true, musique: false, volMusique: 0.5
 };
 const VITESSES = [[0, "⏸ Pause"], [1, "Temps réel"], [60, "1 min/s"], [600, "10 min/s"], [3600, "1 h/s"], [21600, "6 h/s"],
   ["j1", "Sauts d'un jour sidéral (étoiles fixes)"], ["j2", "Sauts d'un jour (même heure)"], ["j3", "Sauts d'une semaine (même heure)"], ["j4", "Sauts de 7 jours sidéraux (étoiles fixes)"]];
@@ -315,11 +327,26 @@ function dessinerSolVue() {
     const d = SC.H(o.v); if (S.sol && d[2] < 0) continue; const p = proj(d, true); if (!p) continue;
     const t = o.type, galaxie = /^(g|gg|s|s0|sd|i|e)/.test(t) && t !== "gc", amas = t === "oc" || t === "gc";
     const taille = Math.max(5, Math.min(40, parseFloat(o.dim) / 60 * ppd || 5));
+    const tReel = (parseFloat(o.dim) || 3) / 60 * ppd, nuitF = Math.max(0, 1 - lumC * 3) * (S.lieu === "campagne" ? 1 : S.lieu === "banlieue" ? 0.5 : 0.15);
+    if (tReel > 5 && nuitF > 0) {
+      const nebu = /^(en|bn|sfr|snr)$/.test(t), plan = t === "pn", amasG = t === "gc", coul = galaxie ? "255,236,205" : nebu ? "255,105,140" : plan ? "110,235,215" : amasG ? "255,232,190" : o.id === "M45" ? "140,180,255" : null;
+      if (coul) {
+        const R = tReel * (amasG ? 0.35 : 0.5), al = Math.min(0.55, Math.max(0.12, 0.09 * (11.5 - o.mag))) * nuitF;
+        ctx.save(); ctx.globalCompositeOperation = "lighter"; ctx.translate(p[0], p[1]); ctx.rotate(galaxie ? -0.6 : 0); ctx.scale(1, galaxie ? 0.38 : 1);
+        const g = ctx.createRadialGradient(0, 0, 0, 0, 0, R);
+        g.addColorStop(0, "rgba(" + coul + "," + al + ")"); g.addColorStop(galaxie ? 0.12 : 0.35, "rgba(" + coul + "," + al * 0.45 + ")"); g.addColorStop(1, "rgba(" + coul + ",0)");
+        ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 0, R, 0, 7); ctx.fill();
+        if (nebu && o.id === "M42") { const g2 = ctx.createRadialGradient(R * 0.1, -R * 0.1, 0, 0, 0, R * 0.45); g2.addColorStop(0, "rgba(140,220,255," + al * 0.8 + ")"); g2.addColorStop(1, "rgba(140,220,255,0)"); ctx.fillStyle = g2; ctx.beginPath(); ctx.arc(0, 0, R * 0.5, 0, 7); ctx.fill(); }
+        ctx.restore();
+      }
+    }
+    ctx.globalAlpha = tReel > 30 ? 0.35 : 1;
     ctx.strokeStyle = galaxie ? "rgba(255,140,170,0.85)" : amas ? "rgba(255,230,130,0.85)" : "rgba(120,255,200,0.85)"; ctx.lineWidth = 1.2;
     if (galaxie) { ctx.beginPath(); ctx.ellipse(p[0], p[1], taille, taille * 0.45, -0.5, 0, 2 * Math.PI); ctx.stroke(); }
     else if (t === "gc") { ctx.beginPath(); ctx.arc(p[0], p[1], taille * 0.6, 0, 2 * Math.PI); ctx.moveTo(p[0] - taille * 0.6, p[1]); ctx.lineTo(p[0] + taille * 0.6, p[1]); ctx.moveTo(p[0], p[1] - taille * 0.6); ctx.lineTo(p[0], p[1] + taille * 0.6); ctx.stroke(); }
     else if (t === "oc") { ctx.setLineDash([2, 2]); ctx.beginPath(); ctx.arc(p[0], p[1], taille * 0.6, 0, 2 * Math.PI); ctx.stroke(); ctx.setLineDash([]); }
     else { ctx.strokeRect(p[0] - taille * 0.5, p[1] - taille * 0.5, taille, taille); }
+    ctx.globalAlpha = 1;
     if (S.nomsMes && (o.fr || S.fov < 60)) texte(o.id + (o.fr && S.fov < 120 ? " " + o.fr[0] : ""), p[0] + taille * 0.6 + 3, p[1] + 9, "rgba(255,200,215,0.85)", "left", 10.5);
     cibles.push({ x: p[0], y: p[1], r: Math.max(8, taille), o: { genre: "mes", o }, prio: 3 });
   }
@@ -329,6 +356,7 @@ function dessinerSolVue() {
     let m = pl.info.mag; if (S.atmos && d[2] > 0) m += 0.25 * (1 / (d[2] + 0.025) - 1);
     const p = proj(d, true); if (!p) continue;
     const visible = m < mlim + 1;
+    if (!visible && S.atmos && lumC > 0.3) continue;
     const rReel = Math.atan(A.RAYONS[pl.k] / (pl.info.d * A.UA)) * R2D * ppd;
     const rr = Math.max(rReel, visible ? 2.5 + Math.max(0, 2 - m * 0.5) : 2);
     ctx.save(); ctx.globalCompositeOperation = "lighter";
@@ -350,9 +378,10 @@ function dessinerSolVue() {
   if (S.eqC || S.gEq) { const p = proj(SC.H([0, 0, 1])); if (p) { ctx.strokeStyle = "rgba(140,180,255,0.9)"; ctx.beginPath(); ctx.arc(p[0], p[1], 5, 0, 7); ctx.stroke(); texte("pôle nord céleste", p[0] + 8, p[1] + 12, "rgba(140,180,255,0.95)", "left", 10.5); } }
   const z = proj([0, 0, 1]); if (z && (S.gHz || S.meridien)) texte("zénith", z[0] + 6, z[1], "rgba(150,230,160,0.9)", "left", 10.5);
   // sélection
-  if (S.sel) { const p = posSel(); if (p) { ctx.strokeStyle = "#ffe27a"; ctx.lineWidth = 1.6; const r = 14; ctx.beginPath(); for (let k = 0; k < 4; k++) { const a = k * Math.PI / 2; ctx.moveTo(p[0] + (r + 2) * Math.cos(a), p[1] + (r + 2) * Math.sin(a)); ctx.lineTo(p[0] + (r + 9) * Math.cos(a), p[1] + (r + 9) * Math.sin(a)); } ctx.stroke(); } }
+  if (S.sel) { const ds = dirSel(), p = posSel(); if (ds && ds[2] < -0.005 && S.sol) { const q = proj(dirAzAlt((Math.atan2(ds[0], ds[1]) * R2D + 360) % 360, 3)); if (q) texte("▼ " + nomSel() + " est sous l'horizon", q[0], q[1] - 6, "#ffe27a", "center", 13, true); } if (p) { ctx.strokeStyle = "#ffe27a"; ctx.lineWidth = 1.6; const r = 14; ctx.beginPath(); for (let k = 0; k < 4; k++) { const a = k * Math.PI / 2; ctx.moveTo(p[0] + (r + 2) * Math.cos(a), p[1] + (r + 2) * Math.sin(a)); ctx.lineTo(p[0] + (r + 9) * Math.cos(a), p[1] + (r + 9) * Math.sin(a)); } ctx.stroke(); } }
   // annotations de la visite
   if (VIS && VIS.dessin) VIS.dessin();
+  if (SH.actif && SH.dessin) SH.dessin();
 }
 function dessinerLune(p, r, d) {
   const L = SC.lune, s = proj(SC.sol);
@@ -376,6 +405,23 @@ function dessinerLune(p, r, d) {
   ctx.globalCompositeOperation = "multiply"; ctx.fillStyle = "rgba(120,120,130,0.35)";
   for (const [x, y, rr] of [[-0.25, -0.3, 0.22], [0.1, -0.35, 0.18], [0.25, 0.05, 0.2], [-0.15, 0.25, 0.15], [-0.4, 0.05, 0.12]]) { ctx.beginPath(); ctx.arc(x * r, y * r, rr * r, 0, 7); ctx.fill(); }
   ctx.restore();
+  // ombre et pénombre de la Terre (éclipse de Lune): géométrie géocentrique
+  const lg = A.lune(SC.J), gm = A.norm(SC.H(lg.eq)), anti = [-SC.sol[0], -SC.sol[1], -SC.sol[2]], sep = A.anglEntre(gm, anti);
+  const piM = Math.asin(6378.14 / lg.dist) * R2D, sS = 0.2666, rU = 1.02 * (piM - sS + 0.0024), rP = 1.02 * (piM + sS + 0.0024), rMoon = Math.atan(1737.4 / lg.dist) * R2D;
+  if (sep < rP + rMoon + 0.05) {
+    const pg = proj(gm), pa = proj(anti);
+    if (pg && pa) {
+      const ppd = pixParDeg(), kk = r / (rMoon * ppd), cx0 = p[0] + (pa[0] - pg[0]) * kk, cy0 = p[1] + (pa[1] - pg[1]) * kk, RU = rU * ppd * kk, RP = rP * ppd * kk;
+      ctx.save(); ctx.beginPath(); ctx.arc(p[0], p[1], r, 0, 7); ctx.clip();
+      const g = ctx.createRadialGradient(cx0, cy0, RU, cx0, cy0, RP);
+      g.addColorStop(0, "rgba(0,0,0,0.55)"); g.addColorStop(1, "rgba(0,0,0,0)");
+      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx0, cy0, RP, 0, 7); ctx.fill();
+      const gu = ctx.createRadialGradient(cx0, cy0, 0, cx0, cy0, RU);
+      gu.addColorStop(0, "rgba(70,14,6,0.97)"); gu.addColorStop(0.85, "rgba(120,36,14,0.93)"); gu.addColorStop(1, "rgba(150,60,30,0.85)");
+      ctx.fillStyle = gu; ctx.beginPath(); ctx.arc(cx0, cy0, RU, 0, 7); ctx.fill();
+      ctx.restore();
+    }
+  }
 }
 function dessinerSaturne(p, r, d) {
   // anneaux: pôle de Saturne (AD 40,59°, Déc 83,54°)
@@ -403,6 +449,8 @@ function dirSel(o) {
   if (o.genre === "lune") return SC.lune.d;
   return null;
 }
+function nomSel() { const o = S.sel; if (!o) return ""; if (o.genre === "etoile") return (o.e.nom && o.e.nom[0]) || "l'étoile"; if (o.genre === "mes") return o.o.id; if (o.genre === "cons") return CONS[o.k].fr;
+  if (o.genre === "planete") return PLANETES.find(x => x[0] === o.pl.k)[1]; return o.genre === "soleil" ? "le Soleil" : "la Lune"; }
 function posSel() { const d = dirSel(); return d ? proj(d, true) : null; }
 
 // =================================================================== vue: sphère céleste vue de l'extérieur
@@ -463,6 +511,7 @@ function dessinerSphere() {
   // latitude
   texte("Latitude de Caen: 49,2° N. Le pôle céleste est à 49,2° au-dessus de l'horizon nord.", 16, C.H - 22, "rgba(200,215,235,0.85)", "left", 12);
   if (VIS && VIS.dessin) VIS.dessin();
+  if (SH.actif && SH.dessin) SH.dessin();
 }
 
 // =================================================================== HUD
@@ -480,17 +529,26 @@ function majHud() {
     "Caen · temps sidéral local " + Math.floor(lst) + " h " + pad(Math.floor((lst % 1) * 60)) + "<br>" +
     "Soleil: " + C.fr(SC.hSol, 1) + "° (" + etatCiel(SC.hSol) + ")<br>" +
     "Lune: " + phase + ", éclairée à " + Math.round(L.frac * 100) + " %" +
-    (S.vue === "sol" ? "<br>Vers " + nomAz(S.az) + ", hauteur " + Math.round(S.alt) + "°, champ " + Math.round(S.fov) + "°" : "");
+    (S.vue === "sol" ? "<br>Vers " + nomAz(S.az) + ", hauteur " + Math.round(S.alt) + "°, champ " + (S.fov < 2 ? C.fr(S.fov * 60, 0) + "′" : Math.round(S.fov) + "°") : "");
 }
 function nomAz(a) { return ["le nord", "le nord-est", "l'est", "le sud-est", "le sud", "le sud-ouest", "l'ouest", "le nord-ouest"][Math.round(((a % 360) + 360) % 360 / 45) % 8]; }
 
 // =================================================================== panneau
 C.note(C.pan, "Le ciel réel vu de Caen (49,2° N, 0,4° O) à la date et à l'heure choisies: 5 000 étoiles, 88 constellations, objets de Messier, Soleil, Lune et planètes calculés.");
 const sV = C.section("Visite guidée");
+const bSeance = C.el("button", { class: "grosBouton", text: "★ Séance de planétarium (15 min)", onclick: () => lancerSeance() }, sV);
+C.note(sV, "Spectacle commenté qui se déroule tout seul, en plein écran, avec musique et voix (désactivables). Ou des visites courtes, étape par étape:");
 const bV = C.boutons(sV);
 const THEMES = [["diurne", "Mouvement diurne"], ["saisons", "Saisons et écliptique"], ["lune", "Lune, planètes, éclipses"], ["decouverte", "Le ciel des saisons"]];
 THEMES.forEach(([k, n]) => C.bouton(bV, "▶ " + n, () => lancerVisite(k)));
 
+const sMus = C.section("Ambiance sonore");
+const bM = C.boutons(sMus);
+const bMus = C.bouton(bM, "♪ Musique douce", () => basculerMusique());
+function majBoutonMusique() { bMus.textContent = S.musique ? "♪ Couper la musique" : "♪ Musique douce"; bMus.classList.toggle("actif", S.musique); }
+function basculerMusique() { S.musique = !S.musique; S.musiqueCoupee = !S.musique; if (S.musique) { MUSIQUE.volume(S.volMusique); MUSIQUE.demarrer(); } else MUSIQUE.arreter(); majBoutonMusique(); }
+C.curseur(sMus, "Volume", S, "volMusique", 0, 1, 0.05, v => Math.round(v * 100) + " %", () => MUSIQUE.volume(S.volMusique));
+C.note(sMus, "Musique d'ambiance originale, créée en direct par le navigateur.");
 const sVue = C.section("Vue");
 const rVue = C.radios(sVue, [["sol", "Ciel vu depuis Caen"], ["sphere", "Sphère céleste vue de l'extérieur"]], S, "vue", () => { cleTr = ""; });
 const bVue = C.boutons(sVue);
@@ -523,6 +581,18 @@ ETOILES.forEach(e => { if (e.nom && e.nom[0]) INDEX.push([e.nom[0], { genre: "et
 MESSIER.forEach(o => INDEX.push([o.id + (o.fr ? " — " + o.fr[0] : o.alt ? " — " + o.alt : ""), { genre: "mes", o }]));
 for (const k in CONS) INDEX.push([CONS[k].fr + " (constellation)", { genre: "cons", k }]);
 INDEX.forEach(([n]) => C.el("option", { value: n }, dl));
+const menuA = C.el("select", { class: "menuAstres" }, sR);
+C.el("option", { value: "", text: "— Choisir un astre ou un objet du ciel —" }, menuA);
+const MENU = [];
+function groupe(titre, liste) { const g = C.el("optgroup", { label: titre }, menuA); liste.forEach(([n, o]) => { if (!o) return; C.el("option", { value: MENU.length, text: n }, g); MENU.push(o); }); }
+groupe("Système solaire", [["Soleil", { genre: "soleil" }], ["Lune", { genre: "lune" }]].concat(PLANETES.map(([k, n]) => [n, { genre: "planete", pl: { k } }])));
+groupe("Étoiles remarquables", ["Sirius", "Arcturus", "Véga", "Capella", "Rigel", "Procyon", "Bételgeuse", "Altaïr", "Aldébaran", "Spica", "Antarès", "Pollux", "Castor", "Deneb", "Régulus", "Polaire", "Fomalhaut", "Bellatrix", "Dubhe", "Mizar", "Alcor", "Algol", "Albireo", "Mirfak"]
+  .map(n => { const e = ETOILES.find(x => x.nom && x.nom[0] === n); return [n + (e ? " (" + CONS[e.nom[2]].fr + ")" : ""), e ? { genre: "etoile", e } : null]; }));
+groupe("Constellations", ["UMa", "UMi", "Cas", "Cep", "Dra", "Ori", "Tau", "Gem", "CMa", "CMi", "Aur", "Per", "And", "Peg", "Cyg", "Lyr", "Aql", "Her", "Boo", "CrB", "Leo", "Vir", "Sco", "Sgr", "Cnc", "Psc", "Ari", "Cru"]
+  .map(k => [CONS[k].fr, { genre: "cons", k }]));
+groupe("Ciel profond", ["M31", "M33", "M42", "M45", "M44", "M35", "M13", "M92", "M57", "M27", "M1", "M8", "M16", "M20", "M51", "M81", "M82", "M101", "M104", "M87", "M97", "M64"]
+  .map(id => { const o = MESSIER.find(m => m.id === id); return o ? [id + " — " + (o.fr ? o.fr[0] : o.alt || id), { genre: "mes", o }] : ["", null]; }));
+menuA.addEventListener("change", () => { const o = MENU[+menuA.value]; if (o) { if (SH.actif) finSeance(); selectionner(o); centrer(); } });
 inR.addEventListener("change", () => { const t = inR.value.toLowerCase(); const r = INDEX.find(([n]) => n.toLowerCase() === t) || INDEX.find(([n]) => n.toLowerCase().startsWith(t)); if (r) { selectionner(r[1]); centrer(); } });
 
 const sF = C.section("Astre sélectionné");
@@ -571,8 +641,11 @@ C.note(C.pan, "Données: catalogue Hipparcos et tracés des constellations d'apr
 
 // =================================================================== sélection et fiche
 function selectionner(o) { S.sel = o; S.suivre = false; afficherFiche(); }
-function centrer() { const d = dirSel(); if (!d) return; S.vue = "sol"; rVue.fixer("sol"); S.az = (Math.atan2(d[0], d[1]) * R2D + 360) % 360; S.alt = Math.asin(d[2]) * R2D; if (S.fov > 60) S.fov = 60; }
-function fmtDist(al) { return al >= 1e6 ? C.fr(al / 1e6, 1) + " millions d'années-lumière" : al >= 1e4 ? Math.round(al).toLocaleString("fr-FR") + " années-lumière" : C.fr(al, al < 100 ? 1 : 0) + " années-lumière"; }
+function hVue(d) { const h = Math.asin(d[2]) * R2D; return S.refr && S.atmos && h > -2 && h < 30 ? h + A.refraction(h) : h; }
+function centrerDirect(f) { calculer(); VOL = null; const d = dirSel(); if (!d) return; S.vue = "sol"; rVue.fixer("sol"); S.az = (Math.atan2(d[0], d[1]) * R2D + 360) % 360; S.alt = hVue(d); S.fov = f; }
+function centrer() { calculer(); const d = dirSel(); if (!d) return; S.vue = "sol"; rVue.fixer("sol"); const h = hVue(d), f = S.sel && S.sel.genre === "cons" ? 90 : Math.min(S.fov, 60);
+  vol({ az: (Math.atan2(d[0], d[1]) * R2D + 360) % 360, alt: h < 0 && S.sol ? f / 2 - 12 : h, fov: f }, 2); }
+function fmtDist(al) { return al >= 1e6 ? C.fr(al / 1e6, 1) + " millions d'années-lumière" : al >= 1e4 ? Math.round(al).toLocaleString("fr-FR") + " années-lumière" : C.fr(al, al < 100 && Math.abs(al - Math.round(al)) > 0.05 ? 1 : 0) + " années-lumière"; }
 function radecTxt(v) { const [ra, dec] = A.versRaDec(v); const h = ra / 15; return Math.floor(h) + " h " + pad(Math.floor((h % 1) * 60)) + " min, " + (dec >= 0 ? "+" : "−") + C.fr(Math.abs(dec), 1) + "°"; }
 function horTxt(d) { return "azimut " + Math.round((Math.atan2(d[0], d[1]) * R2D + 360) % 360) + "°, hauteur " + C.fr(Math.asin(d[2]) * R2D, 1) + "°"; }
 function leverTxt(fn) {
@@ -673,7 +746,7 @@ function majEvenements() {
     boxE.innerHTML = "";
     const ul = C.el("ul", { class: "evts" }, boxE);
     L.slice(0, 14).forEach(e => { const d = jdVersDate(e.J); const li = C.el("li", { html: "<b>" + d.getDate() + " " + MOIS[d.getMonth()] + " " + d.getFullYear() + ", " + fmtHeure(d) + "</b> — " + e.t }, ul); if (e.ecl && e.vis) li.style.color = "#ffe27a";
-      li.addEventListener("click", () => { S.date = d; S.vitesse = 0; selV.value = 0; S.vue = "sol"; rVue.fixer("sol"); if (e.ecl) { selectionner(e.lune ? { genre: "lune" } : { genre: "soleil" }); calculer(); centrer(); S.fov = 5; S.atmos = true; } }); });
+      li.addEventListener("click", () => { S.date = d; S.vitesse = 0; selV.value = 0; S.vue = "sol"; rVue.fixer("sol"); if (e.ecl) { selectionner(e.lune ? { genre: "lune" } : { genre: "soleil" }); centrerDirect(5); S.atmos = true; } }); });
   }, 30);
 }
 
@@ -683,7 +756,7 @@ C.pointeur({
   bas: (x, y, e) => { glisse = { x, y, az: S.az, alt: S.alt, yaw: S.orbYaw, pit: S.orbPitch, bouge: false }; },
   glisse: (x, y) => {
     if (!glisse) return; const dx = x - glisse.x, dy = y - glisse.y; if (Math.hypot(dx, dy) > 3) glisse.bouge = true;
-    if (S.vue === "sol") { const k = S.fov / Math.min(C.W, C.H); S.az = (glisse.az - dx * k + 360) % 360; S.alt = Math.max(-89, Math.min(89.9, glisse.alt + dy * k)); S.suivre = false; }
+    if (S.vue === "sol") { VOL = null; const k = S.fov / Math.min(C.W, C.H); S.az = (glisse.az - dx * k + 360) % 360; S.alt = Math.max(-89, Math.min(89.9, glisse.alt + dy * k)); S.suivre = false; }
     else { S.orbYaw = glisse.yaw - dx * 0.4; S.orbPitch = Math.max(-80, Math.min(85, glisse.pit + dy * 0.4)); }
   },
   haut: (x, y) => {
@@ -694,7 +767,9 @@ C.pointeur({
 });
 window.addEventListener("keydown", e => {
   if (e.target.tagName === "INPUT" || e.target.tagName === "SELECT") return;
-  if (e.key === " ") { e.preventDefault(); S.vitesse = S.vitesse ? 0 : 1; selV.value = S.vitesse; }
+  if (e.key === " ") { e.preventDefault(); if (SH.actif) { pauseSeance(); return; } S.vitesse = S.vitesse ? 0 : 1; selV.value = S.vitesse; }
+  if (SH.actif && e.key === "ArrowRight") { SH.pause = false; etapeSeance(SH.i + 1); return; }
+  if (SH.actif && e.key === "ArrowLeft") { SH.pause = false; etapeSeance(SH.i - 1, true); return; }
   if (e.key === "+") { e.preventDefault(); dec(SAUTS.j1); }
   if (e.key === "f" || e.key === "F") C.pleinEcran();
   if (e.key === "ArrowRight" && VIS) etapeVisite(VIS.i + 1);
@@ -705,7 +780,7 @@ window.addEventListener("keydown", e => {
 // =================================================================== visite guidée
 function cadrer(o) { Object.assign(S, o); if (o.vue) rVue.fixer(o.vue); if (o.vitesse !== undefined) selV.value = o.vitesse; cleTr = ""; synchroCases(); }
 function synchroCases() { for (const k in CASES) { const i = CASES[k] && (CASES[k].tagName === "INPUT" ? CASES[k] : CASES[k].querySelector && CASES[k].querySelector("input")); if (i) i.checked = !!S[k]; } selLieu.value = S.lieu; }
-const ann = (d, t, coul) => { const p = proj(d, true); if (p) { ctx.strokeStyle = coul || "#ffe27a"; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(p[0], p[1], 18, 0, 7); ctx.stroke(); texte(t, p[0] + 22, p[1] + 16, coul || "#ffe27a", "left", 13, true); } };
+const ann = (d, t, coul) => { const p = proj(d, true); if (p) { ctx.strokeStyle = coul || "#ffe27a"; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(p[0], p[1], 18, 0, 7); ctx.stroke(); if (t) texte(t, p[0] + 22, p[1] + 16, coul || "#ffe27a", "left", 13, true); } };
 const etDir = nom => { const e = ETOILES.find(x => x.nom && x.nom[0] === nom); return e ? SC.H(e.v) : null; };
 const dateDe = (y, m, j, h, mi) => new Date(y, m - 1, j, h, mi || 0);
 const VISITES = {
@@ -751,7 +826,7 @@ const VISITES = {
     { t: "Éclipse de Lune du 28 août 2026", x: "À l'aube du 28 août 2026, la pleine Lune traverse l'ombre de la Terre: éclipse partielle, visible de Caen bas vers l'ouest-sud-ouest avant le coucher de la Lune. Une éclipse de Lune n'est possible qu'à la pleine lune, quand la Lune passe près d'un nœud de son orbite.",
       r: () => { cadrer({ vue: "sol", atmos: true, sol: true, date: new Date(Date.UTC(2026, 7, 28, 4, 13)), vitesse: 0, az: 240, alt: 10, fov: 60, luneGrande: false }); selectionner({ genre: "lune" }); centrer(); } },
     { t: "Éclipse de Soleil du 12 août 2026", x: "Le 12 août 2026 en fin de journée, l'éclipse est totale en Espagne et partielle à Caen, où la Lune cache l'essentiel du disque solaire avant le coucher du Soleil. Ici, le Soleil et la Lune sont montrés à leur taille réelle (champ de 3°). <b>Ne jamais regarder le Soleil sans filtre spécial.</b>",
-      r: () => { cadrer({ date: new Date(Date.UTC(2026, 7, 12, 18, 15)), vitesse: 0, atmos: true, sol: true, luneGrande: false }); selectionner({ genre: "soleil" }); centrer(); S.fov = 3; } },
+      r: () => { cadrer({ date: new Date(Date.UTC(2026, 7, 12, 18, 15)), vitesse: 0, atmos: true, sol: true, luneGrande: false }); selectionner({ genre: "soleil" }); centrerDirect(3); } },
     { t: "Les prochains événements", x: "La rubrique « Événements à venir » du panneau calcule les prochaines phases de la Lune, les équinoxes et solstices, et les éclipses avec leur visibilité depuis Caen. Cliquez sur un événement pour vous y rendre.",
       r: () => { cadrer({ date: new Date(), vitesse: 1, fov: 100, az: 180, alt: 30 }); majEvenements(); } }
   ],
@@ -782,7 +857,7 @@ function dessinerTraceMars() {
   if (SC.J > A.jd(dateDe(2027, 6, 1, 0)) && S.vitesse) { S.vitesse = 0; selV.value = 0; }
 }
 function centrerSur(d) { S.az = (Math.atan2(d[0], d[1]) * R2D + 360) % 360; S.alt = Math.asin(d[2]) * R2D; S.fov = 50; }
-function lancerVisite(theme) { VIS = { theme, i: 0, dessin: null }; etapeVisite(0); }
+function lancerVisite(theme) { if (SH.actif) finSeance(); VIS = { theme, i: 0, dessin: null }; etapeVisite(0); }
 function etapeVisite(i) {
   const L = VISITES[VIS.theme]; if (i < 0 || i >= L.length) { if (i >= L.length) finVisite(); return; }
   VIS.i = i; const e = L[i]; e.r(); VIS.dessin = e.dessin || null;
@@ -796,6 +871,283 @@ function etapeVisite(i) {
 }
 function finVisite() { VIS = null; carteVisite.style.display = "none"; traceMars = []; }
 
+// =================================================================== séance de planétarium (spectacle automatique d'environ 15 minutes)
+const etHip = id => ETOILES.find(e => e.id === id);
+const dirHip = id => { const e = etHip(id); return e ? SC.H(e.v) : null; };
+function hauteurSoleil(date) { const J = A.jd(date), R = A.repere(J); return Math.asin(A.norm(A.mulMV(R.M, A.soleil(J).eq))[2]) * R2D; }
+function soirDe(jour) {
+  const d = new Date(jour); d.setHours(15, 0, 0, 0);
+  let coucher = null, nuit = null;
+  for (let k = 0; k < 120 && !nuit; k++) { const t = new Date(d.getTime() + k * 5 * 60e3), h = hauteurSoleil(t); if (!coucher && h < -0.83) coucher = t; if (coucher && h < -15) nuit = t; }
+  return { coucher: coucher || dateDe(jour.getFullYear(), jour.getMonth() + 1, jour.getDate(), 18), nuit: nuit || dateDe(jour.getFullYear(), jour.getMonth() + 1, jour.getDate(), 21) };
+}
+const plus = (d, min) => new Date(d.getTime() + min * 60e3);
+const azDe = d => (Math.atan2(d[0], d[1]) * R2D + 360) % 360;
+const hDe = d => { const h = Math.asin(d[2]) * R2D; return S.refr && S.atmos && h > -2 && h < 30 ? h + A.refraction(h) : h; };
+const dirTexte = d => { const a = azDe(d); return ["au nord", "au nord-est", "à l'est", "au sud-est", "au sud", "au sud-ouest", "à l'ouest", "au nord-ouest"][Math.round(a / 45) % 8]; };
+const hauteurTexte = h => h > 60 ? "très haut dans le ciel" : h > 30 ? "à mi-hauteur" : h > 12 ? "assez bas" : "bas sur l'horizon";
+const nbFr = n => n.toLocaleString("fr-FR");
+// vol de caméra
+let VOL = null;
+function vol(c, duree) {
+  if (S.vue !== "sol") { Object.assign(S, c); return; }
+  VOL = { a0: S.az, h0: S.alt, f0: S.fov, a1: c.az == null ? S.az : c.az, h1: c.alt == null ? S.alt : c.alt, f1: c.fov == null ? S.fov : c.fov, t: 0, d: duree || 3 };
+  let da = ((VOL.a1 - VOL.a0 + 540) % 360) - 180; if (c.tour) da += 360 * c.tour; VOL.da = da;
+}
+function volVers(d, fov, dh, duree) { vol({ az: azDe(d), alt: Math.max(hDe(d) + (dh || 0), S.sol ? Math.min(hDe(d), (fov || S.fov) / 4 - 8) : -90), fov }, duree); }
+function majVol(dt) {
+  if (!VOL) return; VOL.t += dt; const u = Math.min(1, VOL.t / VOL.d), s = u * u * (3 - 2 * u);
+  S.az = (VOL.a0 + VOL.da * s + 360) % 360; S.alt = VOL.h0 + (VOL.h1 - VOL.h0) * s; S.fov = Math.exp(Math.log(VOL.f0) + (Math.log(VOL.f1) - Math.log(VOL.f0)) * s);
+  if (u >= 1) VOL = null;
+}
+// fondu au noir lors des sauts dans le temps
+const FONDU = { a: 0, cible: 0, ensuite: null };
+// annotations
+function ligneFleche(p, q, coul) { ctx.strokeStyle = coul; ctx.fillStyle = coul; ctx.lineWidth = 2; ctx.setLineDash([7, 5]); ctx.beginPath(); ctx.moveTo(p[0], p[1]); ctx.lineTo(q[0], q[1]); ctx.stroke(); ctx.setLineDash([]); const a = Math.atan2(q[1] - p[1], q[0] - p[0]); ctx.beginPath(); ctx.moveTo(q[0], q[1]); ctx.lineTo(q[0] - 12 * Math.cos(a - 0.4), q[1] - 12 * Math.sin(a - 0.4)); ctx.lineTo(q[0] - 12 * Math.cos(a + 0.4), q[1] - 12 * Math.sin(a + 0.4)); ctx.fill(); }
+function polygone(noms, ferme, coul) { const n = noms.map(x => typeof x === "number" ? dirHip(x) : etDir(x)).filter(Boolean).map(d => proj(d, true)).filter(Boolean); if (n.length < 2) return; ctx.strokeStyle = coul || "rgba(255,226,122,0.85)"; ctx.lineWidth = 2; ctx.setLineDash([6, 5]); ctx.beginPath(); n.forEach((p, i) => i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1])); if (ferme) ctx.closePath(); ctx.stroke(); ctx.setLineDash([]); }
+const reinit = { vue: "sol", atmos: true, sol: true, refr: true, lieu: "campagne", lignes: true, nomsCons: true, limites: false, nomsEt: true, messier: true, nomsMes: true, planetes: true, voieLactee: true,
+  gEq: false, gHz: false, ecl: false, eqC: false, meridien: false, cardinaux: true, trainees: false, luneGrande: false, suivre: false };
+let SOIR = null;
+const SEANCE = [
+  // ------------------------------------------------ I. Ce soir à Caen
+  { ch: "Ce soir à Caen", t: "Bienvenue", f: 1, min: 20,
+    r: () => { cadrer(Object.assign({}, reinit, { date: plus(SOIR.coucher, -22), vitesse: 90 })); S.sel = null; afficherFiche(); calculer(); const a = azDe(SC.sol); S.az = a; S.alt = 12; S.fov = 110; },
+    x: () => "Bienvenue au planétarium de Caen. Nous sommes le " + fmtDate(SOIR.coucher) + ", et le Soleil se couche ce soir à " + fmtHeure(SOIR.coucher) + ", " + dirTexte(SC.sol) + ". Installez-vous confortablement: nous allons regarder la nuit tomber, puis voyager dans le ciel au fil des heures, des saisons et des années." },
+  { ch: "Ce soir à Caen", t: "La ceinture de Vénus", min: 18,
+    r: () => { S.vitesse = 120; selV.value = 120; calculer(); vol({ az: (azDe(SC.sol) + 180) % 360, alt: 14, fov: 120 }, 6); },
+    x: () => "Le Soleil est passé sous l'horizon. Tournons-nous vers l'est, à l'opposé: une bande rosée surmonte une bande gris-bleu. C'est la <b>ceinture de Vénus</b>, éclairée par le Soleil couchant, au-dessus de l'<b>ombre de la Terre</b> projetée sur l'atmosphère." },
+  { ch: "Ce soir à Caen", t: "Les trois crépuscules", min: 20,
+    r: () => { S.vitesse = 180; selV.value = 180; calculer(); vol({ az: (azDe(SC.sol) + 40) % 360, alt: 25, fov: 130 }, 6); },
+    x: () => "Le ciel reste clair, car l'atmosphère diffuse encore la lumière du Soleil caché. On distingue trois crépuscules: <b>civil</b>, jusqu'à ce que le Soleil soit à 6° sous l'horizon, <b>nautique</b> jusqu'à 12°, et <b>astronomique</b> jusqu'à 18°. Les étoiles apparaissent une à une, les plus brillantes d'abord." },
+  { ch: "Ce soir à Caen", t: "Tout le ciel de Caen", f: 1, min: 20,
+    r: () => { cadrer({ date: plus(SOIR.nuit, 25), vitesse: 1 }); selV.value = 1; S.az = 180; S.alt = 89.9; S.fov = 175; },
+    x: () => { calculer(); let n = 0; for (const e of ETOILES) { if (e.mag > 6.0) break; if (SC.H(e.v)[2] > 0.05) n++; } return "La nuit noire est tombée. Voici toute la voûte céleste, telle qu'on la voit couché sur le dos: le zénith au centre, l'horizon sur le bord, le nord en haut et l'est à gauche. Loin des lumières de la ville, on peut voir à l'œil nu environ <b>" + nbFr(Math.round(n / 100) * 100) + " étoiles</b> en même temps."; } },
+  { ch: "Ce soir à Caen", t: "La Lune ce soir", min: 18,
+    r: () => { calculer(); S.sel = { genre: "lune" }; afficherFiche(); const d = SC.lune.d; if (hDe(d) > 2) volVers(d, 30, 0, 5); else vol({ az: azDe(d), alt: 20, fov: 120 }, 5); },
+    x: () => { const L = SC.lune, d = L.d, ph = L.frac < 0.04 ? "presque nouvelle" : L.frac > 0.96 ? "pleine" : (L.croissante ? "croissante" : "décroissante"); const pct = Math.round(L.frac * 100) + " %";
+      if (hDe(d) > 2) return "La Lune est " + ph + ", éclairée à " + pct + ". Elle est " + dirTexte(d) + ", " + hauteurTexte(hDe(d)) + ", à " + nbFr(Math.round(L.dist / 100) * 100) + " km de nous. Sa lumière met à peine plus d'une seconde pour nous parvenir. Sa partie éclairée est toujours tournée vers le Soleil.";
+      const m = new Date(S.date); m.setHours(0, 0, 0, 0); const r = A.leverCoucher(A.jd(m), (J, R) => A.mulMV(transpose(R.M), A.luneHorizontale(J, R).dir));
+      const lev = r.lever && A.jd(S.date) < r.lever ? "Elle se lèvera à " + fmtHeure(jdVersDate(r.lever)) + "." : "Elle est déjà couchée ou se lèvera dans la nuit.";
+      return "La Lune n'est pas visible en ce moment: elle est sous l'horizon. " + lev + " Elle est " + ph + ", éclairée à " + pct + ". Chaque jour, la Lune se lève en moyenne 50 minutes plus tard que la veille, car elle avance sur son orbite autour de la Terre."; } },
+  { ch: "Ce soir à Caen", t: "Les planètes de ce soir", min: 20,
+    r: () => { calculer(); const v = SC.pls.filter(p => hDe(p.d) > 3 && p.info.mag < 5).sort((a, b) => a.info.mag - b.info.mag); SEANCE_VAR.pl = v; if (v.length) { S.sel = { genre: "planete", pl: { k: v[0].k } }; afficherFiche(); volVers(v[0].d, 70, 0, 5); } else vol({ az: 180, alt: 30, fov: 140 }, 5); },
+    x: () => { const v = SEANCE_VAR.pl; if (!v.length) return "Aucune planète brillante n'est au-dessus de l'horizon à cette heure. Les planètes tournent autour du Soleil et se déplacent parmi les étoiles: dans quelques semaines ou quelques mois, d'autres seront visibles le soir. La rubrique de recherche permet de savoir quand elles se lèvent.";
+      return "Ce soir, on peut voir " + v.map(p => "<b>" + p.nom + "</b> " + dirTexte(p.d)).join(", ").replace(/, ([^,]*)$/, " et $1") + ". " + (v.length > 1 ? "Ces planètes ne scintillent presque pas, contrairement aux étoiles. " : "Elle ne scintille presque pas, contrairement aux étoiles. ") + "Le mot planète vient du grec et signifie « astre errant »: elles se déplacent lentement parmi les constellations, toujours près du chemin du Soleil, l'écliptique."; } },
+  { ch: "Ce soir à Caen", t: "Les étoiles les plus brillantes", min: 20,
+    r: () => { calculer(); const v = ETOILES.filter(e => e.nom && e.nom[0] && e.mag < 1.5 && hDe(SC.H(e.v)) > 12).slice(0, 4); SEANCE_VAR.et = v; if (v.length) volVers(SC.H(v[0].v), 100, 0, 5); },
+    d: () => { for (const e of SEANCE_VAR.et || []) ann(SC.H(e.v), e.nom[0]); },
+    x: () => { const v = SEANCE_VAR.et; if (!v.length) return "Ce soir, les étoiles les plus brillantes sont basses sur l'horizon."; const e = v[0], dist = DIST_ET[e.nom[0]];
+      return "Les étoiles les plus brillantes du ciel de ce soir sont " + v.map(x => "<b>" + x.nom[0] + "</b> " + dirTexte(SC.H(x.v))).join(", ").replace(/, ([^,]*)$/, " et $1") + ". " + (dist ? e.nom[0] + " est à " + fmtDist(dist) + ": la lumière qui nous parvient ce soir est partie il y a " + (dist < 100 ? nbFr(Math.round(dist)) + " ans." : "environ " + nbFr(Math.round(dist / 10) * 10) + " ans.") : ""); } },
+  // ------------------------------------------------ II. Se repérer
+  { ch: "Se repérer", t: "La Grande Ourse", min: 20,
+    r: () => { S.sel = { genre: "cons", k: "UMa" }; afficherFiche(); calculer(); volVers(SC.H(CONS.UMa.v), 90, 0, 6); },
+    d: () => { const m = dirHip(53910), du = dirHip(54061), po = dirHip(11767); if (m && du && po) { const p = proj(m, true), q = proj(po, true); if (p && q) ligneFleche(p, q, "rgba(255,226,122,0.9)"); ann(po, "Polaire"); } },
+    x: "Au nord brille la <b>Grande Ourse</b>, avec ses sept étoiles en forme de casserole. Elle sert de repère pour trouver le nord: prolongez d'environ cinq fois la distance entre les deux étoiles du bord de la casserole, Merak et Dubhe, et vous arrivez à l'<b>étoile Polaire</b>." },
+  { ch: "Se repérer", t: "L'étoile Polaire", min: 20,
+    r: () => { const e = ETOILES.find(x => x.id === 11767); S.sel = { genre: "etoile", e }; afficherFiche(); cadrer({ gHz: true }); vol({ az: 0, alt: 35, fov: 100 }, 5); },
+    x: "La Polaire n'est pas très brillante, mais elle est presque exactement dans l'axe de rotation de la Terre: elle indique le <b>nord</b> à moins de 1° près. La grille montre sa hauteur au-dessus de l'horizon: <b>49°</b>, c'est la <b>latitude de Caen</b>. Au pôle Nord, elle serait au zénith; à l'équateur, sur l'horizon." },
+  { ch: "Se repérer", t: "Cassiopée et la Petite Ourse", min: 18,
+    r: () => { cadrer({ gHz: false }); S.sel = { genre: "cons", k: "Cas" }; afficherFiche(); calculer(); vol({ az: 0, alt: 50, fov: 110 }, 4); },
+    x: "De l'autre côté de la Polaire, par rapport à la Grande Ourse, se trouve <b>Cassiopée</b>, en forme de W. La Polaire elle-même est au bout de la queue de la <b>Petite Ourse</b>, une petite casserole faite d'étoiles faibles, peu visible en ville." },
+  { ch: "Se repérer", t: "Azimut et hauteur", min: 22,
+    r: () => { cadrer({ gHz: true }); S.sel = null; afficherFiche(); vol({ az: 0, alt: 20, fov: 120, tour: 1 }, 22); },
+    x: "Faisons un tour d'horizon. Pour repérer un astre, on donne son <b>azimut</b>, l'angle compté sur l'horizon depuis le nord vers l'est, et sa <b>hauteur</b> au-dessus de l'horizon. Ces coordonnées horizontales sont pratiques, mais elles changent sans cesse, car le ciel tourne." },
+  // ------------------------------------------------ III. Le ciel tourne
+  { ch: "Le ciel tourne", t: "Le mouvement diurne", f: 1, min: 20,
+    r: () => { cadrer(Object.assign({}, reinit, { date: SOIR.nuit, vitesse: 1800, atmos: false })); selV.value = 1800; S.az = 0; S.alt = 42; S.fov = 110; },
+    x: "Accélérons le temps: une demi-heure par seconde. Nous avons supprimé l'atmosphère pour suivre les étoiles même de jour. Le ciel tourne d'un bloc autour de la Polaire, d'est en ouest: c'est le <b>mouvement diurne</b>, le reflet de la rotation de la Terre sur elle-même, d'ouest en est." },
+  { ch: "Le ciel tourne", t: "Une pose photographique", min: 20,
+    r: () => { cadrer({ trainees: true, vitesse: 900, nomsEt: false }); selV.value = 900; },
+    x: "Laissons s'accumuler la lumière, comme sur une photographie en pose longue. Chaque étoile trace un arc de cercle centré sur le <b>pôle nord céleste</b>. En une heure, le ciel tourne de 15°: un tour complet en un peu moins de 24 heures." },
+  { ch: "Le ciel tourne", t: "Les étoiles circumpolaires", min: 20,
+    r: () => { cadrer({ trainees: false, vitesse: 3600, nomsEt: true }); selV.value = 3600; vol({ az: 0, alt: 40, fov: 150 }, 4); },
+    x: "Les étoiles proches du pôle, comme celles de la Grande Ourse et de Cassiopée, ne se couchent jamais à Caen: elles sont <b>circumpolaires</b>. C'est le cas de toutes les étoiles situées à moins de 49° du pôle, c'est-à-dire de déclinaison supérieure à 41°." },
+  { ch: "Le ciel tourne", t: "Vers le sud", min: 20,
+    r: () => { cadrer({ meridien: true, eqC: true, vitesse: 2400 }); selV.value = 2400; vol({ az: 180, alt: 25, fov: 130 }, 5); },
+    x: "Face au sud, les étoiles se lèvent à l'est, montent en oblique, culminent plein sud en traversant le <b>méridien</b> (en rose), puis se couchent à l'ouest. Celles qui sont sur l'<b>équateur céleste</b> (en bleu) restent douze heures au-dessus de l'horizon." },
+  { ch: "Le ciel tourne", t: "La sphère céleste", min: 22,
+    r: () => { cadrer({ vue: "sphere", meridien: false, eqC: false, vitesse: 3600, orbYaw: -60, orbPitch: 18, orbZoom: 1 }); selV.value = 3600; SEANCE_VAR.tourne = 6; },
+    x: "Sortons de la sphère céleste pour la regarder de l'extérieur. Le disque vert est l'horizon de Caen, l'axe du monde est incliné de 49° sur l'horizon nord. Toute la sphère tourne autour de cet axe. La trajectoire diurne du Soleil, en orange, est pleine au-dessus de l'horizon, pendant le jour, et en pointillés la nuit." },
+  { ch: "Le ciel tourne", t: "Jour solaire et jour sidéral", f: 1, min: 20,
+    r: () => { SEANCE_VAR.tourne = 0; cadrer({ vue: "sol", date: plus(SOIR.coucher, -100), vitesse: "j1", ecl: true, atmos: false }); calculer(); S.az = azDe(SC.sol); S.alt = 22; S.fov = 100; },
+    d: () => ann(SC.sol, ""),
+    x: "Avançons maintenant par sauts de 23 h 56 min, la durée d'un <b>jour sidéral</b>: les étoiles restent immobiles. Mais le Soleil, lui, se décale chaque jour d'environ 1° vers l'est, le long de l'<b>écliptique</b>. Pour qu'il revienne au même endroit du ciel, il faut 4 minutes de plus: c'est le jour solaire de 24 heures." },
+  // ------------------------------------------------ IV. Le Soleil et les saisons
+  { ch: "Le Soleil et les saisons", t: "Le Soleil parmi les étoiles", f: 1, min: 20,
+    r: () => { cadrer(Object.assign({}, reinit, { atmos: false, sol: false, ecl: true, eqC: true, date: dateDe(2027, 3, 1, 13), vitesse: "j1" })); S.az = 180; S.alt = 30; S.fov = 140; },
+    d: () => ann(SC.sol, ""),
+    x: "Effaçons l'atmosphère et le sol: on voit le Soleil devant les étoiles, en plein jour. Il parcourt en un an le cercle de l'<b>écliptique</b> (en jaune), incliné de 23,4° sur l'<b>équateur céleste</b> (en bleu). Cet angle est l'inclinaison de l'axe de rotation de la Terre sur le plan de son orbite." },
+  { ch: "Le Soleil et les saisons", t: "Le zodiaque", min: 20,
+    r: () => { S.vitesse = "j2"; selV.value = "j2"; },
+    x: "Le long de l'écliptique, le Soleil traverse les constellations du <b>zodiaque</b>, et aussi Ophiuchus, le Serpentaire. À cause de la précession de l'axe de la Terre, les signes astrologiques sont aujourd'hui décalés d'environ une constellation par rapport aux constellations réelles." },
+  { ch: "Le Soleil et les saisons", t: "L'équinoxe de printemps", f: 1, min: 20,
+    r: () => { cadrer({ date: dateDe(2027, 3, 20, 13), vitesse: 0 }); selV.value = 0; S.az = 180; S.alt = 30; S.fov = 110; },
+    d: () => ann(SC.sol, "Soleil à l'équinoxe"),
+    x: "Le 20 mars 2027, le Soleil franchit l'équateur céleste: c'est l'<b>équinoxe de printemps</b>. Ce jour-là, il se lève plein est, se couche plein ouest, et le jour dure à peu près douze heures, partout sur Terre." },
+  { ch: "Le Soleil et les saisons", t: "Le solstice d'été", f: 1, min: 22,
+    r: () => { cadrer(Object.assign({}, reinit, { vue: "sphere", date: dateDe(2027, 6, 21, 6), vitesse: 2400, orbYaw: -40, orbPitch: 20 })); selV.value = 2400; S.sel = { genre: "soleil" }; afficherFiche(); },
+    x: "Le 21 juin, le Soleil est au plus haut sur l'écliptique, à 23,4° au nord de l'équateur. À Caen, il se lève au nord-est, culmine à <b>64°</b> de hauteur et se couche au nord-ouest: plus de <b>16 heures</b> de jour. Sa trajectoire diurne passe surtout au-dessus de l'horizon." },
+  { ch: "Le Soleil et les saisons", t: "Le solstice d'hiver", f: 1, min: 22,
+    r: () => { cadrer({ date: dateDe(2026, 12, 21, 6), vitesse: 2400 }); selV.value = 2400; afficherFiche(); },
+    x: "Le 21 décembre, le Soleil est à 23,4° au sud de l'équateur: il se lève au sud-est, ne monte qu'à <b>17°</b> et se couche au sud-ouest, après seulement 8 heures de jour. Ses rayons arrivent rasants et chauffent beaucoup moins le sol: voilà l'origine des saisons. La Terre est pourtant plus proche du Soleil en janvier qu'en juillet!" },
+  { ch: "Le Soleil et les saisons", t: "La course du Soleil dans l'année", f: 1, min: 22,
+    r: () => { cadrer(Object.assign({}, reinit, { date: dateDe(2027, 1, 2, 13, 30), vitesse: "j3", gHz: true, eqC: true })); S.az = 180; S.alt = 35; S.fov = 110; },
+    x: "Revenons sur Terre, face au sud, et avançons d'une semaine à chaque saut, toujours à la même heure. Le Soleil monte au printemps, culmine en juin puis redescend. Sa hauteur à midi varie de 17° à 64° à Caen: l'écart, 47°, vaut deux fois l'inclinaison de l'axe de la Terre." },
+  // ------------------------------------------------ V. La Lune
+  { ch: "La Lune", t: "Les phases de la Lune", f: 1, min: 22,
+    r: () => { cadrer(Object.assign({}, reinit, { date: dateDe(2027, 3, 9, 19, 30), vitesse: "j2", luneGrande: true, ecl: true })); S.az = 260; S.alt = 15; S.fov = 120; S.sel = { genre: "lune" }; afficherFiche(); S.suivre = true; },
+    x: "Un mois en accéléré, chaque soir à 19 h 30. Après la nouvelle lune, un fin croissant apparaît le soir à l'ouest. Jour après jour, la Lune s'éloigne du Soleil de 12° vers l'est et sa partie éclairée grandit, jusqu'à la <b>pleine lune</b>, à l'opposé du Soleil. Nous avons agrandi la Lune quatre fois pour mieux voir ses phases." },
+  { ch: "La Lune", t: "Pourquoi des phases?", min: 20,
+    x: "La Lune ne produit pas de lumière: elle réfléchit celle du Soleil. Nous en voyons toujours la moitié éclairée, mais sous un angle qui change pendant ses 29,5 jours de révolution. La Lune nous montre aussi toujours la même face, car elle tourne sur elle-même en exactement le même temps." },
+  { ch: "La Lune", t: "Une éclipse de Lune", f: 1, min: 22,
+    r: () => { cadrer(Object.assign({}, reinit, { date: new Date(Date.UTC(2026, 7, 28, 3, 40)), vitesse: 60, luneGrande: true })); selV.value = 60; S.sel = { genre: "lune" }; afficherFiche(); calculer(); volVers(SC.lune.d, 22, 2, 0.1); },
+    x: "Le 28 août 2026, à l'aube, la pleine Lune est passée dans l'ombre de la Terre: c'est une <b>éclipse de Lune</b>, ici partielle, visible depuis Caen avant le coucher de la Lune (agrandie quatre fois). L'ombre de la Terre y prend une teinte cuivrée. Ce n'est possible qu'à la pleine lune, et seulement quand la Lune passe près d'un nœud de son orbite, inclinée de 5° sur l'écliptique." },
+  { ch: "La Lune", t: "Une éclipse de Soleil", f: 1, min: 24,
+    r: () => { cadrer(Object.assign({}, reinit, { date: new Date(Date.UTC(2026, 7, 12, 17, 52)), vitesse: 60 })); selV.value = 60; S.sel = { genre: "soleil" }; afficherFiche(); calculer(); S.az = azDe(SC.sol); S.alt = hDe(SC.sol); S.fov = 3; S.suivre = true; },
+    x: "Le 12 août 2026, en fin de journée, la nouvelle Lune est passée devant le Soleil. L'éclipse était totale en Espagne et partielle à Caen, où la Lune a masqué la plus grande partie du disque solaire. Le Soleil et la Lune ont presque le même diamètre apparent, un demi-degré. <b>On ne regarde jamais le Soleil sans filtre spécial.</b>" },
+  { ch: "La Lune", t: "Les prochaines éclipses", f: 1, min: 20,
+    r: () => { cadrer(Object.assign({}, reinit, { date: plus(SOIR.nuit, 30), vitesse: 1 })); selV.value = 1; S.sel = null; afficherFiche(); S.az = 150; S.alt = 30; S.fov = 120; majEvenements(); },
+    x: () => { const L = A.evenements(A.jd(new Date()), 40).filter(e => e.visible).slice(0, 2); if (!L.length) return "Les prochaines éclipses sont calculées dans la rubrique « Événements à venir » du panneau.";
+      return "D'après nos calculs, les prochaines éclipses visibles depuis Caen seront " + L.map(e => (e.genre === "eclLune" ? "une éclipse de Lune " + e.type : "une éclipse partielle de Soleil") + " le " + (d => d.getDate() + " " + MOIS[d.getMonth()] + " " + d.getFullYear())(jdVersDate(e.J))).join(", puis ") + ". La rubrique « Événements à venir » permet de s'y rendre directement."; } },
+  // ------------------------------------------------ VI. Les planètes
+  { ch: "Les planètes", t: "Les planètes sur l'écliptique", f: 1, min: 20,
+    r: () => { cadrer(Object.assign({}, reinit, { date: plus(SOIR.nuit, 60), vitesse: 0, atmos: false, ecl: true })); selV.value = 0; S.az = 180; S.alt = 89.9; S.fov = 178; },
+    x: "Sans atmosphère, voici toutes les planètes au-dessus de l'horizon. Elles restent près de l'écliptique, car leurs orbites sont presque dans le même plan que celle de la Terre. Mercure et Vénus, plus proches du Soleil que nous, ne s'en éloignent jamais beaucoup: on ne les voit que le soir ou le matin." },
+  { ch: "Les planètes", t: "La boucle de Mars", f: 1, min: 24,
+    r: () => { cadrer(Object.assign({}, reinit, { atmos: false, sol: false, ecl: true, date: dateDe(2026, 11, 10, 6, 0), vitesse: "j4" })); calculer(); const R = A.repere(A.jd(S.date)), d = A.norm(A.mulMV(R.M, A.radec(158, 14))); S.az = azDe(d); S.alt = hDe(d); S.fov = 55; S.sel = { genre: "planete", pl: { k: "mars" } }; afficherFiche(); traceMars = []; },
+    d: () => dessinerTraceMars(),
+    x: "Suivons Mars de novembre 2026 à mai 2027, par sauts d'une semaine. Elle avance d'ouest en est parmi les étoiles du Lion, puis s'arrête et recule: c'est le <b>mouvement rétrograde</b>. Il se produit quand la Terre, plus rapide sur une orbite plus petite, dépasse Mars, autour de son opposition de février 2027." },
+  { ch: "Les planètes", t: "Jupiter à la lunette", f: 1, min: 20,
+    r: () => { cadrer(Object.assign({}, reinit, { date: dateDe(2027, 1, 20, 23), vitesse: 0 })); selV.value = 0; const pl = { k: "jupiter" }; S.sel = { genre: "planete", pl }; afficherFiche(); calculer(); const d = SC.pls.find(p => p.k === "jupiter").d; S.az = azDe(d); S.alt = hDe(d); S.fov = 40; vol({ fov: 0.15 }, 7); },
+    x: "Zoomons sur <b>Jupiter</b>, la plus grosse planète du système solaire, onze fois plus large que la Terre. Dans une petite lunette, on distingue ses bandes nuageuses parallèles à l'équateur, et, avec de simples jumelles, ses quatre plus gros satellites, découverts par Galilée en 1610." },
+  { ch: "Les planètes", t: "Saturne et ses anneaux", f: 1, min: 20,
+    r: () => { cadrer(Object.assign({}, reinit, { date: dateDe(2027, 9, 25, 23), vitesse: 0 })); S.sel = { genre: "planete", pl: { k: "saturne" } }; afficherFiche(); calculer(); const d = SC.pls.find(p => p.k === "saturne").d; S.az = azDe(d); S.alt = hDe(d); S.fov = 40; vol({ fov: 0.12 }, 7); },
+    x: "Voici <b>Saturne</b> et ses anneaux, faits de blocs de glace. Ils sont très fins: en 2025, nous les voyions exactement par la tranche et ils semblaient avoir disparu. Ils s'ouvrent peu à peu et seront de nouveau bien visibles dans les années 2030." },
+  // ------------------------------------------------ VII. Au-delà du système solaire
+  { ch: "Au-delà du système solaire", t: "Orion et la couleur des étoiles", f: 1, min: 22,
+    r: () => { cadrer(Object.assign({}, reinit, { date: dateDe(2027, 1, 20, 21), vitesse: 0 })); S.sel = { genre: "cons", k: "Ori" }; afficherFiche(); S.az = 175; S.alt = 32; S.fov = 70; },
+    d: () => { const b = etDir("Bételgeuse"), r = etDir("Rigel"); if (b) ann(b, "Bételgeuse, 3 500 K", "#ffb070"); if (r) ann(r, "Rigel, 12 000 K", "#9fc4ff"); },
+    x: "Voici <b>Orion</b>, le chasseur, reine des nuits d'hiver. Regardez les couleurs: <b>Bételgeuse</b> est orangée et <b>Rigel</b> bleutée. La couleur d'une étoile révèle la température de sa surface, comme pour un corps noir: environ 3 500 kelvins pour Bételgeuse, 12 000 pour Rigel." },
+  { ch: "Au-delà du système solaire", t: "L'année-lumière", min: 22,
+    r: () => { cadrer(Object.assign({}, reinit, { date: dateDe(2027, 1, 20, 21), vitesse: 0 })); vol({ az: 165, alt: 30, fov: 110 }, 5); },
+    d: () => { const s = etDir("Sirius"); if (s) ann(s, "Sirius, 8,6 al"); const b = etDir("Bételgeuse"); if (b) ann(b, "Bételgeuse, 550 al", "#ffb070"); polygone(["Sirius", "Procyon", "Pollux", "Capella", "Aldébaran", "Rigel"], true); },
+    x: "<b>Sirius</b>, l'étoile la plus brillante du ciel, est à 8,6 années-lumière: sa lumière a voyagé plus de 8 ans pour nous parvenir. Bételgeuse est à environ 550 années-lumière. Avec Procyon, Pollux, Capella, Aldébaran et Rigel, Sirius dessine le grand <b>hexagone d'hiver</b>." },
+  { ch: "Au-delà du système solaire", t: "La nébuleuse d'Orion", min: 20,
+    r: () => { cadrer({ date: dateDe(2027, 1, 20, 21), vitesse: 0 }); S.sel = { genre: "mes", o: MESSIER.find(m => m.id === "M42") }; afficherFiche(); calculer(); volVers(SC.H(S.sel.o.v), 7, 0, 6); },
+    x: "Sous les trois étoiles du Baudrier, une petite tache floue: la <b>nébuleuse d'Orion</b>, M42, un immense nuage de gaz et de poussières à 1 300 années-lumière. Des étoiles y naissent en ce moment même; leur rayonnement ultraviolet fait briller le gaz." },
+  { ch: "Au-delà du système solaire", t: "Les Pléiades", min: 20,
+    r: () => { cadrer({ date: dateDe(2027, 1, 20, 21), vitesse: 0 }); S.sel = { genre: "mes", o: MESSIER.find(m => m.id === "M45") }; afficherFiche(); calculer(); volVers(SC.H(S.sel.o.v), 6, 0, 6); },
+    x: "Voici les <b>Pléiades</b>, M45, un amas d'étoiles jeunes, nées ensemble il y a environ 100 millions d'années, à 444 années-lumière. À l'œil nu on en compte six ou sept, d'où leur surnom de « sept sœurs »; il y en a plus d'un millier." },
+  { ch: "Au-delà du système solaire", t: "La galaxie d'Andromède", f: 1, min: 22,
+    r: () => { cadrer({ date: dateDe(2026, 11, 15, 21) }); S.sel = { genre: "mes", o: MESSIER.find(m => m.id === "M31") }; afficherFiche(); calculer(); const d = SC.H(S.sel.o.v); S.az = azDe(d); S.alt = hDe(d); S.fov = 60; vol({ fov: 6 }, 7); },
+    x: "Cette tache allongée est la <b>galaxie d'Andromède</b>, M31: une galaxie spirale de plusieurs centaines de milliards d'étoiles, comme la nôtre. Elle est à 2,5 millions d'années-lumière: c'est l'objet le plus lointain visible à l'œil nu. Sa lumière est partie avant l'apparition de l'espèce humaine." },
+  { ch: "Au-delà du système solaire", t: "La Voie lactée", f: 1, min: 22,
+    r: () => { cadrer(Object.assign({}, reinit, { date: dateDe(2026, 8, 15, 23, 30), vitesse: 0 })); S.sel = null; afficherFiche(); S.az = 160; S.alt = 55; S.fov = 150; },
+    d: () => polygone(["Véga", "Deneb", "Altaïr"], true),
+    x: "Une nuit d'août, loin des villes. Cette bande laiteuse qui traverse le ciel est la <b>Voie lactée</b>: le disque de notre propre galaxie, vu de l'intérieur, par la tranche. Elle passe au milieu du <b>triangle d'été</b> formé par Véga, Deneb et Altaïr. Vers le sud, dans le Sagittaire, se cache le centre de la Galaxie." },
+  { ch: "Au-delà du système solaire", t: "La pollution lumineuse", min: 20,
+    r: () => { cadrer({ lieu: "ville" }); },
+    x: "Le même ciel, vu du centre-ville. L'éclairage public diffusé par l'atmosphère illumine le fond du ciel: la Voie lactée disparaît, et on ne voit plus que quelques centaines d'étoiles au lieu de plusieurs milliers. Préserver la nuit noire protège aussi la faune nocturne." },
+  // ------------------------------------------------ VIII. Le ciel des saisons
+  { ch: "Le ciel des saisons", t: "Le ciel de printemps", f: 1, min: 20,
+    r: () => { cadrer(Object.assign({}, reinit, { date: dateDe(2027, 4, 15, 22, 30) })); S.az = 160; S.alt = 45; S.fov = 140; },
+    d: () => { polygone([59774, 62956, 65378, 67301, "Arcturus", "Spica"], false, "rgba(255,226,122,0.6)"); const a = etDir("Arcturus"), s = etDir("Spica"); if (a) ann(a, "Arcturus"); if (s) ann(s, "Spica"); },
+    x: "Au printemps, le <b>Lion</b> domine le sud, avec Régulus. En prolongeant la courbe du manche de la Grande Ourse, on arrive à <b>Arcturus</b>, orangée, dans le Bouvier, puis à <b>Spica</b>, bleutée, dans la Vierge." },
+  { ch: "Le ciel des saisons", t: "Le ciel d'automne", f: 1, min: 20,
+    r: () => { cadrer({ date: dateDe(2026, 10, 15, 22) }); S.az = 175; S.alt = 55; S.fov = 140; },
+    x: "En automne, le grand carré de <b>Pégase</b> s'installe au sud, prolongé par Andromède; Cassiopée passe près du zénith. Chaque soir à la même heure, les étoiles se décalent d'environ 1° vers l'ouest: le ciel du soir fait un tour complet en un an." },
+  // ------------------------------------------------ Finale
+  { ch: "Finale", t: "Retour à ce soir", f: 1, min: 24,
+    r: () => { cadrer(Object.assign({}, reinit, { date: plus(SOIR.nuit, 30), vitesse: 120 })); selV.value = 120; S.sel = null; afficherFiche(); S.az = 180; S.alt = 89.9; S.fov = 175; },
+    x: "Nous voici de retour sous le ciel de Caen, ce soir. À vous d'explorer: le menu des astres et la recherche vous emmènent vers chaque objet, la fiche donne ses heures de lever et de coucher, les grilles aident à se repérer, et les événements à venir annoncent les prochaines éclipses. Bonnes observations!" }
+];
+const SEANCE_VAR = { pl: [], et: [], tourne: 0 };
+
+// voix de synthèse
+let VOIX = null;
+function choisirVoix() {
+  const L = (window.speechSynthesis && speechSynthesis.getVoices()) || [];
+  const fr = L.filter(v => /^fr/i.test(v.lang));
+  const pref = [/Google fran/i, /Denise|Henri|Eloise|Vivienne|Remy|Rémy/i, /Am[ée]lie|Thomas|Audrey|Aurelie|Aurélie/i, /fr-FR/i];
+  VOIX = null; for (const p of pref) { VOIX = fr.find(v => p.test(v.name) || p.test(v.lang)); if (VOIX) break; }
+  if (!VOIX) VOIX = fr[0] || null;
+}
+if (window.speechSynthesis) { choisirVoix(); speechSynthesis.onvoiceschanged = choisirVoix; }
+function pourLaVoix(h) {
+  const d = document.createElement("div"); d.innerHTML = h; let t = d.textContent;
+  return t.replace(/(\d+) h (\d+)/g, "$1 heures $2").replace(/(\d+) h\b/g, "$1 heures").replace(/−/g, "moins ").replace(/(\d),(\d)°/g, "$1 virgule $2 degrés").replace(/°/g, " degrés").replace(/(\d) %/g, "$1 pour cent")
+    .replace(/\bM(\d+)/g, "M $1").replace(/\bal\b/g, "années-lumière").replace(/«|»/g, "").replace(/(\d),(\d)/g, "$1 virgule $2");
+}
+const SH = { actif: false, i: 0, pause: false, voix: true, t: 0, finVoix: true, tFin: 0, phrases: [], iPh: 0, vitPause: 0, dessin: null };
+function parlerDepuis(k) {
+  if (!window.speechSynthesis) { SH.finVoix = true; return; }
+  speechSynthesis.cancel(); SH.iPh = k; SH.finVoix = false;
+  if (k >= SH.phrases.length) { SH.finVoix = true; SH.tFin = SH.t; MUSIQUE.attenuer(false); return; }
+  const u = new SpeechSynthesisUtterance(SH.phrases[k]); u.lang = "fr-FR"; if (VOIX) u.voice = VOIX; u.rate = 0.97; u.pitch = 1;
+  const jeton = SH.jeton;
+  u.onstart = () => { SH.vu = true; };
+  u.onend = () => { if (SH.jeton !== jeton || SH.pause) return; parlerDepuis(k + 1); };
+  u.onerror = () => { if (SH.jeton !== jeton || SH.pause) return; parlerDepuis(k + 1); };
+  MUSIQUE.attenuer(true); speechSynthesis.speak(u);
+}
+function lancerSeance() {
+  finVisite(); SOIR = soirDe(new Date());
+  SH.actif = true; SH.pause = false; SH.dessin = null;
+  if (!S.musiqueCoupee && !S.musique) { MUSIQUE.volume(S.volMusique); MUSIQUE.demarrer(); S.musique = true; majBoutonMusique(); }
+  const z = C.zone; if (!document.fullscreenElement && z.requestFullscreen) z.requestFullscreen().catch(() => {});
+  etapeSeance(0, true);
+}
+function etapeSeance(i, direct) {
+  if (i < 0) i = 0;
+  if (i >= SEANCE.length) { finSeance(); return; }
+  const e = SEANCE[i];
+  const go = () => {
+    SH.i = i; SH.t = 0; SH.vu = false; SH.jeton = Math.random(); VOL = null; SEANCE_VAR.tourne = 0;
+    if (e.r) e.r(); calculer();
+    SH.dessin = e.d || null; SH.ch = e.ch;
+    SH.texte = typeof e.x === "function" ? e.x() : e.x;
+    SH.phrases = pourLaVoix(SH.texte).match(/[^.!?]+[.!?]+|[^.!?]+$/g) || [];
+    afficherCarteSeance();
+    if (SH.voix && window.speechSynthesis) parlerDepuis(0); else { SH.finVoix = true; SH.tFin = 0; if (window.speechSynthesis) speechSynthesis.cancel(); MUSIQUE.attenuer(false); }
+  };
+  if (e.f && !direct) { FONDU.cible = 1; FONDU.ensuite = go; if (window.speechSynthesis) speechSynthesis.cancel(); }
+  else go();
+}
+function dureeEtape() { const e = SEANCE[SH.i]; return Math.max(e.min || 15, 6 + SH.texte.replace(/<[^>]+>/g, "").length / 15); }
+function majSeance(dt) {
+  if (!SH.actif || SH.pause || FONDU.ensuite) return;
+  SH.t += dt;
+  if (SEANCE_VAR.tourne && S.vue === "sphere") S.orbYaw += SEANCE_VAR.tourne * dt;
+  const voixOk = SH.voix && window.speechSynthesis && (SH.vu || SH.t < 4);
+  const fin = voixOk ? (SH.finVoix && SH.t >= Math.max(SH.tFin + 2.5, (SEANCE[SH.i].min || 15) * 0.6)) || SH.t > dureeEtape() * 2.2 + 10 : SH.t >= dureeEtape();
+  if (fin) etapeSeance(SH.i + 1);
+  const b = carteVisite.querySelector(".barre i"); if (b) b.style.width = (100 * (SH.i + Math.min(1, SH.t / dureeEtape())) / SEANCE.length).toFixed(2) + "%";
+}
+function pauseSeance() {
+  SH.pause = !SH.pause;
+  if (SH.pause) { SH.vitPause = S.vitesse; S.vitesse = 0; if (window.speechSynthesis) speechSynthesis.cancel(); MUSIQUE.attenuer(false); }
+  else { S.vitesse = SH.vitPause; if (SH.voix && !SH.finVoix) { SH.jeton = Math.random(); parlerDepuis(SH.iPh); } }
+  afficherCarteSeance();
+}
+function finSeance() {
+  SH.actif = false; if (window.speechSynthesis) speechSynthesis.cancel(); MUSIQUE.attenuer(false);
+  SEANCE_VAR.tourne = 0; S.suivre = false; carteVisite.style.display = "none"; carteVisite.classList.remove("seance"); SH.dessin = null; traceMars = [];
+}
+function afficherCarteSeance() {
+  const e = SEANCE[SH.i];
+  carteVisite.style.display = "block"; carteVisite.classList.add("seance");
+  carteVisite.innerHTML = "<div class='chap'>" + e.ch + "</div><h4>" + e.t + "</h4><div class='txt'>" + SH.texte + "</div><div class='barre'><i></i></div>";
+  const nav = C.el("div", { class: "nav" }, carteVisite);
+  C.el("span", { text: "Séance de planétarium · " + (SH.i + 1) + " / " + SEANCE.length }, nav);
+  C.el("button", { text: "⏮", title: "Étape précédente", onclick: () => { SH.pause = false; etapeSeance(SH.i - 1, true); } }, nav);
+  C.el("button", { class: "pri", text: SH.pause ? "▶ Reprendre" : "❚❚ Pause", onclick: pauseSeance }, nav);
+  C.el("button", { text: "⏭", title: "Étape suivante", onclick: () => { SH.pause = false; etapeSeance(SH.i + 1); } }, nav);
+  C.el("button", { text: SH.voix ? "🔊 Voix" : "🔇 Voix", title: "Lecture à voix haute", onclick: () => { SH.voix = !SH.voix; if (!SH.voix) { if (window.speechSynthesis) speechSynthesis.cancel(); SH.finVoix = true; SH.tFin = SH.t; MUSIQUE.attenuer(false); } else if (!SH.pause) { SH.jeton = Math.random(); parlerDepuis(0); SH.t = 0; } afficherCarteSeance(); } }, nav);
+  C.el("button", { text: S.musique ? "♪ Musique" : "♪ Coupée", title: "Musique d'ambiance", onclick: () => { basculerMusique(); afficherCarteSeance(); } }, nav);
+  C.el("button", { text: "⛶", title: "Plein écran", onclick: C.pleinEcran }, nav);
+  C.el("button", { text: "✕", title: "Quitter la séance", onclick: finSeance }, nav);
+}
+
 // =================================================================== boucle
 let tHud = 0;
 function synchroChamps() {
@@ -808,9 +1160,15 @@ C.demarrer(null, (dt) => {
   const t = performance.now(), dtr = Math.min((t - tMur) / 1000, 0.5); tMur = t;
   if (SAUTS[S.vitesse]) { tSaut += dtr; if (tSaut > 0.3) { tSaut = 0; S.date = new Date(S.date.getTime() + SAUTS[S.vitesse]); } }
   else if (S.vitesse) S.date = new Date(S.date.getTime() + dtr * 1000 * S.vitesse);
+  majVol(dtr); majSeance(dtr);
   calculer();
-  if (S.suivre && S.sel && S.vue === "sol") { const d = dirSel(); if (d) { S.az = (Math.atan2(d[0], d[1]) * R2D + 360) % 360; S.alt = Math.max(Math.asin(d[2]) * R2D, S.sol ? S.fov / 4 - 8 : -90); } }
+  if (S.suivre && S.sel && S.vue === "sol") { const d = dirSel(); if (d) { S.az = (Math.atan2(d[0], d[1]) * R2D + 360) % 360; S.alt = Math.max(hVue(d), S.sol ? S.fov / 4 - 8 : -90); } }
   if (S.vue === "sol") dessinerSolVue(); else dessinerSphere();
+  if (FONDU.cible || FONDU.a > 0) {
+    FONDU.a += (FONDU.cible ? 1 : -1) * dtr * 1.6; FONDU.a = Math.max(0, Math.min(1, FONDU.a));
+    if (FONDU.a >= 1 && FONDU.ensuite) { const f = FONDU.ensuite; FONDU.ensuite = null; FONDU.cible = 0; f(); }
+    ctx.fillStyle = "rgba(0,0,0," + FONDU.a + ")"; ctx.fillRect(0, 0, C.W, C.H);
+  }
   tHud += dt; if (tHud > 0.15) { tHud = 0; majHud(); synchroChamps(); }
 });
 majEvenements();
