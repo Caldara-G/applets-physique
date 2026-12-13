@@ -1000,7 +1000,7 @@ const SEANCE = [
   { ch: "La Lune", t: "Pourquoi des phases?", min: 20,
     x: "La Lune ne produit pas de lumière: elle réfléchit celle du Soleil. Nous en voyons toujours la moitié éclairée, mais sous un angle qui change pendant ses 29,5 jours de révolution. La Lune nous montre aussi toujours la même face, car elle tourne sur elle-même en exactement le même temps." },
   { ch: "La Lune", t: "Une éclipse de Lune", f: 1, min: 22,
-    r: () => { cadrer(Object.assign({}, reinit, { date: new Date(Date.UTC(2026, 7, 28, 3, 40)), vitesse: 60, luneGrande: true })); selV.value = 60; S.sel = { genre: "lune" }; afficherFiche(); calculer(); volVers(SC.lune.d, 22, 2, 0.1); },
+    r: () => { cadrer(Object.assign({}, reinit, { date: new Date(Date.UTC(2026, 7, 28, 3, 40)), vitesse: 60, luneGrande: true })); selV.value = 60; S.sel = { genre: "lune" }; afficherFiche(); calculer(); S.fov = 22; S.suivre = true; },
     x: "Le 28 août 2026, à l'aube, la pleine Lune est passée dans l'ombre de la Terre: c'est une <b>éclipse de Lune</b>, ici partielle, visible depuis Caen avant le coucher de la Lune (agrandie quatre fois). L'ombre de la Terre y prend une teinte cuivrée. Ce n'est possible qu'à la pleine lune, et seulement quand la Lune passe près d'un nœud de son orbite, inclinée de 5° sur l'écliptique." },
   { ch: "La Lune", t: "Une éclipse de Soleil", f: 1, min: 24,
     r: () => { cadrer(Object.assign({}, reinit, { date: new Date(Date.UTC(2026, 7, 12, 17, 52)), vitesse: 60 })); selV.value = 60; S.sel = { genre: "soleil" }; afficherFiche(); calculer(); S.az = azDe(SC.sol); S.alt = hDe(SC.sol); S.fov = 3; S.suivre = true; },
