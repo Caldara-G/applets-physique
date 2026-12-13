@@ -537,7 +537,7 @@ function nomAz(a) { return ["le nord", "le nord-est", "l'est", "le sud-est", "le
 C.note(C.pan, "Le ciel réel vu de Caen (49,2° N, 0,4° O) à la date et à l'heure choisies: 5 000 étoiles, 88 constellations, objets de Messier, Soleil, Lune et planètes calculés.");
 const sV = C.section("Visite guidée");
 const bSeance = C.el("button", { class: "grosBouton", text: "★ Séance de planétarium (15 min)", onclick: () => lancerSeance() }, sV);
-C.note(sV, "Spectacle commenté qui se déroule tout seul, en plein écran, avec musique et voix (désactivables). Ou des visites courtes, étape par étape:");
+C.note(sV, "Spectacle commenté qui se déroule tout seul, en plein écran, avec une musique douce (désactivable). Ou des visites courtes, étape par étape:");
 const bV = C.boutons(sV);
 const THEMES = [["diurne", "Mouvement diurne"], ["saisons", "Saisons et écliptique"], ["lune", "Lune, planètes, éclipses"], ["decouverte", "Le ciel des saisons"]];
 THEMES.forEach(([k, n]) => C.bouton(bV, "▶ " + n, () => lancerVisite(k)));
@@ -1063,33 +1063,7 @@ const SEANCE = [
 ];
 const SEANCE_VAR = { pl: [], et: [], tourne: 0 };
 
-// voix de synthèse
-let VOIX = null;
-function choisirVoix() {
-  const L = (window.speechSynthesis && speechSynthesis.getVoices()) || [];
-  const fr = L.filter(v => /^fr/i.test(v.lang));
-  const pref = [/Google fran/i, /Denise|Henri|Eloise|Vivienne|Remy|Rémy/i, /Am[ée]lie|Thomas|Audrey|Aurelie|Aurélie/i, /fr-FR/i];
-  VOIX = null; for (const p of pref) { VOIX = fr.find(v => p.test(v.name) || p.test(v.lang)); if (VOIX) break; }
-  if (!VOIX) VOIX = fr[0] || null;
-}
-if (window.speechSynthesis) { choisirVoix(); speechSynthesis.onvoiceschanged = choisirVoix; }
-function pourLaVoix(h) {
-  const d = document.createElement("div"); d.innerHTML = h; let t = d.textContent;
-  return t.replace(/(\d+) h (\d+)/g, "$1 heures $2").replace(/(\d+) h\b/g, "$1 heures").replace(/−/g, "moins ").replace(/(\d),(\d)°/g, "$1 virgule $2 degrés").replace(/°/g, " degrés").replace(/(\d) %/g, "$1 pour cent")
-    .replace(/\bM(\d+)/g, "M $1").replace(/\bal\b/g, "années-lumière").replace(/«|»/g, "").replace(/(\d),(\d)/g, "$1 virgule $2");
-}
-const SH = { actif: false, i: 0, pause: false, voix: true, t: 0, finVoix: true, tFin: 0, phrases: [], iPh: 0, vitPause: 0, dessin: null };
-function parlerDepuis(k) {
-  if (!window.speechSynthesis) { SH.finVoix = true; return; }
-  speechSynthesis.cancel(); SH.iPh = k; SH.finVoix = false;
-  if (k >= SH.phrases.length) { SH.finVoix = true; SH.tFin = SH.t; MUSIQUE.attenuer(false); return; }
-  const u = new SpeechSynthesisUtterance(SH.phrases[k]); u.lang = "fr-FR"; if (VOIX) u.voice = VOIX; u.rate = 0.97; u.pitch = 1;
-  const jeton = SH.jeton;
-  u.onstart = () => { SH.vu = true; };
-  u.onend = () => { if (SH.jeton !== jeton || SH.pause) return; parlerDepuis(k + 1); };
-  u.onerror = () => { if (SH.jeton !== jeton || SH.pause) return; parlerDepuis(k + 1); };
-  MUSIQUE.attenuer(true); speechSynthesis.speak(u);
-}
+const SH = { actif: false, i: 0, pause: false, t: 0, vitPause: 0, dessin: null };
 function lancerSeance() {
   finVisite(); SOIR = soirDe(new Date());
   SH.actif = true; SH.pause = false; SH.dessin = null;
@@ -1102,15 +1076,13 @@ function etapeSeance(i, direct) {
   if (i >= SEANCE.length) { finSeance(); return; }
   const e = SEANCE[i];
   const go = () => {
-    SH.i = i; SH.t = 0; SH.vu = false; SH.jeton = Math.random(); VOL = null; SEANCE_VAR.tourne = 0;
+    SH.i = i; SH.t = 0; VOL = null; SEANCE_VAR.tourne = 0;
     if (e.r) e.r(); calculer();
     SH.dessin = e.d || null; SH.ch = e.ch;
     SH.texte = typeof e.x === "function" ? e.x() : e.x;
-    SH.phrases = pourLaVoix(SH.texte).match(/[^.!?]+[.!?]+|[^.!?]+$/g) || [];
     afficherCarteSeance();
-    if (SH.voix && window.speechSynthesis) parlerDepuis(0); else { SH.finVoix = true; SH.tFin = 0; if (window.speechSynthesis) speechSynthesis.cancel(); MUSIQUE.attenuer(false); }
   };
-  if (e.f && !direct) { FONDU.cible = 1; FONDU.ensuite = go; if (window.speechSynthesis) speechSynthesis.cancel(); }
+  if (e.f && !direct) { FONDU.cible = 1; FONDU.ensuite = go; }
   else go();
 }
 function dureeEtape() { const e = SEANCE[SH.i]; return Math.max(e.min || 15, 6 + SH.texte.replace(/<[^>]+>/g, "").length / 15); }
@@ -1118,19 +1090,17 @@ function majSeance(dt) {
   if (!SH.actif || SH.pause || FONDU.ensuite) return;
   SH.t += dt;
   if (SEANCE_VAR.tourne && S.vue === "sphere") S.orbYaw += SEANCE_VAR.tourne * dt;
-  const voixOk = SH.voix && window.speechSynthesis && (SH.vu || SH.t < 4);
-  const fin = voixOk ? (SH.finVoix && SH.t >= Math.max(SH.tFin + 2.5, (SEANCE[SH.i].min || 15) * 0.6)) || SH.t > dureeEtape() * 2.2 + 10 : SH.t >= dureeEtape();
-  if (fin) etapeSeance(SH.i + 1);
+  if (SH.t >= dureeEtape()) etapeSeance(SH.i + 1);
   const b = carteVisite.querySelector(".barre i"); if (b) b.style.width = (100 * (SH.i + Math.min(1, SH.t / dureeEtape())) / SEANCE.length).toFixed(2) + "%";
 }
 function pauseSeance() {
   SH.pause = !SH.pause;
-  if (SH.pause) { SH.vitPause = S.vitesse; S.vitesse = 0; if (window.speechSynthesis) speechSynthesis.cancel(); MUSIQUE.attenuer(false); }
-  else { S.vitesse = SH.vitPause; if (SH.voix && !SH.finVoix) { SH.jeton = Math.random(); parlerDepuis(SH.iPh); } }
+  if (SH.pause) { SH.vitPause = S.vitesse; S.vitesse = 0; }
+  else S.vitesse = SH.vitPause;
   afficherCarteSeance();
 }
 function finSeance() {
-  SH.actif = false; if (window.speechSynthesis) speechSynthesis.cancel(); MUSIQUE.attenuer(false);
+  SH.actif = false;
   SEANCE_VAR.tourne = 0; S.suivre = false; carteVisite.style.display = "none"; carteVisite.classList.remove("seance"); SH.dessin = null; traceMars = [];
 }
 function afficherCarteSeance() {
@@ -1142,7 +1112,6 @@ function afficherCarteSeance() {
   C.el("button", { text: "⏮", title: "Étape précédente", onclick: () => { SH.pause = false; etapeSeance(SH.i - 1, true); } }, nav);
   C.el("button", { class: "pri", text: SH.pause ? "▶ Reprendre" : "❚❚ Pause", onclick: pauseSeance }, nav);
   C.el("button", { text: "⏭", title: "Étape suivante", onclick: () => { SH.pause = false; etapeSeance(SH.i + 1); } }, nav);
-  C.el("button", { text: SH.voix ? "🔊 Voix" : "🔇 Voix", title: "Lecture à voix haute", onclick: () => { SH.voix = !SH.voix; if (!SH.voix) { if (window.speechSynthesis) speechSynthesis.cancel(); SH.finVoix = true; SH.tFin = SH.t; MUSIQUE.attenuer(false); } else if (!SH.pause) { SH.jeton = Math.random(); parlerDepuis(0); SH.t = 0; } afficherCarteSeance(); } }, nav);
   C.el("button", { text: S.musique ? "♪ Musique" : "♪ Coupée", title: "Musique d'ambiance", onclick: () => { basculerMusique(); afficherCarteSeance(); } }, nav);
   C.el("button", { text: "⛶", title: "Plein écran", onclick: C.pleinEcran }, nav);
   C.el("button", { text: "✕", title: "Quitter la séance", onclick: finSeance }, nav);
