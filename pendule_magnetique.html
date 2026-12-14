@@ -1,0 +1,351 @@
+<!doctype html>
+<html lang="fr" data-domaine="complements">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pendule magnétique chaotique — MP* Malherbe</title>
+<link rel="stylesheet" href="complements.css">
+<link rel="stylesheet" href="domaines.css">
+</head>
+<body>
+<script src="complements.js"></script>
+<script src="visite.js"></script>
+<script>
+"use strict";
+/* Pendule magnétique: une masse aimantée au bout d'un long pendule, au-dessus de N aimants fixes.
+   Mouvement horizontal (petits angles): r̈ = −ω₀² r − γ ṙ + Σ k (rᵢ − r) / (|rᵢ − r|² + h²)^{3/2}.
+   Chaque aimant est un attracteur; la carte des bassins d'attraction (aimant final en fonction de la position
+   de départ, vitesse nulle) a des frontières fractales. Calcul de la carte réparti sur plusieurs Web Workers. */
+const C = Cadre("Pendule magnétique chaotique", "Pendule magnétique");
+const ctx = C.ctx, el = C.el, fr = C.fr;
+const P = { pix: 2, n: 3, R: 1, k: 1, h: 0.25, w2: 0.5, g: 0.2, carte: 0.85, ombre: true, gerbe: false, Ng: 40, eps: 0.004,
+  traine: true, mode: "direct" };
+let aimants = [];
+function placerAimants() {
+  aimants = [];
+  for (let i = 0; i < P.n; i++) { const a = Math.PI / 2 + 2 * Math.PI * i / P.n; aimants.push([P.R * Math.cos(a), P.R * Math.sin(a)]); }
+}
+placerAimants();
+const COULEURS = ["#ff2bd6", "#00f0ff", "#ffe600", "#39ff14", "#ff6a00", "#8a5cff"];
+const RGB = COULEURS.map((c) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16)));
+
+// ---------------------------------------------------------------- dynamique (RK4)
+function deriv(s, o) {
+  const [x, y, vx, vy] = s;
+  let ax = -P.w2 * x - P.g * vx, ay = -P.w2 * y - P.g * vy;
+  for (const [mx, my] of aimants) {
+    const dx = mx - x, dy = my - y, d2 = dx * dx + dy * dy + P.h * P.h, f = P.k / (d2 * Math.sqrt(d2));
+    ax += f * dx; ay += f * dy;
+  }
+  o[0] = vx; o[1] = vy; o[2] = ax; o[3] = ay;
+}
+const K1 = [0, 0, 0, 0], K2 = [0, 0, 0, 0], K3 = [0, 0, 0, 0], K4 = [0, 0, 0, 0], TT = [0, 0, 0, 0];
+function rk4(s, h) {
+  deriv(s, K1); for (let i = 0; i < 4; i++) TT[i] = s[i] + h / 2 * K1[i];
+  deriv(TT, K2); for (let i = 0; i < 4; i++) TT[i] = s[i] + h / 2 * K2[i];
+  deriv(TT, K3); for (let i = 0; i < 4; i++) TT[i] = s[i] + h * K3[i];
+  deriv(TT, K4); for (let i = 0; i < 4; i++) s[i] += h / 6 * (K1[i] + 2 * K2[i] + 2 * K3[i] + K4[i]);
+}
+function plusProche(x, y) {
+  let b = 0, dm = Infinity;
+  aimants.forEach(([mx, my], i) => { const d = (mx - x) ** 2 + (my - y) ** 2; if (d < dm) { dm = d; b = i; } });
+  return [b, Math.sqrt(dm)];
+}
+
+// ---------------------------------------------------------------- vue (coordonnées)
+const vue = { cx: 0, cy: 0, s: 0.01 };
+function vueInitiale() { vue.cx = 0; vue.cy = 0; vue.s = 4.6 / Math.min(C.W, C.H); }
+const EX = (x) => C.W / 2 + (x - vue.cx) / vue.s, EY = (y) => C.H / 2 - (y - vue.cy) / vue.s;
+const MX = (px) => vue.cx + (px - C.W / 2) * vue.s, MY = (py) => vue.cy - (py - C.H / 2) * vue.s;
+
+// ---------------------------------------------------------------- carte des bassins: Web Workers
+const CODE_WORKER = `
+onmessage = (e) => {
+  const { id, x0, y0, s, nx, ny, step, rows, A, k, h, w2, g } = e.data;
+  const n = A.length / 2, out = new Uint8Array(nx * rows.length), tps = new Float32Array(nx * rows.length);
+  const dt = 0.06, h2 = h * h, tmax = 120;
+  const d = new Float64Array(4), s0 = new Float64Array(4), k1 = new Float64Array(4), k2 = new Float64Array(4), k3 = new Float64Array(4), k4 = new Float64Array(4), tt = new Float64Array(4);
+  function der(z, o) {
+    const x = z[0], y = z[1]; let ax = -w2 * x - g * z[2], ay = -w2 * y - g * z[3];
+    for (let i = 0; i < n; i++) { const dx = A[2 * i] - x, dy = A[2 * i + 1] - y, d2 = dx * dx + dy * dy + h2, f = k / (d2 * Math.sqrt(d2)); ax += f * dx; ay += f * dy; }
+    o[0] = z[2]; o[1] = z[3]; o[2] = ax; o[3] = ay;
+  }
+  for (let r = 0; r < rows.length; r++) {
+    const py = rows[r], y = y0 - py * s;
+    for (let px = 0; px < nx; px += 1) {
+      const x = x0 + px * step * s;
+      s0[0] = x; s0[1] = y; s0[2] = 0; s0[3] = 0;
+      let t = 0, calme = 0, best = 0;
+      while (t < tmax) {
+        der(s0, k1); for (let i = 0; i < 4; i++) tt[i] = s0[i] + dt / 2 * k1[i];
+        der(tt, k2); for (let i = 0; i < 4; i++) tt[i] = s0[i] + dt / 2 * k2[i];
+        der(tt, k3); for (let i = 0; i < 4; i++) tt[i] = s0[i] + dt * k3[i];
+        der(tt, k4); for (let i = 0; i < 4; i++) s0[i] += dt / 6 * (k1[i] + 2 * k2[i] + 2 * k3[i] + k4[i]);
+        t += dt;
+        // aimant le plus proche; capture quand la masse est lente et proche
+        let dm = 1e9; for (let i = 0; i < n; i++) { const dd = (A[2 * i] - s0[0]) ** 2 + (A[2 * i + 1] - s0[1]) ** 2; if (dd < dm) { dm = dd; best = i; } }
+        const v2 = s0[2] * s0[2] + s0[3] * s0[3];
+        if (dm < 0.0225 && v2 < 0.02) { if (++calme > 6) break; } else calme = 0;
+      }
+      out[r * nx + px] = best; tps[r * nx + px] = t;
+    }
+  }
+  postMessage({ id, rows, nx, out, tps }, [out.buffer, tps.buffer]);
+};`;
+const NW = Math.max(2, Math.min(8, (navigator.hardwareConcurrency || 4)));
+let workers = [];
+try {
+  const url = URL.createObjectURL(new Blob([CODE_WORKER], { type: "text/javascript" }));
+  for (let i = 0; i < NW; i++) workers.push(new Worker(url));
+} catch (e) { workers = []; }
+const carte = { id: 0, img: null, cvs: document.createElement("canvas"), fait: 0, total: 1, pret: false, tmaxVu: 1, attente: [] };
+let jobsEnCours = 0;
+function lancerCarte() {
+  carte.id++;
+  const id = carte.id, step = 1;
+  const px = P.pix, nx = Math.ceil(C.W / px), ny = Math.ceil(C.H / px);
+  carte.cvs.width = nx; carte.cvs.height = ny;
+  carte.img = carte.cvs.getContext("2d").createImageData(nx, ny);
+  carte.idx = new Uint8Array(nx * ny).fill(255); carte.tps = new Float32Array(nx * ny);
+  carte.nx = nx; carte.ny = ny; carte.fait = 0; carte.total = ny; carte.pret = false;
+  carte.vue = { ...vue }; carte.px = px;
+  // ordre des lignes: entrelacé (une ligne sur 8, puis sur 4…) pour une image grossière rapide
+  const ordre = [], vu = new Uint8Array(ny);
+  for (const pas of [16, 8, 4, 2, 1]) for (let y = 0; y < ny; y += pas) if (!vu[y]) { vu[y] = 1; ordre.push(y); }
+  carte.attente = [];
+  for (let i = 0; i < ordre.length; i += 6) carte.attente.push(ordre.slice(i, i + 6));
+  const A = new Float64Array(aimants.flat());
+  const base = { x0: vue.cx - C.W / 2 * vue.s, y0: vue.cy + C.H / 2 * vue.s, s: vue.s * px, nx, ny, step, A, k: P.k, h: P.h, w2: P.w2, g: P.g };
+  carte.base = base;
+  if (!workers.length) { carte.synchrone = true; return; }
+  workers.forEach((w) => { w.onmessage = recevoir; envoyer(w); });
+}
+function envoyer(w) {
+  const rows = carte.attente.shift();
+  if (!rows) return;
+  w.postMessage({ id: carte.id, rows, ...carte.base });
+}
+function recevoir(e) {
+  const { id, rows, nx, out, tps } = e.data;
+  if (id !== carte.id || !carte.img) return;          // ancienne carte: ignorer
+  rows.forEach((py, r) => { for (let px = 0; px < nx; px++) { carte.idx[py * nx + px] = out[r * nx + px]; carte.tps[py * nx + px] = tps[r * nx + px]; } });
+  carte.fait += rows.length;
+  peindreLignes(rows);
+  if (carte.fait >= carte.total) carte.pret = true;
+  envoyer(e.target);
+}
+function couleurPixel(i, t, o) {
+  if (i === 255) return null;
+  const c = RGB[i % RGB.length];
+  const f = P.ombre ? Math.max(0.16, 1 - Math.pow(t / 60, 0.55) * 0.85) : 0.9;
+  return [c[0] * f, c[1] * f, c[2] * f];
+}
+function peindreLignes(rows) {
+  const { nx, ny, img } = carte, d = img.data;
+  // remplissage provisoire des lignes non encore calculées par la ligne calculée la plus proche au-dessus
+  for (const py of rows) {
+    for (let px = 0; px < nx; px++) {
+      const k = py * nx + px, c = couleurPixel(carte.idx[k], carte.tps[k]);
+      if (!c) continue;
+      for (let yy = py; yy < ny && (yy === py || carte.idx[yy * nx + px] === 255); yy++) {
+        const q = 4 * (yy * nx + px); d[q] = c[0]; d[q + 1] = c[1]; d[q + 2] = c[2]; d[q + 3] = 255;
+        if (yy - py > 16) break;
+      }
+    }
+  }
+  carte.sale = true;
+}
+function repeindre() { if (!carte.idx) return; const all = []; for (let y = 0; y < carte.ny; y++) if (carte.idx[y * carte.nx] !== 255) all.push(y); peindreLignes(all); }
+let minuterieCarte = null;
+function carteAuBesoin(delai) {
+  if (P.carte <= 0) return;
+  clearTimeout(minuterieCarte);
+  minuterieCarte = setTimeout(lancerCarte, delai || 250);
+}
+
+// ---------------------------------------------------------------- pendules lancés
+let pendules = [], t = 0;
+function lancer(x, y) {
+  pendules = [];
+  const n = P.gerbe ? P.Ng : 1;
+  for (let i = 0; i < n; i++) {
+    const a = 2 * Math.PI * i / n, e = P.gerbe ? P.eps : 0;
+    pendules.push({ s: [x + e * Math.cos(a), y + e * Math.sin(a), 0, 0], trace: [], fin: -1, c: "#ffffff" });
+  }
+  C.effacerTraces = true; t = 0;
+}
+function pas(dt) {
+  const h = 0.01, n = Math.max(1, Math.round(dt * 2.2 / h));
+  for (const p of pendules) {
+    if (p.fin >= 0) continue;
+    for (let k = 0; k < n; k++) rk4(p.s, h);
+    const [b, d] = plusProche(p.s[0], p.s[1]);
+    p.c = COULEURS[b % COULEURS.length];
+    if (d < 0.3 && Math.hypot(p.s[2], p.s[3]) < 0.8) { p.repos = (p.repos || 0) + n * h; if (p.repos > 6) p.fin = b; } else p.repos = 0;
+    if (!P.gerbe) { p.trace.push([p.s[0], p.s[1]]); if (p.trace.length > 4000) p.trace.shift(); }
+  }
+  t += n * h;
+  if (V.active()) V.avancer(dt);
+}
+
+// ---------------------------------------------------------------- dessin
+function dessiner() {
+  C.effacer();
+  // carte des bassins
+  if (P.carte > 0 && carte.img) {
+    if (carte.sale) { carte.cvs.getContext("2d").putImageData(carte.img, 0, 0); carte.sale = false; }
+    const v = carte.vue, sc = v.s / vue.s;
+    ctx.save(); ctx.globalAlpha = P.carte; ctx.imageSmoothingEnabled = false;
+    ctx.imageSmoothingEnabled = carte.px > 1;
+    ctx.drawImage(carte.cvs, EX(v.cx - C.W / 2 * v.s), EY(v.cy + C.H / 2 * v.s), carte.nx * carte.px * sc, carte.ny * carte.px * sc);
+    ctx.restore();
+  }
+  // trajectoires
+  ctx.save(); ctx.lineCap = "round"; ctx.lineJoin = "round";
+  for (const p of pendules) {
+    if (P.gerbe) continue;
+    const tr = p.trace; if (tr.length < 2) continue;
+    ctx.globalCompositeOperation = "lighter";
+    for (const [lw, a] of [[7, 0.12], [3, 0.3], [1.4, 0.95]]) {
+      ctx.strokeStyle = C.rgba(p.c, a); ctx.lineWidth = lw; ctx.beginPath();
+      tr.forEach(([x, y], i) => i ? ctx.lineTo(EX(x), EY(y)) : ctx.moveTo(EX(x), EY(y))); ctx.stroke();
+    }
+  }
+  ctx.restore();
+  // aimants
+  ctx.save(); ctx.globalCompositeOperation = "lighter";
+  aimants.forEach(([x, y], i) => {
+    const c = COULEURS[i % COULEURS.length], R = Math.max(10, 0.09 / vue.s);
+    C.halo(EX(x), EY(y), R * 3.2, C.rgba(c, 0.55));
+  });
+  ctx.restore();
+  aimants.forEach(([x, y], i) => {
+    const c = COULEURS[i % COULEURS.length], R = Math.max(7, 0.07 / vue.s);
+    ctx.fillStyle = "#0a0614"; ctx.strokeStyle = c; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.arc(EX(x), EY(y), R, 0, 7); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = c; ctx.font = "bold " + Math.round(R * 1.1) + "px system-ui"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.fillText(String(i + 1), EX(x), EY(y) + 1);
+  });
+  // masses
+  ctx.save(); ctx.globalCompositeOperation = "lighter";
+  for (const p of pendules) {
+    const x = EX(p.s[0]), y = EY(p.s[1]);
+    C.halo(x, y, P.gerbe ? 9 : 22, C.rgba(p.c, P.gerbe ? 0.6 : 0.8));
+  }
+  ctx.restore();
+  for (const p of pendules) { ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(EX(p.s[0]), EY(p.s[1]), P.gerbe ? 2.2 : 5, 0, 7); ctx.fill(); }
+  // point de suspension (projection de l'axe du pendule)
+  ctx.strokeStyle = "rgba(255,255,255,0.35)"; ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.moveTo(EX(0) - 8, EY(0)); ctx.lineTo(EX(0) + 8, EY(0)); ctx.moveTo(EX(0), EY(0) - 8); ctx.lineTo(EX(0), EY(0) + 8); ctx.stroke();
+  // HUD
+  let hud = "";
+  if (P.gerbe && pendules.length) {
+    const cpt = aimants.map(() => 0); let enCours = 0;
+    for (const p of pendules) if (p.fin >= 0) cpt[p.fin]++; else enCours++;
+    hud = `<span class="grand">${pendules.length} pendules lâchés presque au même point</span><br>` +
+      cpt.map((n, i) => `<span style="color:${COULEURS[i % COULEURS.length]}">aimant ${i + 1}: <span class="v">${n}</span></span>`).join(" · ") + (enCours ? ` · en mouvement: <span class="v">${enCours}</span>` : "");
+  } else if (pendules.length) {
+    const p = pendules[0];
+    hud = `<span class="grand">${p.fin >= 0 ? "Arrêté sur l'aimant " + (p.fin + 1) : "En mouvement"}</span><br>t = <span class="v">${fr(t, 1)}</span>`;
+  } else hud = `<span class="grand">Cliquer pour lâcher le pendule</span>`;
+  if (P.carte > 0 && carte.img && !carte.pret) hud += `<br>carte des bassins: <span class="v">${Math.round(100 * carte.fait / carte.total)} %</span>`;
+  C.hud.innerHTML = hud;
+}
+
+// ---------------------------------------------------------------- souris: lâcher, déplacer la vue, déplacer un aimant, zoom
+let prise = null;
+C.pointeur({
+  bas: (x, y) => {
+    const j = aimants.findIndex(([mx, my]) => Math.hypot(EX(mx) - x, EY(my) - y) < 16);
+    prise = j >= 0 ? { type: "aimant", j } : { type: "vue", x, y, cx: vue.cx, cy: vue.cy, bouge: false };
+  },
+  glisse: (x, y) => {
+    if (!prise) return;
+    if (prise.type === "aimant") { aimants[prise.j] = [MX(x), MY(y)]; carte.img = null; return; }
+    if (Math.hypot(x - prise.x, y - prise.y) > 5) prise.bouge = true;
+    if (prise.bouge) { vue.cx = prise.cx - (x - prise.x) * vue.s; vue.cy = prise.cy + (y - prise.y) * vue.s; }
+  },
+  haut: (x, y) => {
+    if (!prise) return;
+    if (prise.type === "aimant") carteAuBesoin(50);
+    else if (prise.bouge) carteAuBesoin(50);
+    else lancer(MX(x), MY(y));
+    prise = null;
+  },
+  molette: (dy, x, y) => {
+    const f = Math.exp(dy * 0.0015), mx = MX(x), my = MY(y);
+    vue.s *= f; vue.cx = mx - (x - C.W / 2) * vue.s; vue.cy = my + (y - C.H / 2) * vue.s;
+    carteAuBesoin(350);
+  }
+});
+
+// ---------------------------------------------------------------- panneau
+C.note(C.pan, "Une petite masse aimantée, au bout d'un long pendule, oscille au-dessus de plusieurs aimants. Où finit-elle? <b>Cliquer</b> pour la lâcher, <b>glisser</b> pour déplacer la vue, <b>molette</b> pour zoomer, <b>tirer un aimant</b> pour le déplacer.").style.fontStyle = "normal";
+const ETAPES = [
+  { t: "Un pendule et trois aimants", d: 12, reg: { n: 3, g: 0.2, gerbe: false, carte: 0 }, lacher: [1.55, -0.6],
+    x: "La masse aimantée est rappelée vers le centre par la pesanteur (comme un ressort, terme −ω₀²r) et attirée par les trois aimants. Le frottement de l'air la ralentit: elle finit toujours <b>immobile au-dessus d'un aimant</b>. Mais lequel? Son trajet est tortueux et imprévisible." },
+  { t: "Un autre départ", d: 12, reg: { gerbe: false, carte: 0 }, lacher: [-1.3, 1.25],
+    x: "Un autre point de départ, une autre histoire. Chacun des trois aimants est un <b>attracteur</b> (un état d'équilibre stable). L'ensemble des points de départ qui mènent à un aimant donné s'appelle son <b>bassin d'attraction</b>." },
+  { t: "Sensibilité aux conditions initiales", d: 16, reg: { gerbe: true, Ng: 60, eps: 0.004, carte: 0 }, lacher: [1.606, -0.94],
+    x: "60 pendules lâchés à moins de <b>4 millièmes</b> les uns des autres (quelques dixièmes de millimètre pour un vrai pendule). Ils restent groupés un moment, puis se séparent et terminent sur des aimants différents: une incertitude minuscule sur le départ rend l'arrivée imprévisible. C'est le <b>chaos</b>." },
+  { t: "La carte des bassins d'attraction", d: 14, reg: { gerbe: false, carte: 0.9 }, vue0: true,
+    x: "Pour chaque pixel, on lâche le pendule sans vitesse et on colorie le pixel avec la couleur de l'aimant d'arrivée (plus sombre si le pendule a mis longtemps à s'arrêter). Près de chaque aimant, de grandes zones unies; ailleurs, des frontières entrelacées d'une complexité infinie." },
+  { t: "Zoom sur une frontière", d: 16, reg: { gerbe: false, carte: 0.95 }, zoom: [1.59, -0.93, 0.1],
+    x: "Agrandissons une frontière: on retrouve les mêmes motifs, à toutes les échelles. La frontière est une <b>fractale</b>. Plus on regarde de près, plus les trois couleurs s'entremêlent: aucune précision finie sur la position de départ ne permet de prédire l'aimant final près de ces frontières." },
+  { t: "La propriété de Wada", d: 14, reg: { gerbe: false, carte: 0.95 }, zoom: [1.603, -0.938, 0.022],
+    x: "Entre deux bandes de couleurs différentes, il y a toujours une bande de la troisième couleur: chaque point de frontière touche les <b>trois</b> bassins à la fois. C'est la propriété des « lacs de Wada » (Yoneyama, 1917), une curiosité topologique que la nature réalise ici." },
+  { t: "Plus de frottement", d: 12, reg: { gerbe: false, carte: 0.9, g: 0.5 }, vue0: true,
+    x: "Avec un frottement plus fort, le pendule perd vite son énergie: il ne fait pas de longs détours et va vers l'aimant le plus proche. Les bassins deviennent plus simples, les zones chaotiques se réduisent." },
+  { t: "Cinq aimants", d: 14, reg: { gerbe: false, carte: 0.9, g: 0.15, n: 5 }, vue0: true,
+    x: "Avec cinq aimants et un frottement faible, la carte devient une véritable rosace fractale. À vous de jouer: déplacez un aimant à la souris, zoomez, lâchez le pendule où vous voulez." },
+];
+function appliquer(e) {
+  const r = e.reg || {};
+  if (r.n !== undefined && r.n !== P.n) { cN.fixer(r.n); P.n = r.n; placerAimants(); }
+  if (r.g !== undefined) cG.fixer(r.g);
+  if (r.gerbe !== undefined) { P.gerbe = r.gerbe; ckG.checked = r.gerbe; }
+  if (r.Ng) cNg.fixer(r.Ng); if (r.eps) cEps.fixer(r.eps);
+  if (r.carte !== undefined) cC.fixer(r.carte);
+  if (e.vue0) vueInitiale();
+  if (e.zoom) { vue.cx = e.zoom[0]; vue.cy = e.zoom[1]; vue.s = e.zoom[2] * 4.6 / Math.min(C.W, C.H); }
+  pendules = [];
+  if (e.lacher) lancer(...e.lacher);
+  if (P.carte > 0) lancerCarte(); else carte.img = null;
+  C.lecture = true; C.majLecture && C.majLecture();
+}
+const V = Visite(C, ETAPES, appliquer);
+V.bouton();
+const sA = C.section("Aimants et pendule");
+const cN = C.curseur(sA, "Nombre d'aimants", P, "n", 2, 6, 1, (v) => v, () => { placerAimants(); pendules = []; carteAuBesoin(); });
+C.curseur(sA, "Distance des aimants au centre", P, "R", 0.5, 1.6, 0.05, (v) => fr(v, 2), () => { placerAimants(); carteAuBesoin(); });
+C.curseur(sA, "Force des aimants k", P, "k", 0.2, 3, 0.05, (v) => fr(v, 2), () => carteAuBesoin());
+C.curseur(sA, "Hauteur h de la masse au-dessus des aimants", P, "h", 0.1, 0.6, 0.01, (v) => fr(v, 2), () => carteAuBesoin());
+C.curseur(sA, "Rappel de la pesanteur ω₀²", P, "w2", 0.1, 1.5, 0.05, (v) => fr(v, 2), () => carteAuBesoin());
+const cG = C.curseur(sA, "Frottement γ", P, "g", 0.05, 0.8, 0.01, (v) => fr(v, 2), () => carteAuBesoin());
+const sL = C.section("Lâcher du pendule");
+const ckG = C.caseC(sL, "Gerbe de pendules presque identiques", P, "gerbe");
+const cNg = C.curseur(sL, "Nombre de pendules", P, "Ng", 5, 200, 5, (v) => v);
+const cEps = C.curseur(sL, "Écart entre les départs", P, "eps", 0.0005, 0.05, 0.0005, (v) => fr(v, 4));
+const sC = C.section("Carte des bassins d'attraction");
+const cC = C.curseur(sC, "Opacité de la carte", P, "carte", 0, 1, 0.05, (v) => v ? Math.round(v * 100) + " %" : "masquée", () => { if (P.carte > 0 && !carte.img) lancerCarte(); });
+C.caseC(sC, "Assombrir selon la durée avant l'arrêt", P, "ombre", repeindre);
+C.select(sC, [[1, "Finesse: 1 pixel (lent)"], [2, "Finesse: 2 pixels"], [3, "Finesse: 3 pixels (rapide)"]], P, "pix", () => { P.pix = +P.pix; lancerCarte(); }).value = 2;
+const bC = C.boutons(sC);
+C.bouton(bC, "Vue initiale", () => { vueInitiale(); lancerCarte(); });
+C.bouton(bC, "Recalculer", lancerCarte);
+C.note(sC, "Calcul réparti sur " + (workers.length || 1) + " cœurs du processeur; l'image s'affine progressivement.");
+C.temps(() => { pendules = []; t = 0; }, { vitesse: true });
+const q = Comprendre(C);
+q("Les équations", "Pour un long pendule (petits angles), le mouvement de la masse est quasiment horizontal. Dans le plan, r̈ = −ω₀² r − γ ṙ + Σ<sub>i</sub> k (r<sub>i</sub> − r)/(|r<sub>i</sub> − r|² + h²)<sup>3/2</sup>: rappel de la pesanteur, frottement fluide, et attraction de chaque aimant (une force en 1/d² vers l'aimant, adoucie par la hauteur h). Quatre variables (x, y, ẋ, ẏ): assez pour un comportement chaotique.");
+q("Chaos transitoire", "Le système est dissipatif: le mouvement finit toujours par s'arrêter sur un aimant, il n'y a pas de chaos « éternel » comme pour le pendule double. Le chaos est <b>transitoire</b>: il se manifeste dans le trajet et surtout dans le choix de l'aimant final. Les frontières fractales entre bassins sont la trace de ce chaos.");
+q("Prévisibilité", "Même si les équations sont parfaitement connues (déterminisme), une erreur δ sur la position de départ, près d'une frontière fractale, suffit à changer l'issue. Plus on veut prédire loin, plus il faut de précision: c'est le même phénomène qui limite les prévisions météorologiques à une dizaine de jours.");
+q("À faire en vrai", "Le jouet existe (« pendule chaotique »): une bille d'acier ou un aimant au bout d'un fil, au-dessus de trois aimants posés sur une planche. Filmer plusieurs lâchers depuis la même position repérée: l'aimant final change souvent.");
+C.ajuster();
+vueInitiale();
+C.surRedim(() => carteAuBesoin(300));
+C.demarrer(pas, dessiner);
+setTimeout(() => { if (!V.active()) { lancer(1.55, -0.6); } }, 300);
+</script>
+<script src="mobile.js"></script>
+</body>
+</html>

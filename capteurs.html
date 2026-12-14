@@ -1,0 +1,491 @@
+<!doctype html>
+<html lang="fr" data-domaine="mesures">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Capteurs du smartphone — MP* Malherbe</title>
+<link rel="stylesheet" href="outils.css">
+<link rel="stylesheet" href="domaines.css">
+<style>
+button.b.grand { padding: 9px 16px; font-size: 14.5px; flex: 1; }
+.msg { margin: 6px 0 2px; font-size: 12.5px; line-height: 1.45; min-height: 1.2em; }
+.consigne { margin-top: 6px; font-size: 12.5px; }
+.qr { display: flex; gap: 10px; align-items: center; font-size: 12.5px; line-height: 1.45; }
+.qr svg { width: 112px; height: 112px; flex: none; border: 1px solid #d3d9e2; border-radius: 6px; }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="principal"></div>
+  <div id="panneau"></div>
+</div>
+<script src="outils.js"></script>
+<script>
+"use strict";
+const QR_SVG = '<svg viewBox="0 0 37 37" xmlns="http://www.w3.org/2000/svg" shape-rendering="crispEdges"><rect width="37" height="37" fill="#fff"/><path d="M2,2h1v1h-1zM3,2h1v1h-1zM4,2h1v1h-1zM5,2h1v1h-1zM6,2h1v1h-1zM7,2h1v1h-1zM8,2h1v1h-1zM19,2h1v1h-1zM20,2h1v1h-1zM28,2h1v1h-1zM29,2h1v1h-1zM30,2h1v1h-1zM31,2h1v1h-1zM32,2h1v1h-1zM33,2h1v1h-1zM34,2h1v1h-1zM2,3h1v1h-1zM8,3h1v1h-1zM10,3h1v1h-1zM11,3h1v1h-1zM12,3h1v1h-1zM14,3h1v1h-1zM15,3h1v1h-1zM16,3h1v1h-1zM18,3h1v1h-1zM19,3h1v1h-1zM20,3h1v1h-1zM23,3h1v1h-1zM24,3h1v1h-1zM28,3h1v1h-1zM34,3h1v1h-1zM2,4h1v1h-1zM4,4h1v1h-1zM5,4h1v1h-1zM6,4h1v1h-1zM8,4h1v1h-1zM10,4h1v1h-1zM12,4h1v1h-1zM13,4h1v1h-1zM14,4h1v1h-1zM15,4h1v1h-1zM17,4h1v1h-1zM22,4h1v1h-1zM23,4h1v1h-1zM24,4h1v1h-1zM26,4h1v1h-1zM28,4h1v1h-1zM30,4h1v1h-1zM31,4h1v1h-1zM32,4h1v1h-1zM34,4h1v1h-1zM2,5h1v1h-1zM4,5h1v1h-1zM5,5h1v1h-1zM6,5h1v1h-1zM8,5h1v1h-1zM10,5h1v1h-1zM11,5h1v1h-1zM13,5h1v1h-1zM14,5h1v1h-1zM19,5h1v1h-1zM20,5h1v1h-1zM23,5h1v1h-1zM26,5h1v1h-1zM28,5h1v1h-1zM30,5h1v1h-1zM31,5h1v1h-1zM32,5h1v1h-1zM34,5h1v1h-1zM2,6h1v1h-1zM4,6h1v1h-1zM5,6h1v1h-1zM6,6h1v1h-1zM8,6h1v1h-1zM17,6h1v1h-1zM19,6h1v1h-1zM20,6h1v1h-1zM21,6h1v1h-1zM22,6h1v1h-1zM23,6h1v1h-1zM25,6h1v1h-1zM26,6h1v1h-1zM28,6h1v1h-1zM30,6h1v1h-1zM31,6h1v1h-1zM32,6h1v1h-1zM34,6h1v1h-1zM2,7h1v1h-1zM8,7h1v1h-1zM11,7h1v1h-1zM14,7h1v1h-1zM18,7h1v1h-1zM20,7h1v1h-1zM23,7h1v1h-1zM28,7h1v1h-1zM34,7h1v1h-1zM2,8h1v1h-1zM3,8h1v1h-1zM4,8h1v1h-1zM5,8h1v1h-1zM6,8h1v1h-1zM7,8h1v1h-1zM8,8h1v1h-1zM10,8h1v1h-1zM12,8h1v1h-1zM14,8h1v1h-1zM16,8h1v1h-1zM18,8h1v1h-1zM20,8h1v1h-1zM22,8h1v1h-1zM24,8h1v1h-1zM26,8h1v1h-1zM28,8h1v1h-1zM29,8h1v1h-1zM30,8h1v1h-1zM31,8h1v1h-1zM32,8h1v1h-1zM33,8h1v1h-1zM34,8h1v1h-1zM10,9h1v1h-1zM12,9h1v1h-1zM20,9h1v1h-1zM21,9h1v1h-1zM2,10h1v1h-1zM8,10h1v1h-1zM10,10h1v1h-1zM13,10h1v1h-1zM15,10h1v1h-1zM16,10h1v1h-1zM17,10h1v1h-1zM19,10h1v1h-1zM22,10h1v1h-1zM24,10h1v1h-1zM26,10h1v1h-1zM27,10h1v1h-1zM28,10h1v1h-1zM31,10h1v1h-1zM32,10h1v1h-1zM33,10h1v1h-1zM2,11h1v1h-1zM3,11h1v1h-1zM4,11h1v1h-1zM5,11h1v1h-1zM7,11h1v1h-1zM11,11h1v1h-1zM13,11h1v1h-1zM17,11h1v1h-1zM19,11h1v1h-1zM21,11h1v1h-1zM24,11h1v1h-1zM25,11h1v1h-1zM30,11h1v1h-1zM31,11h1v1h-1zM32,11h1v1h-1zM33,11h1v1h-1zM2,12h1v1h-1zM5,12h1v1h-1zM8,12h1v1h-1zM10,12h1v1h-1zM12,12h1v1h-1zM14,12h1v1h-1zM17,12h1v1h-1zM18,12h1v1h-1zM19,12h1v1h-1zM22,12h1v1h-1zM26,12h1v1h-1zM28,12h1v1h-1zM30,12h1v1h-1zM32,12h1v1h-1zM33,12h1v1h-1zM3,13h1v1h-1zM4,13h1v1h-1zM5,13h1v1h-1zM6,13h1v1h-1zM7,13h1v1h-1zM9,13h1v1h-1zM11,13h1v1h-1zM13,13h1v1h-1zM14,13h1v1h-1zM16,13h1v1h-1zM17,13h1v1h-1zM18,13h1v1h-1zM20,13h1v1h-1zM24,13h1v1h-1zM27,13h1v1h-1zM29,13h1v1h-1zM30,13h1v1h-1zM31,13h1v1h-1zM32,13h1v1h-1zM33,13h1v1h-1zM2,14h1v1h-1zM3,14h1v1h-1zM5,14h1v1h-1zM6,14h1v1h-1zM7,14h1v1h-1zM8,14h1v1h-1zM9,14h1v1h-1zM10,14h1v1h-1zM15,14h1v1h-1zM16,14h1v1h-1zM18,14h1v1h-1zM25,14h1v1h-1zM26,14h1v1h-1zM28,14h1v1h-1zM34,14h1v1h-1zM2,15h1v1h-1zM3,15h1v1h-1zM4,15h1v1h-1zM5,15h1v1h-1zM6,15h1v1h-1zM7,15h1v1h-1zM9,15h1v1h-1zM10,15h1v1h-1zM11,15h1v1h-1zM13,15h1v1h-1zM14,15h1v1h-1zM15,15h1v1h-1zM16,15h1v1h-1zM18,15h1v1h-1zM20,15h1v1h-1zM21,15h1v1h-1zM22,15h1v1h-1zM25,15h1v1h-1zM27,15h1v1h-1zM28,15h1v1h-1zM29,15h1v1h-1zM31,15h1v1h-1zM32,15h1v1h-1zM33,15h1v1h-1zM34,15h1v1h-1zM5,16h1v1h-1zM7,16h1v1h-1zM8,16h1v1h-1zM9,16h1v1h-1zM10,16h1v1h-1zM11,16h1v1h-1zM12,16h1v1h-1zM13,16h1v1h-1zM14,16h1v1h-1zM15,16h1v1h-1zM16,16h1v1h-1zM22,16h1v1h-1zM23,16h1v1h-1zM27,16h1v1h-1zM28,16h1v1h-1zM29,16h1v1h-1zM32,16h1v1h-1zM33,16h1v1h-1zM2,17h1v1h-1zM5,17h1v1h-1zM10,17h1v1h-1zM12,17h1v1h-1zM13,17h1v1h-1zM17,17h1v1h-1zM27,17h1v1h-1zM31,17h1v1h-1zM32,17h1v1h-1zM34,17h1v1h-1zM2,18h1v1h-1zM3,18h1v1h-1zM5,18h1v1h-1zM8,18h1v1h-1zM10,18h1v1h-1zM11,18h1v1h-1zM12,18h1v1h-1zM13,18h1v1h-1zM14,18h1v1h-1zM15,18h1v1h-1zM16,18h1v1h-1zM19,18h1v1h-1zM26,18h1v1h-1zM27,18h1v1h-1zM29,18h1v1h-1zM30,18h1v1h-1zM31,18h1v1h-1zM34,18h1v1h-1zM2,19h1v1h-1zM3,19h1v1h-1zM6,19h1v1h-1zM9,19h1v1h-1zM10,19h1v1h-1zM11,19h1v1h-1zM13,19h1v1h-1zM14,19h1v1h-1zM17,19h1v1h-1zM19,19h1v1h-1zM20,19h1v1h-1zM21,19h1v1h-1zM22,19h1v1h-1zM25,19h1v1h-1zM28,19h1v1h-1zM31,19h1v1h-1zM32,19h1v1h-1zM34,19h1v1h-1zM2,20h1v1h-1zM6,20h1v1h-1zM7,20h1v1h-1zM8,20h1v1h-1zM9,20h1v1h-1zM11,20h1v1h-1zM12,20h1v1h-1zM13,20h1v1h-1zM16,20h1v1h-1zM17,20h1v1h-1zM19,20h1v1h-1zM20,20h1v1h-1zM21,20h1v1h-1zM23,20h1v1h-1zM24,20h1v1h-1zM25,20h1v1h-1zM26,20h1v1h-1zM27,20h1v1h-1zM28,20h1v1h-1zM29,20h1v1h-1zM31,20h1v1h-1zM32,20h1v1h-1zM34,20h1v1h-1zM4,21h1v1h-1zM6,21h1v1h-1zM7,21h1v1h-1zM11,21h1v1h-1zM13,21h1v1h-1zM15,21h1v1h-1zM17,21h1v1h-1zM18,21h1v1h-1zM20,21h1v1h-1zM21,21h1v1h-1zM22,21h1v1h-1zM24,21h1v1h-1zM27,21h1v1h-1zM28,21h1v1h-1zM30,21h1v1h-1zM31,21h1v1h-1zM32,21h1v1h-1zM3,22h1v1h-1zM4,22h1v1h-1zM5,22h1v1h-1zM6,22h1v1h-1zM7,22h1v1h-1zM8,22h1v1h-1zM9,22h1v1h-1zM10,22h1v1h-1zM11,22h1v1h-1zM13,22h1v1h-1zM14,22h1v1h-1zM15,22h1v1h-1zM16,22h1v1h-1zM19,22h1v1h-1zM22,22h1v1h-1zM24,22h1v1h-1zM25,22h1v1h-1zM27,22h1v1h-1zM29,22h1v1h-1zM30,22h1v1h-1zM31,22h1v1h-1zM33,22h1v1h-1zM34,22h1v1h-1zM2,23h1v1h-1zM7,23h1v1h-1zM9,23h1v1h-1zM11,23h1v1h-1zM15,23h1v1h-1zM18,23h1v1h-1zM21,23h1v1h-1zM23,23h1v1h-1zM25,23h1v1h-1zM29,23h1v1h-1zM30,23h1v1h-1zM32,23h1v1h-1zM2,24h1v1h-1zM4,24h1v1h-1zM5,24h1v1h-1zM8,24h1v1h-1zM9,24h1v1h-1zM11,24h1v1h-1zM12,24h1v1h-1zM14,24h1v1h-1zM16,24h1v1h-1zM17,24h1v1h-1zM19,24h1v1h-1zM20,24h1v1h-1zM22,24h1v1h-1zM23,24h1v1h-1zM24,24h1v1h-1zM29,24h1v1h-1zM31,24h1v1h-1zM33,24h1v1h-1zM2,25h1v1h-1zM4,25h1v1h-1zM7,25h1v1h-1zM9,25h1v1h-1zM13,25h1v1h-1zM14,25h1v1h-1zM16,25h1v1h-1zM18,25h1v1h-1zM20,25h1v1h-1zM22,25h1v1h-1zM24,25h1v1h-1zM26,25h1v1h-1zM27,25h1v1h-1zM28,25h1v1h-1zM32,25h1v1h-1zM34,25h1v1h-1zM2,26h1v1h-1zM3,26h1v1h-1zM4,26h1v1h-1zM5,26h1v1h-1zM6,26h1v1h-1zM8,26h1v1h-1zM10,26h1v1h-1zM11,26h1v1h-1zM14,26h1v1h-1zM18,26h1v1h-1zM20,26h1v1h-1zM21,26h1v1h-1zM22,26h1v1h-1zM25,26h1v1h-1zM26,26h1v1h-1zM27,26h1v1h-1zM28,26h1v1h-1zM29,26h1v1h-1zM30,26h1v1h-1zM31,26h1v1h-1zM33,26h1v1h-1zM10,27h1v1h-1zM11,27h1v1h-1zM12,27h1v1h-1zM13,27h1v1h-1zM14,27h1v1h-1zM15,27h1v1h-1zM16,27h1v1h-1zM17,27h1v1h-1zM18,27h1v1h-1zM20,27h1v1h-1zM21,27h1v1h-1zM22,27h1v1h-1zM26,27h1v1h-1zM30,27h1v1h-1zM32,27h1v1h-1zM34,27h1v1h-1zM2,28h1v1h-1zM3,28h1v1h-1zM4,28h1v1h-1zM5,28h1v1h-1zM6,28h1v1h-1zM7,28h1v1h-1zM8,28h1v1h-1zM11,28h1v1h-1zM14,28h1v1h-1zM16,28h1v1h-1zM17,28h1v1h-1zM18,28h1v1h-1zM23,28h1v1h-1zM25,28h1v1h-1zM26,28h1v1h-1zM28,28h1v1h-1zM30,28h1v1h-1zM32,28h1v1h-1zM33,28h1v1h-1zM2,29h1v1h-1zM8,29h1v1h-1zM11,29h1v1h-1zM13,29h1v1h-1zM15,29h1v1h-1zM16,29h1v1h-1zM18,29h1v1h-1zM20,29h1v1h-1zM21,29h1v1h-1zM24,29h1v1h-1zM25,29h1v1h-1zM26,29h1v1h-1zM30,29h1v1h-1zM31,29h1v1h-1zM32,29h1v1h-1zM34,29h1v1h-1zM2,30h1v1h-1zM4,30h1v1h-1zM5,30h1v1h-1zM6,30h1v1h-1zM8,30h1v1h-1zM11,30h1v1h-1zM14,30h1v1h-1zM15,30h1v1h-1zM16,30h1v1h-1zM19,30h1v1h-1zM21,30h1v1h-1zM24,30h1v1h-1zM26,30h1v1h-1zM27,30h1v1h-1zM28,30h1v1h-1zM29,30h1v1h-1zM30,30h1v1h-1zM31,30h1v1h-1zM2,31h1v1h-1zM4,31h1v1h-1zM5,31h1v1h-1zM6,31h1v1h-1zM8,31h1v1h-1zM11,31h1v1h-1zM17,31h1v1h-1zM18,31h1v1h-1zM19,31h1v1h-1zM20,31h1v1h-1zM21,31h1v1h-1zM22,31h1v1h-1zM24,31h1v1h-1zM25,31h1v1h-1zM26,31h1v1h-1zM27,31h1v1h-1zM29,31h1v1h-1zM30,31h1v1h-1zM31,31h1v1h-1zM33,31h1v1h-1zM34,31h1v1h-1zM2,32h1v1h-1zM4,32h1v1h-1zM5,32h1v1h-1zM6,32h1v1h-1zM8,32h1v1h-1zM12,32h1v1h-1zM13,32h1v1h-1zM14,32h1v1h-1zM16,32h1v1h-1zM17,32h1v1h-1zM21,32h1v1h-1zM22,32h1v1h-1zM25,32h1v1h-1zM26,32h1v1h-1zM27,32h1v1h-1zM29,32h1v1h-1zM30,32h1v1h-1zM32,32h1v1h-1zM33,32h1v1h-1zM34,32h1v1h-1zM2,33h1v1h-1zM8,33h1v1h-1zM12,33h1v1h-1zM13,33h1v1h-1zM16,33h1v1h-1zM18,33h1v1h-1zM20,33h1v1h-1zM22,33h1v1h-1zM24,33h1v1h-1zM25,33h1v1h-1zM28,33h1v1h-1zM29,33h1v1h-1zM30,33h1v1h-1zM31,33h1v1h-1zM32,33h1v1h-1zM2,34h1v1h-1zM3,34h1v1h-1zM4,34h1v1h-1zM5,34h1v1h-1zM6,34h1v1h-1zM7,34h1v1h-1zM8,34h1v1h-1zM10,34h1v1h-1zM11,34h1v1h-1zM12,34h1v1h-1zM13,34h1v1h-1zM14,34h1v1h-1zM19,34h1v1h-1zM25,34h1v1h-1zM26,34h1v1h-1zM27,34h1v1h-1zM29,34h1v1h-1zM31,34h1v1h-1zM33,34h1v1h-1z" fill="#000"/></svg>';
+/* Capteurs du smartphone (MP* Malherbe) — accéléromètre et gyroscope du téléphone (DeviceMotionEvent):
+   enregistrement libre, pendule simple (période, amortissement, non-isochronisme), ascenseur et chute libre
+   (intégration de l'accélération), manège (accélération centripète ω²r). Export CSV.
+   Sans capteur (ordinateur), un mode démonstration produit des données simulées réalistes. */
+
+const G0 = 9.81;
+const COUL = { x: "#dc2626", y: "#16a34a", z: "#2563eb", n: "#111827", a: "#7c3aed", b: "#ea580c" };
+const EXPS = [["libre", "Libre"], ["pendule", "Pendule"], ["vertical", "Ascenseur / chute"], ["manege", "Manège"]];
+const P = { exp: "libre", source: "capteurs", Lp: 0.8, r: 0.15, vertMode: "ascenseur", correction: true,
+  dureeMax: 60, delai: 0, voir: { f: true, l: false, w: true }, decimal: "virgule" };
+let D = vide();                       // données: t (s), f (accélération avec g), l (sans g), w (vitesse angulaire, rad/s)
+let enreg = false, t0 = 0, minuterie = null, demoTimer = null, verrou = null, dernierEvenement = 0, compte = null;
+function vide() { return { t: [], fx: [], fy: [], fz: [], lx: [], ly: [], lz: [], wx: [], wy: [], wz: [], sansL: false }; }
+
+// =================================================================== acquisition
+function ajouter(t, f, l, w) {
+  D.t.push(t); D.fx.push(f[0]); D.fy.push(f[1]); D.fz.push(f[2]);
+  D.lx.push(l ? l[0] : NaN); D.ly.push(l ? l[1] : NaN); D.lz.push(l ? l[2] : NaN);
+  D.wx.push(w ? w[0] : NaN); D.wy.push(w ? w[1] : NaN); D.wz.push(w ? w[2] : NaN);
+  if (!l) D.sansL = true;
+  if (t >= P.dureeMax) arreter();
+}
+const RAD = Math.PI / 180;
+function surMouvement(e) {
+  if (!enreg || P.source !== "capteurs") return;
+  const g = e.accelerationIncludingGravity, a = e.acceleration, r = e.rotationRate;
+  if (!g || g.x === null || g.x === undefined) return;
+  dernierEvenement = performance.now();
+  // rotationRate: alpha autour de z, beta autour de x, gamma autour de y, en °/s
+  ajouter((performance.now() - t0) / 1000, [g.x, g.y, g.z],
+    a && a.x !== null ? [a.x, a.y, a.z] : null,
+    r && r.alpha !== null ? [r.beta * RAD, r.gamma * RAD, r.alpha * RAD] : null);
+}
+window.addEventListener("devicemotion", surMouvement);
+
+async function permission() {
+  if (typeof DeviceMotionEvent !== "undefined" && typeof DeviceMotionEvent.requestPermission === "function") {
+    try { return (await DeviceMotionEvent.requestPermission()) === "granted"; } catch (e) { return false; }
+  }
+  return true;
+}
+async function demarrer() {
+  if (enreg) return;
+  if (P.source === "capteurs" && !(await permission())) {
+    message("Accès aux capteurs refusé. Sur iPhone: Réglages › Safari › Mouvement et orientation, ou recharger la page et accepter.", "ko");
+    return;
+  }
+  if (P.delai > 0 && !compte) {
+    let n = P.delai; message("Départ dans " + n + " s…", "warn");
+    compte = setInterval(() => { n--; if (n > 0) message("Départ dans " + n + " s…", "warn"); else { clearInterval(compte); compte = null; lancer(); } }, 1000);
+    majBoutons(true);
+    return;
+  }
+  lancer();
+}
+function lancer() {
+  D = vide(); enreg = true; t0 = performance.now(); dernierEvenement = 0;
+  try { if (navigator.wakeLock) navigator.wakeLock.request("screen").then((v) => { verrou = v; }, () => {}); } catch (e) { /* facultatif */ }
+  if (P.source === "demo") {
+    let k = 0; const fe = 100;
+    demoTimer = setInterval(() => {
+      const tm = (performance.now() - t0) / 1000;
+      while (k / fe <= tm && enreg) { const s = demo(k / fe); ajouter(k / fe, s[0], s[1], s[2]); k++; }
+    }, 20);
+    message("Mode démonstration: données simulées.", "warn");
+  } else {
+    message("Enregistrement en cours…", "ok");
+    setTimeout(() => {
+      if (enreg && P.source === "capteurs" && D.t.length === 0) {
+        message("Aucune donnée reçue: cet appareil n'a pas de capteur de mouvement accessible. Ouvrir la page sur un téléphone (QR code ci-dessous) ou choisir le mode démonstration.", "ko");
+        arreter(true);
+      }
+    }, 1500);
+  }
+  majBoutons(true);
+}
+function arreter(silencieux) {
+  if (compte) { clearInterval(compte); compte = null; }
+  if (!enreg) { majBoutons(false); return; }
+  enreg = false;
+  if (demoTimer) { clearInterval(demoTimer); demoTimer = null; }
+  if (verrou) { verrou.release().catch(() => {}); verrou = null; }
+  majBoutons(false);
+  if (!silencieux) message(D.t.length + " mesures enregistrées en " + fmt(D.t.length ? D.t[D.t.length - 1] : 0, 3) + " s.", "ok");
+  analyser(); dessiner();
+}
+
+// =================================================================== données simulées (mode démonstration)
+function bruit() { return (Math.random() + Math.random() + Math.random() - 1.5) * 0.08; }
+let demoEtat = null;
+function demo(t) {
+  const nb = () => bruit(), wb = () => bruit() * 0.15;
+  if (P.exp === "pendule") {
+    // pendule non linéaire amorti (RK4), axe de rotation = z du téléphone, fil selon y
+    const L = P.Lp, h = 0.01;
+    if (!demoEtat || t === 0) demoEtat = { t: 0, th: 0, w: 0 };
+    const f = (th, w) => [w, -G0 / L * Math.sin(th) - w / 25];
+    while (demoEtat.t < t - 1e-9) {
+      const { th, w } = demoEtat;
+      if (demoEtat.t < 1.5) { demoEtat.th = 45 * RAD * Math.min(1, demoEtat.t / 1.2); demoEtat.w = 0; demoEtat.t += h; continue; }   // écarté à la main
+      const k1 = f(th, w), k2 = f(th + h / 2 * k1[0], w + h / 2 * k1[1]), k3 = f(th + h / 2 * k2[0], w + h / 2 * k2[1]), k4 = f(th + h * k3[0], w + h * k3[1]);
+      demoEtat.th += h / 6 * (k1[0] + 2 * k2[0] + 2 * k3[0] + k4[0]); demoEtat.w += h / 6 * (k1[1] + 2 * k2[1] + 2 * k3[1] + k4[1]); demoEtat.t += h;
+    }
+    const { th, w } = demoEtat, fr = L * w * w + G0 * Math.cos(th);
+    return [[nb(), fr + nb(), nb()], [nb(), fr - G0 + nb(), nb()], [wb(), wb(), w + wb()]];
+  }
+  if (P.exp === "vertical" && P.vertMode === "ascenseur") {
+    // téléphone posé à plat: montée de l'ascenseur
+    const sm = (x) => { const u = Math.max(0, Math.min(1, x / 0.5)); return u * u * (3 - 2 * u); };   // créneaux adoucis
+    const lis = 1.1 * (sm(t - 2) - sm(t - 4)) - 1.1 * (sm(t - 11) - sm(t - 13));
+    return [[nb(), nb(), G0 + lis + nb()], [nb(), nb(), lis + nb()], [wb(), wb(), wb()]];
+  }
+  if (P.exp === "vertical") {
+    // chute libre d'une hauteur de 1,0 m sur un coussin
+    const tc = 2, dt = Math.sqrt(2 * 1.0 / G0);
+    let fz = G0;
+    if (t > tc && t < tc + dt) fz = 0;
+    else if (t >= tc + dt) { const u = t - tc - dt; fz = G0 + 55 * Math.exp(-u * 14) * Math.cos(u * 40); }
+    return [[nb(), nb(), fz + nb()], [nb(), nb(), fz - G0 + nb()], [wb() * 3, wb() * 3, wb() * 3]];
+  }
+  if (P.exp === "manege") {
+    // plateau tournant: le téléphone à plat, à la distance r de l'axe, axe x vers l'extérieur
+    const wmax = 2 * Math.PI * 0.9, w = t < 1 ? 0 : t < 13 ? wmax * (t - 1) / 12 : t < 17 ? wmax : t < 25 ? wmax * (25 - t) / 8 : 0;
+    const dw = t < 1 ? 0 : t < 13 ? wmax / 12 : t < 17 ? 0 : t < 25 ? -wmax / 8 : 0;
+    return [[-w * w * P.r + nb(), P.r * dw + nb(), G0 + nb()], [-w * w * P.r + nb(), P.r * dw + nb(), nb()], [wb(), wb(), w + wb()]];
+  }
+  // libre: téléphone tenu à la main que l'on agite doucement
+  const ax = 1.5 * Math.sin(2 * Math.PI * 0.8 * t), ay = 0.8 * Math.sin(2 * Math.PI * 1.3 * t + 1);
+  return [[ax + nb(), ay + nb(), G0 + 0.4 * Math.sin(3 * t) + nb()], [ax + nb(), ay + nb(), 0.4 * Math.sin(3 * t) + nb()],
+    [0.6 * Math.sin(2 * t) + wb(), 0.4 * Math.cos(1.7 * t) + wb(), 0.3 * Math.sin(0.9 * t) + wb()]];
+}
+
+// =================================================================== outils numériques
+const moyenne = (a, i0, i1) => { let s = 0, n = 0; for (let i = i0; i < i1; i++) if (isFinite(a[i])) { s += a[i]; n++; } return n ? s / n : NaN; };
+function variance(a) { const m = moyenne(a, 0, a.length); let s = 0, n = 0; for (const v of a) if (isFinite(v)) { s += (v - m) ** 2; n++; } return n ? s / n : 0; }
+function lisser(a, k) { const n = a.length, b = new Array(n); for (let i = 0; i < n; i++) b[i] = moyenne(a, Math.max(0, i - k), Math.min(n, i + k + 1)); return b; }
+function integrer(t, a) { const v = [0]; for (let i = 1; i < t.length; i++) v.push(v[i - 1] + (a[i] + a[i - 1]) / 2 * (t[i] - t[i - 1])); return v; }
+function regression(x, y, origine) {
+  const n = x.length; if (n < 2) return null;
+  if (origine) { let sxy = 0, sxx = 0; for (let i = 0; i < n; i++) { sxy += x[i] * y[i]; sxx += x[i] * x[i]; } return { a: sxy / sxx, b: 0 }; }
+  const mx = x.reduce((s, v) => s + v, 0) / n, my = y.reduce((s, v) => s + v, 0) / n;
+  let sxy = 0, sxx = 0, syy = 0; for (let i = 0; i < n; i++) { sxy += (x[i] - mx) * (y[i] - my); sxx += (x[i] - mx) ** 2; syy += (y[i] - my) ** 2; }
+  const a = sxy / sxx; return { a, b: my - a * mx, r2: sxy * sxy / (sxx * syy) };
+}
+/** Direction de la pesanteur (vecteur unitaire de f au repos) sur les premiers instants. */
+function verticale(tmax) {
+  let i1 = D.t.findIndex((t) => t > tmax); if (i1 < 5) i1 = Math.min(D.t.length, 30);
+  const f = [moyenne(D.fx, 0, i1), moyenne(D.fy, 0, i1), moyenne(D.fz, 0, i1)], n = Math.hypot(...f);
+  return { u: f.map((v) => v / n), g: n };
+}
+const axeMax = () => { const v = [variance(D.wx), variance(D.wy), variance(D.wz)]; return ["wx", "wy", "wz"][v.indexOf(Math.max(...v))]; };
+
+// =================================================================== analyses
+let A = {};
+function analyser() {
+  A = {};
+  const n = D.t.length; if (n < 20) return;
+  A.fe = (n - 1) / (D.t[n - 1] - D.t[0]);
+  if (P.exp === "pendule") analysePendule();
+  else if (P.exp === "vertical") P.vertMode === "ascenseur" ? analyseAscenseur() : analyseChute();
+  else if (P.exp === "manege") analyseManege();
+}
+function analysePendule() {
+  const cle = axeMax(), w = D[cle], t = D.t;
+  if (!w.some(isFinite)) { A.erreur = "pas de gyroscope sur cet appareil"; return; }
+  const ws = lisser(w, Math.max(1, Math.round(A.fe * 0.015)));
+  // passages par zéro (montants) de ω, en ignorant le bruit: seuil d'hystérésis
+  const seuil = 0.15 * Math.max(...ws.map(Math.abs));
+  const zeros = []; let arme = false;
+  for (let i = 1; i < ws.length; i++) {
+    if (ws[i] < -seuil) arme = true;
+    if (arme && ws[i - 1] < 0 && ws[i] >= 0) { zeros.push(t[i - 1] + (t[i] - t[i - 1]) * (-ws[i - 1]) / (ws[i] - ws[i - 1])); arme = false; }
+  }
+  // angle par intégration de ω, après retrait du biais du gyroscope (moyenne de ω sur un nombre entier de périodes)
+  let biais = 0;
+  if (zeros.length >= 2) { const i0 = t.findIndex((x) => x >= zeros[0]), i1 = t.findIndex((x) => x >= zeros[zeros.length - 1]); biais = moyenne(ws, i0, i1); }
+  const th = integrer(t, ws.map((x) => x - biais));
+  if (zeros.length >= 2) {   // angle centré sur la position d'équilibre
+    const i0 = t.findIndex((x) => x >= zeros[0]), i1 = t.findIndex((x) => x >= zeros[zeros.length - 1]), m = moyenne(th, i0, i1);
+    for (let i = 0; i < th.length; i++) th[i] -= m;
+  }
+  const pts = [];
+  for (let k = 0; k + 1 < zeros.length; k++) {
+    const T = zeros[k + 1] - zeros[k];
+    const i0 = t.findIndex((x) => x >= zeros[k]), i1 = t.findIndex((x) => x >= zeros[k + 1]);
+    if (i1 - i0 < 6) continue;
+    let mx = -Infinity, mn = Infinity; for (let i = i0; i < i1; i++) { mx = Math.max(mx, th[i]); mn = Math.min(mn, th[i]); }
+    pts.push({ t: (zeros[k] + zeros[k + 1]) / 2, T, th0: (mx - mn) / 2 });
+  }
+  A.cle = cle; A.th = th; A.ws = ws; A.pts = pts;
+  if (pts.length >= 2) {
+    // T = T0 (1 + θ0²/16): moindres carrés sur T0
+    let s1 = 0, s2 = 0; for (const p of pts) { const f = 1 + p.th0 * p.th0 / 16; s1 += p.T * f; s2 += f * f; }
+    A.T0 = s1 / s2; A.Tmoy = pts.reduce((s, p) => s + p.T, 0) / pts.length;
+    A.g = 4 * Math.PI * Math.PI * P.Lp / (A.T0 * A.T0);
+    const rl = regression(pts.map((p) => p.t), pts.map((p) => Math.log(p.th0)));
+    if (rl && rl.a < 0) { A.tau = -1 / rl.a; A.Q = Math.PI * A.tau / A.T0; }
+  }
+}
+function analyseAscenseur() {
+  const { u, g } = verticale(1.0), t = D.t;
+  const a = t.map((_, i) => D.fx[i] * u[0] + D.fy[i] * u[1] + D.fz[i] * u[2] - g);
+  const as = lisser(a, Math.max(1, Math.round(A.fe * 0.1)));
+  let v = integrer(t, as);
+  if (P.correction) {                       // vitesse supposée nulle à la fin: dérive linéaire retirée
+    const vf = v[v.length - 1], T = t[t.length - 1] - t[0];
+    v = v.map((x, i) => x - vf * (t[i] - t[0]) / T);
+  }
+  const z = integrer(t, v);
+  Object.assign(A, { u, g, a: as, v, z, amax: Math.max(...as), amin: Math.min(...as), vmax: Math.max(...v.map(Math.abs)), dz: z[z.length - 1] });
+}
+function analyseChute() {
+  const t = D.t, f = t.map((_, i) => Math.hypot(D.fx[i], D.fy[i], D.fz[i]));
+  // plus long intervalle où |f| < 2,5 m/s² (chute libre: le capteur ne « sent » plus la pesanteur)
+  let best = null, deb = -1;
+  for (let i = 0; i <= f.length; i++) {
+    const libre = i < f.length && f[i] < 2.5;
+    if (libre && deb < 0) deb = i;
+    if (!libre && deb >= 0) { const d = t[i - 1] - t[deb]; if (!best || d > best.d) best = { i0: deb, i1: i - 1, d }; deb = -1; }
+  }
+  A.fnorm = f;
+  if (best && best.d > 0.05) {
+    const dt = t[best.i1] - t[best.i0] + 1 / A.fe;   // durée corrigée d'un échantillon
+    Object.assign(A, { chute: best, dt, h: G0 * dt * dt / 2, vimp: G0 * dt });
+  }
+}
+function analyseManege() {
+  const t = D.t, { u } = verticale(0.8), cle = axeMax(), w = D[cle];
+  if (!w.some(isFinite)) { A.erreur = "pas de gyroscope sur cet appareil"; return; }
+  const ah = t.map((_, i) => { const f = [D.fx[i], D.fy[i], D.fz[i]], p = f[0] * u[0] + f[1] * u[1] + f[2] * u[2]; return Math.hypot(f[0] - p * u[0], f[1] - p * u[1], f[2] - p * u[2]); });
+  // moyennes par fenêtres de 0,25 s
+  const pts = []; let i0 = 0;
+  for (let i = 0; i < t.length; i++) if (t[i] - t[i0] >= 0.25 || i === t.length - 1) {
+    const wm = Math.abs(moyenne(w, i0, i + 1)), am = moyenne(ah, i0, i + 1);
+    if (wm > 0.8) pts.push({ w2: wm * wm, a: am, t: (t[i0] + t[i]) / 2 });
+    i0 = i + 1;
+  }
+  A.cle = cle; A.w = w; A.ah = ah; A.pts = pts;
+  if (pts.length >= 3) { A.fit = regression(pts.map((p) => p.w2), pts.map((p) => p.a)); A.fit0 = regression(pts.map((p) => p.w2), pts.map((p) => p.a), true); }
+}
+
+// =================================================================== export CSV
+function exporter() {
+  if (!D.t.length) { message("Rien à exporter: faire d'abord un enregistrement.", "ko"); return; }
+  const vir = P.decimal === "virgule", sep = vir ? ";" : ",";
+  const f = (x) => isFinite(x) ? (vir ? String(+x.toPrecision(6)).replace(".", ",") : String(+x.toPrecision(6))) : "";
+  const cols = [["t (s)", "t"], ["ax (m/s2)", "fx"], ["ay (m/s2)", "fy"], ["az (m/s2)", "fz"]];
+  if (!D.sansL) cols.push(["ax sans g (m/s2)", "lx"], ["ay sans g (m/s2)", "ly"], ["az sans g (m/s2)", "lz"]);
+  if (D.wx.some(isFinite)) cols.push(["wx (rad/s)", "wx"], ["wy (rad/s)", "wy"], ["wz (rad/s)", "wz"]);
+  const lignes = [cols.map((c) => c[0]).join(sep)];
+  for (let i = 0; i < D.t.length; i++) lignes.push(cols.map((c) => f(D[c[1]][i])).join(sep));
+  const blob = new Blob(["﻿" + lignes.join("\r\n")], { type: "text/csv;charset=utf-8" });
+  const a = document.createElement("a"), d = new Date();
+  a.href = URL.createObjectURL(blob);
+  a.download = "capteurs_" + P.exp + "_" + d.toISOString().slice(0, 16).replace(/[-:T]/g, "") + ".csv";
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+
+// =================================================================== interface
+const principal = document.getElementById("principal"), panneau = document.getElementById("panneau");
+entete(panneau, "Capteurs du smartphone", "Accéléromètre et gyroscope du téléphone: mesures, analyses et export.");
+const zHaut = zone(principal, "Mesures", "flex: 1.15"), zBas = zone(principal, "Analyse", "flex: 1");
+const cvH = canevas(zHaut, (ctx, w, h) => dessinerHaut(ctx, w, h));
+const cvB = canevas(zBas, (ctx, w, h) => dessinerBas(ctx, w, h));
+
+const sExp = section(panneau, "Expérience");
+const ong = onglets(sExp, EXPS, P.exp, (k) => { P.exp = k; demoEtat = null; majPanneau(); analyser(); dessiner(); });
+const consigne = el("div", { class: "info consigne" }, sExp);
+
+const sAcq = section(panneau, "Acquisition");
+radios(sAcq, "source", [["capteurs", "Capteurs de cet appareil"], ["demo", "Démonstration (données simulées)"]], P.source, (v) => { arreter(true); P.source = v; });
+const bb = el("div", { class: "boutons" }, sAcq);
+const bGo = bouton(bb, "● Enregistrer", demarrer, "pri grand");
+const bStop = bouton(bb, "■ Arrêter", () => arreter(), "grand");
+curseur(sAcq, { nom: "durée maximale", min: 5, max: 300, pas: 5, val: P.dureeMax, unite: "s", chiffres: 3, change: (v) => { P.dureeMax = v; } });
+curseur(sAcq, { nom: "départ différé", min: 0, max: 10, pas: 1, val: P.delai, unite: "s", chiffres: 2, change: (v) => { P.delai = v; } });
+const msg = el("div", { class: "msg" }, sAcq);
+function message(t, cl) { msg.innerHTML = '<span class="' + (cl || "") + '">' + t + "</span>"; }
+function majBoutons(on) { bGo.disabled = on; bStop.disabled = !on; }
+majBoutons(false);
+
+const sPar = section(panneau, "Paramètres");
+const cL = curseur(sPar, { nom: "longueur du pendule L (pivot → centre du téléphone)", min: 0.1, max: 3, pas: 0.01, val: P.Lp, unite: "m", change: (v) => { P.Lp = v; analyser(); dessiner(); } });
+const cR = curseur(sPar, { nom: "distance r du téléphone à l'axe", min: 0.02, max: 1, pas: 0.005, val: P.r, unite: "m", change: (v) => { P.r = v; analyser(); dessiner(); } });
+const boxVert = el("div", {}, sPar);
+radios(boxVert, "vmode", [["ascenseur", "Ascenseur (téléphone posé à plat)"], ["chute", "Chute libre (sur un coussin!)"]], P.vertMode, (v) => { P.vertMode = v; majPanneau(); analyser(); dessiner(); });
+const cCorr = caseACocher(boxVert, "vitesse nulle à la fin (correction de la dérive)", P.correction, (b) => { P.correction = b; analyser(); dessiner(); });
+const boxLibre = el("div", {}, sPar);
+caseACocher(boxLibre, "accélération avec la pesanteur (accelerationIncludingGravity)", P.voir.f, (b) => { P.voir.f = b; dessiner(); });
+caseACocher(boxLibre, "accélération sans la pesanteur (acceleration)", P.voir.l, (b) => { P.voir.l = b; dessiner(); });
+caseACocher(boxLibre, "vitesse angulaire (gyroscope)", P.voir.w, (b) => { P.voir.w = b; dessiner(); });
+
+const sRes = section(panneau, "Résultats");
+const res = el("div", { class: "info" }, sRes);
+
+const sExpo = section(panneau, "Export");
+liste(sExpo, [["virgule", "virgule décimale, séparateur « ; » (tableur)"], ["point", "point décimal, séparateur « , » (Python)"]], P.decimal, (v) => { P.decimal = v; });
+const be = el("div", { class: "boutons" }, sExpo);
+bouton(be, "⬇ Télécharger le fichier CSV", exporter);
+el("div", { class: "note", html: "Colonnes: t, a<sub>x</sub>, a<sub>y</sub>, a<sub>z</sub> (avec g), puis sans g et ω<sub>x</sub>, ω<sub>y</sub>, ω<sub>z</sub> si disponibles. Lecture en Python: <span class='kbd'>open</span> puis <span class='kbd'>split</span> sur le séparateur." }, sExpo);
+
+const sQR = section(panneau, "Sur le téléphone");
+const qr = el("div", { class: "qr" }, sQR);
+qr.innerHTML = QR_SVG + '<div><b>Scanner pour ouvrir cette page sur le téléphone.</b><br><span class="note">Une connexion sécurisée (https) est nécessaire: c\'est le cas sur le site. Sur iPhone, accepter l\'accès « Mouvement et orientation ».</span></div>';
+
+const sComp = section(panneau, "Comprendre");
+comprendre(sComp, "Ce que mesure l'accéléromètre", "Il mesure la <b>force spécifique</b> f = a − g (en m·s<sup>−2</sup>), dans le repère du téléphone: x vers la droite de l'écran, y vers le haut de l'écran, z sortant de l'écran. Posé à plat et immobile, il indique f<sub>z</sub> ≈ +9,8 m·s<sup>−2</sup>; en chute libre, f ≈ 0 (impesanteur). La valeur « sans g » est calculée par le téléphone.");
+comprendre(sComp, "Pendule: pourquoi le gyroscope?", "Le gyroscope mesure directement θ̇. Les passages de θ̇ par zéro donnent la période; l'intégration de θ̇ donne l'amplitude θ<sub>0</sub>. Formule de Borda: T ≈ T<sub>0</sub>(1 + θ<sub>0</sub>²/16), avec T<sub>0</sub> = 2π√(L/g). Le long du fil, l'accéléromètre lit f = Lθ̇² + g cos θ.");
+comprendre(sComp, "Ascenseur: intégrer deux fois", "On projette f sur la verticale (direction de f au repos, au début) et on retire g: on obtient l'accélération verticale a(t). Une première intégration donne v(t), une seconde z(t). Une petite erreur sur g s'intègre en une dérive: d'où la correction « vitesse nulle à la fin ».");
+comprendre(sComp, "Chute libre", "Pendant la chute, |f| ≈ 0: on lit la durée Δt de chute, puis h = gΔt²/2 et v = gΔt à l'impact. Laisser tomber le téléphone de 50 cm à 1 m sur un coussin épais ou un lit.");
+comprendre(sComp, "Manège: a = ω²r", "Sur un plateau tournant (tabouret, platine), le téléphone à plat à la distance r de l'axe subit l'accélération centripète ω²r (plus r dω/dt pendant le démarrage). Le tracé de a en fonction de ω² est une droite de pente r.");
+
+const CONSIGNES = {
+  libre: "Choisir les grandeurs à afficher, lancer l'enregistrement et bouger le téléphone. Les trois composantes et la norme sont tracées; on peut ensuite exporter les données.",
+  pendule: "Suspendre le téléphone par deux fils (pendule plan, écran dans le plan d'oscillation) ou le placer dans une pochette au bout d'une ficelle. Mesurer L du pivot au centre du téléphone. Lancer l'enregistrement, écarter de 30 à 60° puis lâcher.",
+  vertical: "Ascenseur: poser le téléphone à plat sur le sol de la cabine, lancer l'enregistrement deux secondes avant le départ et l'arrêter après l'arrêt complet. Chute libre: lâcher le téléphone à plat au-dessus d'un coussin épais.",
+  manege: "Poser le téléphone à plat sur un plateau tournant (tabouret de bureau, platine), à une distance r mesurée de l'axe. Lancer l'enregistrement, puis faire tourner de plus en plus vite et ralentir."
+};
+function majPanneau() {
+  consigne.innerHTML = CONSIGNES[P.exp];
+  cL.montrer(P.exp === "pendule"); cR.montrer(P.exp === "manege");
+  boxVert.style.display = P.exp === "vertical" ? "" : "none";
+  cCorr.parentNode.style.display = P.vertMode === "ascenseur" ? "" : "none";
+  boxLibre.style.display = P.exp === "libre" ? "" : "none";
+  sPar.style.display = "";
+  zHaut.querySelector(".titre-zone").textContent = "Mesures";
+  zBas.querySelector(".titre-zone").textContent = { libre: "Vitesse angulaire", pendule: "Période et amplitude", vertical: P.vertMode === "ascenseur" ? "Vitesse et altitude" : "Norme de l'accélération", manege: "Accélération en fonction de ω²" }[P.exp];
+}
+
+// =================================================================== tracés
+function fenetre() {
+  const n = D.t.length; if (!n) return [0, 10, 0, 0];
+  const tf = D.t[n - 1];
+  if (enreg) { const ta = Math.max(0, tf - 10); return [ta, Math.max(ta + 10, tf), D.t.findIndex((t) => t >= ta), n]; }
+  return [0, Math.max(tf, 1e-3), 0, n];
+}
+function bornesY(series, i0, i1, marge) {
+  let lo = Infinity, hi = -Infinity;
+  for (const s of series) for (let i = i0; i < i1; i++) { const v = s[i]; if (isFinite(v)) { if (v < lo) lo = v; if (v > hi) hi = v; } }
+  if (!isFinite(lo)) return [-1, 1];
+  if (hi - lo < 0.2) { const m = (hi + lo) / 2; lo = m - 0.1; hi = m + 0.1; }
+  const d = (hi - lo) * (marge || 0.08); return [lo - d, hi + d];
+}
+/** Graphe temporel dans une sous-zone (dx, dy, w, h). */
+function trace(ctx, cadre, titreY, series, opts) {
+  opts = opts || {};
+  const [ta, tb, i0, i1] = fenetre();
+  const [ya, yb] = opts.y || bornesY(series.map((s) => s[0]), i0, i1);
+  const g = Graphe({ xmin: ta, xmax: tb, ymin: ya, ymax: yb, xlabel: opts.sansX ? "" : "t (s)", ylabel: titreY, marges: [58, 14, 26, 30] });
+  g.cadre(ctx, cadre[2], cadre[3], [cadre[0], cadre[1]]);
+  const ts = D.t.slice(i0, i1);
+  if (opts.avant) opts.avant(g);
+  for (const [s, c, ep] of series) g.courbe(ctx, ts, s.slice(i0, i1), c, ep || 1.6);
+  if (series.length > 1 || opts.legende) g.legende(ctx, opts.legende || series.map((s) => [s[3], s[1]]), "droite");
+  return g;
+}
+const norme = (a, b, c) => a.map((_, i) => Math.hypot(a[i], b[i], c[i]));
+function vide2(ctx, w, h, txt) {
+  ctx.fillStyle = "#64748b"; ctx.font = "14px system-ui"; ctx.textAlign = "center";
+  ctx.fillText(txt, w / 2, h / 2);
+}
+function dessinerHaut(ctx, w, h) {
+  if (!D.t.length) { vide2(ctx, w, h, "Lancer un enregistrement (ou choisir le mode démonstration)."); return; }
+  const c = [0, 22, w, h - 22];
+  if (P.exp === "libre") {
+    const s = [];
+    if (P.voir.f) s.push([D.fx, COUL.x, 1.5, "ax"], [D.fy, COUL.y, 1.5, "ay"], [D.fz, COUL.z, 1.5, "az"], [norme(D.fx, D.fy, D.fz), COUL.n, 2, "|a|"]);
+    if (P.voir.l && !D.sansL) s.push([D.lx, COUL.x, 1.2, "ax sans g"], [D.ly, COUL.y, 1.2, "ay sans g"], [D.lz, COUL.z, 1.2, "az sans g"]);
+    if (!s.length) { vide2(ctx, w, h, "Cocher une accélération à afficher."); return; }
+    trace(ctx, c, "a (m/s²)", s);
+  } else if (P.exp === "pendule") {
+    const cle = A.cle || axeMax();
+    trace(ctx, [0, 22, w, (h - 22) / 2], "ω (rad/s)", [[D[cle], COUL.z, 1.6, "ω" + cle.slice(1)]], { sansX: true, legende: [["θ̇ (gyroscope, axe " + cle.slice(1) + ")", COUL.z]] });
+    if (A.th) trace(ctx, [0, 22 + (h - 22) / 2, w, (h - 22) / 2], "θ (°)", [[A.th.map((x) => x / RAD), COUL.a, 1.8, "θ"]], { legende: [["θ = ∫θ̇ dt", COUL.a]] });
+    else trace(ctx, [0, 22 + (h - 22) / 2, w, (h - 22) / 2], "a (m/s²)", [[norme(D.fx, D.fy, D.fz), COUL.n, 1.6, "|a|"]]);
+  } else if (P.exp === "vertical") {
+    if (P.vertMode === "ascenseur") {
+      const a = A.a || D.fz.map((x) => x - G0);
+      trace(ctx, c, "a verticale (m/s²)", [[a, COUL.a, 2, "a(t)"]], { legende: [["accélération verticale a = f·u − g", COUL.a]] });
+    } else trace(ctx, c, "a (m/s²)", [[D.fx, COUL.x, 1.2, "ax"], [D.fy, COUL.y, 1.2, "ay"], [D.fz, COUL.z, 1.2, "az"]]);
+  } else {
+    const cle = A.cle || axeMax();
+    trace(ctx, [0, 22, w, (h - 22) / 2], "ω (rad/s)", [[D[cle].map(Math.abs), COUL.z, 1.8, "ω"]], { sansX: true, legende: [["|ω| (gyroscope)", COUL.z]] });
+    trace(ctx, [0, 22 + (h - 22) / 2, w, (h - 22) / 2], "a (m/s²)", [[A.ah || norme(D.fx, D.fy, D.fx.map(() => 0)), COUL.b, 1.6, "a"]], { legende: [["accélération horizontale", COUL.b]] });
+  }
+}
+function dessinerBas(ctx, w, h) {
+  const c = [0, 22, w, h - 22];
+  if (!D.t.length) return;
+  if (P.exp === "libre") {
+    if (!P.voir.w || !D.wx.some(isFinite)) { vide2(ctx, w, h, D.wx.some(isFinite) ? "Cocher « vitesse angulaire »." : "Pas de gyroscope sur cet appareil."); return; }
+    trace(ctx, c, "ω (rad/s)", [[D.wx, COUL.x, 1.5, "ωx"], [D.wy, COUL.y, 1.5, "ωy"], [D.wz, COUL.z, 1.5, "ωz"]]);
+    return;
+  }
+  if (enreg) { vide2(ctx, w, h, "Analyse à l'arrêt de l'enregistrement."); return; }
+  if (A.erreur) { vide2(ctx, w, h, "Analyse impossible: " + A.erreur + "."); return; }
+  if (P.exp === "pendule") {
+    if (!A.pts || A.pts.length < 2) { vide2(ctx, w, h, "Pas assez d'oscillations détectées."); return; }
+    const xs = A.pts.map((p) => p.th0 / RAD), ys = A.pts.map((p) => p.T);
+    const xm = Math.max(...xs) * 1.15, ya = Math.min(...ys, A.T0) * 0.995, yb = Math.max(...ys, A.T0 * (1 + (xm * RAD) ** 2 / 16)) * 1.005;
+    const g = Graphe({ xmin: 0, xmax: xm, ymin: ya, ymax: yb, xlabel: "amplitude θ₀ (°)", ylabel: "période T (s)", marges: [62, 14, 26, 34] });
+    g.cadre(ctx, c[2], c[3], [c[0], c[1]]);
+    const bx = [], by = []; for (let k = 0; k <= 60; k++) { const x = xm * k / 60; bx.push(x); by.push(A.T0 * (1 + (x * RAD) ** 2 / 16)); }
+    g.courbe(ctx, bx, by, COUL.a, 2);
+    g.courbe(ctx, [0, xm], [A.T0, A.T0], "#94a3b8", 1.2, [5, 4]);
+    g.points(ctx, xs, ys, COUL.z, 4);
+    g.legende(ctx, [["mesures (une par période)", COUL.z], ["Borda: T₀(1 + θ₀²/16)", COUL.a], ["T₀ (petites oscillations)", "#94a3b8", [5, 4]]], "gauche");
+  } else if (P.exp === "vertical") {
+    if (P.vertMode === "ascenseur") {
+      if (!A.v) return;
+      trace(ctx, [0, 22, w, (h - 22) / 2], "v (m/s)", [[A.v, COUL.x, 2, "v"]], { sansX: true, legende: [["vitesse v = ∫a dt", COUL.x]] });
+      trace(ctx, [0, 22 + (h - 22) / 2, w, (h - 22) / 2], "z (m)", [[A.z, COUL.y, 2, "z"]], { legende: [["altitude z = ∫v dt", COUL.y]] });
+    } else {
+      trace(ctx, c, "|a| (m/s²)", [[A.fnorm, COUL.n, 1.6, "|a|"]], {
+        legende: [["norme de f", COUL.n], ["chute libre (|f| ≈ 0)", "rgba(124,58,237,0.5)"]],
+        avant: (g) => { if (A.chute) { ctx.save(); ctx.fillStyle = "rgba(124,58,237,0.16)"; const x0 = g.X(D.t[A.chute.i0]), x1 = g.X(D.t[A.chute.i1]); ctx.fillRect(x0, g.y1, Math.max(2, x1 - x0), g.y0 - g.y1); ctx.restore(); } } });
+    }
+  } else {
+    if (!A.pts || A.pts.length < 3) { vide2(ctx, w, h, "Pas assez de points en rotation (ω > 0,8 rad/s)."); return; }
+    const xs = A.pts.map((p) => p.w2), ys = A.pts.map((p) => p.a), xm = Math.max(...xs) * 1.08, ym = Math.max(...ys, A.fit0.a * xm) * 1.1;
+    const g = Graphe({ xmin: 0, xmax: xm, ymin: 0, ymax: ym, xlabel: "ω² (rad²/s²)", ylabel: "a (m/s²)", marges: [58, 14, 26, 34] });
+    g.cadre(ctx, c[2], c[3], [c[0], c[1]]);
+    g.courbe(ctx, [0, xm], [0, P.r * xm], "#94a3b8", 1.4, [5, 4]);
+    g.courbe(ctx, [0, xm], [A.fit.b, A.fit.a * xm + A.fit.b], COUL.a, 2);
+    g.points(ctx, xs, ys, COUL.b, 3.5);
+    g.legende(ctx, [["mesures (moyennes sur 0,25 s)", COUL.b], ["régression linéaire", COUL.a], ["ω²r avec r mesuré", "#94a3b8", [5, 4]]], "gauche");
+  }
+}
+function dessinerResultats() {
+  const n = D.t.length;
+  if (!n) { res.innerHTML = "Pas encore de mesures."; return; }
+  let h = `${n} points, durée ${fmt(D.t[n - 1], 3)} s` + (n > 2 ? `, F<sub>e</sub> ≈ ${fmt((n - 1) / (D.t[n - 1] - D.t[0]), 3)} Hz` : "");
+  if (D.sansL && P.source === "capteurs") h += "<br><span class='warn'>Accélération sans g non fournie par ce téléphone.</span>";
+  if (enreg) { res.innerHTML = h; return; }
+  if (A.erreur) h += `<br><span class="ko">${A.erreur}</span>`;
+  else if (P.exp === "pendule" && A.T0) {
+    h += `<br>${A.pts.length} périodes mesurées, axe ${A.cle.slice(1)}<br>Période moyenne: <b>${fmt(A.Tmoy, 4)} s</b>` +
+      `<br>T<sub>0</sub> extrapolée (Borda): <b>${fmt(A.T0, 4)} s</b><br>g = 4π²L/T<sub>0</sub>² = <b>${fmt(A.g, 3)} m/s²</b>` +
+      `<br>Amplitude: de ${fmt(A.pts[0].th0 / RAD, 3)}° à ${fmt(A.pts[A.pts.length - 1].th0 / RAD, 3)}°` +
+      (A.tau ? `<br>Amortissement: θ<sub>0</sub> ∝ e<sup>−t/τ</sup>, τ = ${fmt(A.tau, 3)} s, Q = πτ/T<sub>0</sub> ≈ ${fmt(A.Q, 2)}` : "");
+  } else if (P.exp === "vertical" && P.vertMode === "ascenseur" && A.v) {
+    h += `<br>g mesurée au repos: ${fmt(A.g, 4)} m/s²<br>Accélération: max ${fmt(A.amax, 3)}, min ${fmt(A.amin, 3)} m/s²` +
+      `<br>Vitesse maximale: <b>${fmt(A.vmax, 3)} m/s</b><br>Déplacement: <b>${fmt(A.dz, 3)} m</b> (≈ ${fmt(Math.abs(A.dz) / 3, 2)} étages de 3 m)`;
+  } else if (P.exp === "vertical" && A.chute) {
+    h += `<br>Durée de chute libre: <b>Δt = ${fmt(A.dt, 3)} s</b><br>Hauteur h = gΔt²/2 = <b>${fmt(A.h, 3)} m</b><br>Vitesse à l'impact gΔt = ${fmt(A.vimp, 3)} m/s`;
+  } else if (P.exp === "vertical") h += "<br>Aucune chute libre détectée (|f| < 2,5 m/s²).";
+  else if (P.exp === "manege" && A.fit) {
+    h += `<br>Régression a = k ω² + b: k = <b>${fmt(A.fit.a, 3)} m</b>, b = ${fmt(A.fit.b, 2)} m/s², r² = ${fmt(A.fit.r2, 4)}` +
+      `<br>Droite par l'origine: k = ${fmt(A.fit0.a, 3)} m<br>Distance mesurée à la règle: r = ${fmt(P.r, 3)} m (écart ${fmt(100 * (A.fit0.a - P.r) / P.r, 2)} %)`;
+  }
+  res.innerHTML = h;
+}
+function dessiner() { cvH.redessiner(); cvB.redessiner(); dessinerResultats(); }
+let derniere = 0;
+function boucle(t) {
+  if (enreg && t - derniere > 90) { derniere = t; dessiner(); }
+  requestAnimationFrame(boucle);
+}
+majPanneau(); dessiner(); requestAnimationFrame(boucle);
+// téléphone sans capteur détecté au chargement: proposer la démonstration
+if (typeof DeviceMotionEvent === "undefined") message("Cet appareil ne fournit pas de capteur de mouvement: utiliser le mode démonstration ou ouvrir la page sur un téléphone.", "warn");
+</script>
+<script src="mobile.js"></script>
+</body>
+</html>

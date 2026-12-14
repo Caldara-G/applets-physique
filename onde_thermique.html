@@ -1,0 +1,776 @@
+<!doctype html>
+<html lang="fr" data-domaine="thermo">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Onde thermique et effet de cave — MP* Malherbe</title>
+<style>
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body {
+  font-family: system-ui, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  font-size: 13px; color: #222; background: #eef0f3;
+}
+#app { display: flex; height: 100vh; }
+#principal { position: relative; flex: 1; display: flex; flex-direction: column; min-width: 0;
+  padding: 8px; gap: 8px; }
+.ligne-zones { display: flex; gap: 8px; min-height: 0; }
+.zone { position: relative; flex: 1; min-height: 0; min-width: 0; background: #fff;
+  border: 1px solid #d5d9df; border-radius: 6px; overflow: hidden; }
+.zone canvas { position: absolute; left: 0; top: 0; touch-action: none; }
+#panneau { width: 340px; flex: none; overflow-y: auto; background: #fff;
+  border-left: 1px solid #d5d9df; padding: 10px 14px 20px; }
+#panneau h1 { font-size: 16px; margin: 4px 0 2px; }
+.retour { font-size: 12px; color: #4a6fa5; text-decoration: none; }
+.retour:hover { text-decoration: underline; }
+.section { margin: 8px 0; padding-bottom: 8px; border-bottom: 1px solid #eceef1; }
+.section:last-child { border-bottom: none; }
+.titre { font-weight: 600; margin-bottom: 4px; color: #333; }
+.choix { display: flex; align-items: center; gap: 6px; padding: 1px 0; cursor: pointer;
+  user-select: none; }
+.choix input { margin: 0 2px 0 0; }
+.choix.off { color: #aaa; cursor: default; }
+.curseur { margin: 7px 0; }
+.curseur .tete { display: flex; justify-content: space-between; align-items: center;
+  gap: 6px; }
+.curseur .valeur { display: flex; align-items: center; gap: 2px; flex: none; }
+.saisie { width: 66px; text-align: right; font: inherit; padding: 1px 4px;
+  border: 1px solid #c9cdd3; border-radius: 3px; }
+.pm { width: 20px; height: 20px; padding: 0; border: 1px solid #c9cdd3;
+  background: #f5f6f8; border-radius: 3px; cursor: pointer; line-height: 1; }
+.pm:hover { background: #e6e9ee; }
+input[type=range] { width: 100%; margin: 3px 0 0; accent-color: #3b6fb6; }
+.boutons { display: flex; gap: 6px; flex-wrap: wrap; margin: 8px 0; }
+button.b { padding: 5px 10px; border: 1px solid #b8bec8; background: #f3f4f6;
+  border-radius: 4px; cursor: pointer; font: inherit; }
+button.b:hover { background: #e4e7ec; }
+button.b.actif { background: #dce7f7; border-color: #7f9fcf; }
+.info { background: #f6f8fa; border: 1px solid #e1e4e8; border-radius: 4px;
+  padding: 6px 8px; line-height: 1.5; }
+.note { font-size: 11.5px; color: #666; font-style: italic; line-height: 1.4; }
+.dialogue { position: fixed; inset: 0; background: rgba(0,0,0,0.3); display: none;
+  align-items: center; justify-content: center; z-index: 10; }
+.dialogue .boite { background: #fff; border-radius: 8px; padding: 16px 20px;
+  min-width: 340px; box-shadow: 0 6px 30px rgba(0,0,0,0.25); }
+.dialogue table td { padding: 3px 6px; }
+.dialogue input[type=text] { width: 80px; font: inherit; padding: 2px 4px; }
+.erreur { color: #c62828; }
+@media (max-width: 900px) {
+  #app { flex-direction: column; height: auto; }
+  #principal { height: 75vh; }
+  #panneau { width: 100%; border-left: none; border-top: 1px solid #d5d9df; }
+}
+.haut { display: flex; justify-content: space-between; align-items: center; }
+.etiquette { font-size: 11.5px; font-weight: 600; color: #fff; background: #3b5f96;
+  border-radius: 10px; padding: 2px 9px; letter-spacing: 0.02em; }
+.filigrane { position: absolute; right: 16px; bottom: 14px; z-index: 5; pointer-events: none;
+  font-size: 13px; font-weight: 700; color: #3b5f96; background: rgba(255,255,255,0.82);
+  border: 1px solid rgba(59,95,150,0.35); border-radius: 12px; padding: 3px 11px; }
+.date { font-size: 15px; font-weight: 700; color: #3b5f96; margin: 2px 0 4px; }
+details.comprendre { margin: 6px 0; border: 1px solid #e1e4e8; border-radius: 4px; padding: 4px 8px; background: #fafbfc; }
+details.comprendre summary { cursor: pointer; font-weight: 600; color: #3b5f96; }
+details.comprendre div { line-height: 1.55; margin-top: 4px; }
+</style>
+
+<link rel="stylesheet" href="domaines.css">
+</head>
+<body>
+<div id="app">
+  <div id="principal" style="flex-direction: row">
+    <div class="zone" id="z_coupe" data-mt-nom="Coupe du sol" style="flex: 0.9"></div>
+    <div style="flex: 1.25; display: flex; flex-direction: column; gap: 8px; min-width: 0">
+      <div class="zone" id="z_prof" data-mt-nom="Profil T(z)" style="flex: 1.1"></div>
+      <div class="zone" id="z_temps" data-mt-nom="T(t) en surface et en profondeur" style="flex: 1"></div>
+    </div>
+  </div>
+  <div id="panneau"></div>
+</div>
+<script src="neon.js"></script>
+<script>
+"use strict";
+// ---------------------------------------------------------------- DOM
+function el(tag, attrs, parent) {
+  const e = document.createElement(tag);
+  if (attrs) {
+    for (const k in attrs) {
+      const v = attrs[k];
+      if (k === "text") e.textContent = v;
+      else if (k === "html") e.innerHTML = v;
+      else if (k === "class") e.className = v;
+      else if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
+      else e.setAttribute(k, v);
+    }
+  }
+  if (parent) parent.appendChild(e);
+  return e;
+}
+
+/** Nombre écrit avec une virgule décimale. */
+function fmt(v, d) {
+  if (v === Infinity) return "∞";
+  if (v === -Infinity) return "−∞";
+  if (!isFinite(v)) return "—";
+  let s = v.toFixed(d);
+  if (/^-0(\.0*)?$/.test(s)) s = s.slice(1);
+  return s.replace(".", ",").replace("-", "−");
+}
+
+function section(parent, titre) {
+  const s = el("div", { class: "section" }, parent);
+  if (titre) el("div", { class: "titre", html: titre }, s);
+  return s;
+}
+
+/** Curseur avec boutons −/+, saisie au clavier et molette.
+    o = {label, min, max, val, pas, dec, onchange} */
+function curseur(parent, o) {
+  const ligne = el("div", { class: "curseur" }, parent);
+  const tete = el("div", { class: "tete" }, ligne);
+  el("span", { html: o.label }, tete);
+  const zone = el("span", { class: "valeur" }, tete);
+  const moins = el("button", { class: "pm", text: "−", title: "diminuer" }, zone);
+  const saisie = el("input", { type: "text", class: "saisie" }, zone);
+  const plus = el("button", { class: "pm", text: "+", title: "augmenter" }, zone);
+  const r = el("input", { type: "range", min: o.min, max: o.max, step: "any" }, ligne);
+  const dec = o.dec !== undefined ? o.dec
+    : Math.max(0, -Math.floor(Math.log10(o.pas) + 1e-9));
+  let v = o.val;
+  function borne(x) {
+    x = Math.min(Math.max(x, o.min), o.max);
+    return +(o.min + Math.round((x - o.min) / o.pas) * o.pas).toFixed(10);
+  }
+  function afficher() { r.value = v; saisie.value = fmt(v, dec); }
+  function regler(x, silencieux) {
+    x = borne(x);
+    const change = Math.abs(x - v) > 1e-12;
+    v = x;
+    afficher();
+    if (change && !silencieux && o.onchange) o.onchange(v);
+  }
+  r.addEventListener("input", () => regler(parseFloat(r.value)));
+  saisie.addEventListener("change", () => {
+    const x = parseFloat(saisie.value.replace(",", ".").replace("−", "-"));
+    if (isFinite(x)) regler(x); else afficher();
+  });
+  saisie.addEventListener("keydown", (e) => { if (e.key === "Enter") saisie.blur(); });
+  moins.addEventListener("click", () => regler(v - o.pas));
+  plus.addEventListener("click", () => regler(v + o.pas));
+  r.addEventListener("keydown", (e) => {
+    const sauts = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1,
+                    PageUp: 10, PageDown: -10 };
+    if (e.key in sauts) { e.preventDefault(); regler(v + sauts[e.key] * o.pas); }
+  });
+  ligne.addEventListener("wheel", (e) => {
+    e.preventDefault();
+    regler(v + (e.deltaY < 0 ? 1 : -1) * o.pas * (e.shiftKey ? 10 : 1));
+  }, { passive: false });
+  afficher();
+  return {
+    get: () => v,
+    set: (x, silencieux) => regler(x, silencieux),
+    ligne,
+    montrer: (b) => { ligne.style.display = b ? "" : "none"; },
+  };
+}
+
+/** Groupe de boutons radio. onchange(valeur, indice). */
+function radios(parent, titre, options, actif, onchange) {
+  const s = section(parent, titre);
+  const nom = "r" + Math.random().toString(36).slice(2);
+  const items = options.map((opt, i) => {
+    const lab = el("label", { class: "choix" }, s);
+    const inp = el("input", { type: "radio", name: nom }, lab);
+    el("span", { html: opt }, lab);
+    if (i === actif) inp.checked = true;
+    inp.addEventListener("change", () => {
+      if (inp.checked && onchange) onchange(opt, i);
+    });
+    return { inp, lab };
+  });
+  return {
+    indice: () => items.findIndex((o) => o.inp.checked),
+    valeur: () => options[items.findIndex((o) => o.inp.checked)],
+    set: (i, silencieux) => {
+      items[i].inp.checked = true;
+      if (!silencieux && onchange) onchange(options[i], i);
+    },
+    desactiver: (i, b) => {
+      items[i].inp.disabled = b;
+      items[i].lab.classList.toggle("off", b);
+    },
+    section: s,
+  };
+}
+
+/** Cases à cocher. options = [[libellé, coché], ...]. onchange(indice, état). */
+function cases(parent, titre, options, onchange) {
+  const s = section(parent, titre);
+  const items = options.map(([texte, coche], i) => {
+    const lab = el("label", { class: "choix" }, s);
+    const inp = el("input", { type: "checkbox" }, lab);
+    inp.checked = coche;
+    el("span", { html: texte }, lab);
+    inp.addEventListener("change", () => onchange && onchange(i, inp.checked));
+    return inp;
+  });
+  return {
+    get: (i) => items[i].checked,
+    set: (i, b, silencieux) => {
+      items[i].checked = b;
+      if (!silencieux && onchange) onchange(i, b);
+    },
+    section: s,
+  };
+}
+
+function boutons(parent) { return el("div", { class: "boutons" }, parent); }
+function bouton(parent, texte, onclick) {
+  return el("button", { class: "b", html: texte, onclick }, parent);
+}
+
+/** En-tête du panneau de commandes. */
+function entete(panneau, titre) {
+  const haut = el("div", { class: "haut" }, panneau);
+  el("a", { class: "retour", href: "cours.html", text: "← Cours" }, haut);
+  el("span", { class: "etiquette", text: "MP* Malherbe" }, haut);
+  // filigrane visible en permanence sur la zone de simulation
+  const principal = document.getElementById("principal");
+  if (principal) el("div", { class: "filigrane", text: "MP* Malherbe" }, principal);
+  el("h1", { html: titre }, panneau);
+}
+
+// ---------------------------------------------------------------- canvas
+/** Canvas qui remplit son conteneur et se redessine quand il change de taille. */
+function canevas(conteneur, dessiner) {
+  const cv = el("canvas", null, conteneur);
+  const ctx = cv.getContext("2d");
+  const obj = { cv, ctx, w: 1, h: 1, dessiner };
+  function taille() {
+    const r = conteneur.getBoundingClientRect();
+    const dpr = window.devicePixelRatio || 1;
+    obj.w = Math.max(10, Math.floor(r.width));
+    obj.h = Math.max(10, Math.floor(r.height));
+    cv.width = Math.round(obj.w * dpr);
+    cv.height = Math.round(obj.h * dpr);
+    cv.style.width = obj.w + "px";
+    cv.style.height = obj.h + "px";
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    if (obj.dessiner) obj.dessiner(obj);
+  }
+  obj.effacer = (fond) => {
+    if (fond && fond !== "#fff") { ctx.fillStyle = nc(fond); ctx.fillRect(0, 0, obj.w, obj.h); }
+    else fondNuit(obj);
+  };
+  neonInscrire(obj);
+  new ResizeObserver(taille).observe(conteneur);
+  taille();
+  return obj;
+}
+
+/** Graduations « rondes » entre a et b (environ n intervalles). */
+function graduations(a, b, n) {
+  const brut = Math.abs(b - a) / Math.max(n, 1);
+  const mag = Math.pow(10, Math.floor(Math.log10(brut)));
+  const r = brut / mag;
+  const pas = (r < 1.5 ? 1 : r < 3 ? 2 : r < 7 ? 5 : 10) * mag;
+  const dec = Math.max(0, -Math.floor(Math.log10(pas) + 1e-9));
+  const vals = [];
+  const lo = Math.min(a, b), hi = Math.max(a, b);
+  for (let v = Math.ceil(lo / pas - 1e-9) * pas; v <= hi + pas * 1e-9; v += pas) {
+    vals.push(Math.abs(v) < pas * 1e-9 ? 0 : v);
+  }
+  return { vals, dec, pas };
+}
+
+/** Dessine un repère gradué dans le cadre {x, y, w, h} et renvoie les
+    fonctions de passage X(u), Y(v) (et inverses). */
+function repere(ctx, cadre, xmin, xmax, ymin, ymax, o) {
+  o = o || {};
+  const { x, y, w, h } = cadre;
+  const R = {
+    cadre, xmin, xmax, ymin, ymax,
+    X: (u) => x + (u - xmin) / (xmax - xmin) * w,
+    Y: (v) => y + h - (v - ymin) / (ymax - ymin) * h,
+    invX: (px) => xmin + (px - x) / w * (xmax - xmin),
+    invY: (py) => ymin + (y + h - py) / h * (ymax - ymin),
+  };
+  ctx.save();
+  ctx.fillStyle = o.fond ? nc(o.fond) : (NEON_SOMBRE ? "rgba(4,8,26,0.55)" : "#fff");
+  ctx.fillRect(x, y, w, h);
+  const gx = graduations(xmin, xmax, o.nx || Math.max(2, w / 85));
+  const gy = graduations(ymin, ymax, o.ny || Math.max(2, h / 45));
+  ctx.lineWidth = 1;
+  if (o.grille !== false) {
+    ctx.strokeStyle = nc("#e6e8eb");
+    ctx.beginPath();
+    for (const v of gx.vals) { const p = Math.round(R.X(v)) + 0.5; ctx.moveTo(p, y); ctx.lineTo(p, y + h); }
+    for (const v of gy.vals) { const p = Math.round(R.Y(v)) + 0.5; ctx.moveTo(x, p); ctx.lineTo(x + w, p); }
+    ctx.stroke();
+  }
+  if (o.zero && ymin < 0 && ymax > 0) {
+    ctx.strokeStyle = nc("#999");
+    ctx.beginPath(); ctx.moveTo(x, R.Y(0)); ctx.lineTo(x + w, R.Y(0)); ctx.stroke();
+  }
+  ctx.strokeStyle = nc("#666");
+  ctx.strokeRect(x + 0.5, y + 0.5, w, h);
+  ctx.fillStyle = nc("#333");
+  ctx.font = "11px system-ui, sans-serif";
+  if (o.etiquettesX !== false) {
+    ctx.textAlign = "center"; ctx.textBaseline = "top";
+    for (const v of gx.vals) ctx.fillText(fmt(v, gx.dec), R.X(v), y + h + 3);
+  }
+  if (o.etiquettesY !== false) {
+    ctx.textAlign = "right"; ctx.textBaseline = "middle";
+    for (const v of gy.vals) ctx.fillText(fmt(v, gy.dec), x - 4, R.Y(v));
+  }
+  ctx.font = "12px system-ui, sans-serif";
+  if (o.xlabel) {
+    ctx.textAlign = "center"; ctx.textBaseline = "top";
+    ctx.fillText(o.xlabel, x + w / 2, y + h + 18);
+  }
+  if (o.ylabel) {
+    ctx.save();
+    ctx.translate(x - (o.decY || 38), y + h / 2);
+    ctx.rotate(-Math.PI / 2);
+    ctx.textAlign = "center"; ctx.textBaseline = "bottom";
+    ctx.fillText(o.ylabel, 0, 0);
+    ctx.restore();
+  }
+  if (o.titre) {
+    ctx.font = "bold 12.5px system-ui, sans-serif";
+    ctx.textAlign = "center"; ctx.textBaseline = "bottom";
+    ctx.fillText(o.titre, x + w / 2, y - 5);
+  }
+  ctx.restore();
+  return R;
+}
+
+/** Restreint le dessin au cadre du repère. */
+function clipper(ctx, R) {
+  const c = R.cadre;
+  ctx.beginPath();
+  ctx.rect(c.x, c.y, c.w, c.h);
+  ctx.clip();
+}
+
+/** Courbe y(x); les valeurs non finies interrompent le tracé. */
+/** Courbe y(x); les valeurs non finies interrompent le tracé (néon en thème sombre). */
+function courbe(ctx, R, xs, ys, couleur, lw, tirets) {
+  const chemin = new Path2D();
+  let leve = true;
+  for (let i = 0; i < xs.length; i++) {
+    const yv = ys[i];
+    if (!isFinite(yv) || !isFinite(xs[i])) { leve = true; continue; }
+    const px = R.X(xs[i]), py = Math.max(-1e5, Math.min(1e5, R.Y(yv)));
+    if (leve) { chemin.moveTo(px, py); leve = false; } else chemin.lineTo(px, py);
+  }
+  ctx.save();
+  clipper(ctx, R);
+  if (tirets) ctx.setLineDash(tirets);
+  const n = rgbNeon(couleur);
+  if (n) traitNeon(ctx, chemin, n[0], lw || 1.5, n[1] * (tirets ? 0.75 : 1));
+  else { ctx.strokeStyle = nc(couleur); ctx.lineWidth = lw || 1.5; ctx.lineJoin = "round"; ctx.stroke(chemin); }
+  ctx.restore();
+}
+
+/** Flèche entre deux points (coordonnées écran). */
+/** Flèche entre deux points (coordonnées écran); lumineuse en thème sombre. */
+function fleche(ctx, x0, y0, x1, y1, couleur, lw, tete) {
+  const n = rgbNeon(couleur);
+  if (n) { flecheNeon(ctx, x0, y0, x1, y1, n[0], lw || 2, tete || 10, n[1]); return; }
+  const dx = x1 - x0, dy = y1 - y0, L = Math.hypot(dx, dy);
+  ctx.save();
+  ctx.strokeStyle = nc(couleur); ctx.fillStyle = nc(couleur);
+  ctx.lineWidth = lw || 2; ctx.lineCap = "round";
+  if (L < 0.5) { ctx.restore(); return; }
+  const t = Math.min(tete || 10, 0.45 * L);
+  const ux = dx / L, uy = dy / L;
+  ctx.beginPath();
+  ctx.moveTo(x0, y0);
+  ctx.lineTo(x1 - ux * t * 0.8, y1 - uy * t * 0.8);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(x1, y1);
+  ctx.lineTo(x1 - ux * t - uy * t * 0.45, y1 - uy * t + ux * t * 0.45);
+  ctx.lineTo(x1 - ux * t + uy * t * 0.45, y1 - uy * t - ux * t * 0.45);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+}
+
+/** Légende: items = [[texte, couleur, tirets|"point"|"bande"], ...]. */
+function legende(ctx, x, y, items, o) {
+  o = o || {};
+  ctx.save();
+  ctx.font = (o.taille || 11.5) + "px system-ui, sans-serif";
+  const larg = Math.max(...items.map((it) => ctx.measureText(it[0]).width)) + 36;
+  const h = items.length * 17 + 8;
+  if (o.droite) x -= larg;
+  ctx.fillStyle = nc("rgba(255,255,255,0.88)");
+  ctx.strokeStyle = nc("#ccc");
+  ctx.fillRect(x, y, larg, h);
+  ctx.strokeRect(x + 0.5, y + 0.5, larg, h);
+  items.forEach(([texte, couleur, style], i) => {
+    const yy = y + 12 + 17 * i;
+    ctx.strokeStyle = nc(couleur); ctx.fillStyle = nc(couleur);
+    ctx.lineWidth = 2;
+    if (style === "point") {
+      ctx.beginPath(); ctx.arc(x + 17, yy, 4, 0, 2 * Math.PI); ctx.fill();
+    } else if (style === "bande") {
+      ctx.globalAlpha = 0.35; ctx.fillRect(x + 6, yy - 5, 22, 10); ctx.globalAlpha = 1;
+    } else {
+      ctx.setLineDash(style || []);
+      ctx.beginPath(); ctx.moveTo(x + 6, yy); ctx.lineTo(x + 28, yy); ctx.stroke();
+      ctx.setLineDash([]);
+    }
+    ctx.fillStyle = nc("#222");
+    ctx.textBaseline = "middle";
+    ctx.fillText(texte, x + 33, yy);
+  });
+  ctx.restore();
+}
+
+function texte(ctx, s, x, y, o) {
+  o = o || {};
+  ctx.save();
+  ctx.font = (o.gras ? "bold " : "") + (o.taille || 12) + "px system-ui, sans-serif";
+  ctx.fillStyle = nc(o.couleur || "#222");
+  ctx.textAlign = o.align || "left";
+  ctx.textBaseline = o.base || "alphabetic";
+  ctx.fillText(s, x, y);
+  ctx.restore();
+}
+
+// ---------------------------------------------------------------- animation
+/** Boucle d'animation: pas(dt en s) appelée à chaque image. */
+function boucle(pas) {
+  let t0 = null;
+  function image(t) {
+    const dt = t0 === null ? 0 : Math.min(0.1, (t - t0) / 1000);
+    t0 = t;
+    pas(dt);
+    requestAnimationFrame(image);
+  }
+  requestAnimationFrame(image);
+}
+
+
+// ====================================================================== applet
+/* Onde thermique dans le sol (effet de cave). Sol semi-infini homogène de diffusivité D, température de
+   surface imposée T(0, t) = T0 + θ0 cos(ωt − φ). Régime sinusoïdal forcé de l'équation de la chaleur:
+   T(z, t) = T0 + θ0 exp(−z/δ) cos(ωt − φ − z/δ), avec δ = √(2D/ω).
+   Oscillations journalière et annuelle, seules ou superposées (linéarité). */
+
+const JOUR = 86400, AN = 365 * JOUR;
+const MATERIAUX = [["Terre sèche", 2e-7], ["Sable sec", 3e-7], ["Terre humide", 5e-7], ["Béton", 7e-7], ["Calcaire", 1e-6], ["Granite", 1.4e-6]];
+const MODES = ["Oscillation journalière", "Oscillation annuelle", "Les deux superposées"];
+const VITESSES = [["1 min", 60], ["10 min", 600], ["1 h", 3600], ["3 h", 3 * 3600], ["1 jour", JOUR], ["5 jours", 5 * JOUR], ["15 jours", 15 * JOUR], ["1 mois", 30 * JOUR]];
+const MOIS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"];
+const etat = { mode: 0, D: 5e-7, T0: 12, aJ: 8, aA: 9, z: 0.15, t: 3 * AN + 200 * JOUR + 6 * 3600, vit: 3600, lecture: true,
+  faisceau: true, enveloppe: true };
+const C_S = "#e67e22", C_Z = "#1565c0", C_P = "#c62828", C_ENV = "#7b2d8e";
+
+// ---------------------------------------------------------------- modèle
+function composantes() {
+  const c = [];
+  if (etat.mode !== 1) c.push({ nom: "jour", P: JOUR, a: etat.aJ, tmax: 15 * 3600 });
+  if (etat.mode !== 0) c.push({ nom: "an", P: AN, a: etat.aA, tmax: 200 * JOUR });
+  for (const k of c) { k.w = 2 * Math.PI / k.P; k.d = Math.sqrt(2 * etat.D / k.w); }
+  return c;
+}
+function T(z, t, comp) {
+  let s = etat.T0;
+  for (const k of comp) s += k.a * Math.exp(-z / k.d) * Math.cos(k.w * (t - k.tmax) - z / k.d);
+  return s;
+}
+function zMax(comp) {
+  const d = Math.max(...comp.map((k) => k.d)) * 5;
+  const p = Math.pow(10, Math.floor(Math.log10(d))), r = d / p;
+  return (r <= 1 ? 1 : r <= 2 ? 2 : r <= 2.5 ? 2.5 : r <= 5 ? 5 : 10) * p;
+}
+const amplMax = (comp) => comp.reduce((s, k) => s + k.a, 0);
+function dureeTexte(s) {
+  if (s < 3600) return fmt(s / 60, 0) + " min";
+  if (s < 2 * JOUR) return fmt(s / 3600, s < 36000 ? 1 : 0) + " h";
+  return fmt(s / JOUR, s < 10 * JOUR ? 1 : 0) + " jours";
+}
+function dateTexte(t) {
+  const tt = ((t % AN) + AN) % AN, j = Math.floor(tt / JOUR), h = (tt - j * JOUR) / 3600;
+  const finMois = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+  let m = 0, d = j; while (d >= finMois[m]) { d -= finMois[m]; m++; }
+  return (d + 1) + " " + MOIS[m] + ", " + Math.floor(h) + " h " + String(Math.floor((h % 1) * 60)).padStart(2, "0");
+}
+/** Palette « caméra thermique » (indépendante du thème), u dans [0, 1]. */
+function thermique(u) {
+  u = Math.max(0, Math.min(1, u));
+  const P = [[0, [40, 30, 140]], [0.2, [30, 110, 230]], [0.4, [30, 200, 220]], [0.55, [120, 220, 120]], [0.7, [250, 220, 60]], [0.85, [250, 130, 30]], [1, [210, 30, 40]]];
+  let i = 0; while (i < P.length - 2 && u > P[i + 1][0]) i++;
+  const [a, ca] = P[i], [b, cb] = P[i + 1], f = (u - a) / (b - a);
+  return ca.map((v, k) => Math.round(v + (cb[k] - v) * f));
+}
+
+// ---------------------------------------------------------------- coupe du sol
+let geomCoupe = null;
+function dessinerCoupe(o) {
+  const ctx = o.ctx; o.effacer();
+  const comp = composantes(), zm = zMax(comp), A = amplMax(comp) || 1, t = etat.t;
+  const xg = 46, xd = o.w - 58, yS = Math.max(70, o.h * 0.14), yB = o.h - 18;
+  geomCoupe = { yS, yB, zm };
+  const Z = (z) => yS + (yB - yS) * z / zm;
+  // ciel: jour/nuit selon l'heure solaire
+  // élévation fictive du Soleil: heure solaire, ou saison si le temps défile trop vite (pas d'alternance jour/nuit clignotante)
+  const saison = etat.vit >= JOUR, jA = ((t % AN) + AN) % AN / JOUR;
+  const h = saison ? 12 : ((t % JOUR) + JOUR) % JOUR / 3600;
+  const el = saison ? 0.45 + 0.35 * Math.cos(2 * Math.PI * (jA - 172) / 365) : Math.sin((h - 6) / 12 * Math.PI);
+  const lum = Math.max(0, Math.min(1, 0.5 + 0.9 * el));
+  const g = ctx.createLinearGradient(0, 0, 0, yS);
+  const ciel = (l, k) => [Math.round(10 + l * (k ? 150 : 90)), Math.round(16 + l * (k ? 200 : 150)), Math.round(45 + l * (k ? 235 : 210))];
+  const c1 = ciel(lum, 0), c2 = ciel(lum, 1);
+  g.addColorStop(0, `rgb(${c1})`); g.addColorStop(1, `rgb(${c2})`);
+  ctx.fillStyle = g; ctx.fillRect(xg, 0, xd - xg, yS);
+  if (el > -0.15) {
+    const sx = xg + (xd - xg) * (h - 6) / 12, sy = yS - (yS - 16) * Math.max(0, el) - 4;
+    ctx.save(); ctx.globalCompositeOperation = "lighter";
+    const gs = ctx.createRadialGradient(sx, sy, 0, sx, sy, 26); gs.addColorStop(0, "rgba(255,240,170,0.95)"); gs.addColorStop(1, "rgba(255,200,60,0)");
+    ctx.fillStyle = gs; ctx.beginPath(); ctx.arc(sx, sy, 26, 0, 7); ctx.fill(); ctx.restore();
+    ctx.fillStyle = "#fff3b0"; ctx.beginPath(); ctx.arc(sx, sy, 8, 0, 7); ctx.fill();
+  } else {
+    ctx.fillStyle = "rgba(235,240,255,0.9)"; ctx.beginPath(); ctx.arc(xd - 40, 22, 9, 0, 7); ctx.fill();
+    ctx.fillStyle = `rgb(${c1})`; ctx.beginPath(); ctx.arc(xd - 36, 19, 8, 0, 7); ctx.fill();
+  }
+  const Ts = T(0, t, comp);
+  ctx.save(); ctx.font = "bold 13px system-ui"; ctx.fillStyle = "#fff"; ctx.textAlign = "left";
+  ctx.shadowColor = "rgba(0,0,0,0.6)"; ctx.shadowBlur = 4;
+  ctx.fillText("surface: " + fmt(Ts, 1) + " °C", xg + 8, 20); ctx.restore();
+  // sol coloré
+  const n = Math.max(40, Math.round(yB - yS));
+  for (let i = 0; i < n; i++) {
+    const z = zm * (i + 0.5) / n, u = 0.5 + (T(z, t, comp) - etat.T0) / (2 * A);
+    const c = thermique(u);
+    ctx.fillStyle = `rgb(${c})`; ctx.fillRect(xg, yS + (yB - yS) * i / n, xd - xg, (yB - yS) / n + 1);
+  }
+  // texture discrète (cailloux)
+  const r = aleatoire(7); ctx.fillStyle = "rgba(0,0,0,0.13)";
+  for (let k = 0; k < 140; k++) { const x = xg + r() * (xd - xg), y = yS + 6 + r() * (yB - yS - 8); ctx.beginPath(); ctx.ellipse(x, y, 2 + 3 * r(), 1.5 + 2 * r(), r() * 3, 0, 7); ctx.fill(); }
+  // herbe
+  ctx.strokeStyle = "rgba(60,150,60,0.9)"; ctx.lineWidth = 1.5;
+  for (let x = xg + 3; x < xd; x += 6) { ctx.beginPath(); ctx.moveTo(x, yS); ctx.lineTo(x + 2 * Math.sin(x), yS - 6 - 3 * Math.abs(Math.sin(x * 1.7))); ctx.stroke(); }
+  ctx.strokeStyle = nc("#666"); ctx.lineWidth = 1; ctx.strokeRect(xg + 0.5, 0.5, xd - xg, yB);
+  // échelle de profondeur
+  const gr = graduations(0, zm, Math.max(3, (yB - yS) / 50));
+  ctx.save(); ctx.font = "11px system-ui"; ctx.fillStyle = nc("#333"); ctx.textAlign = "right"; ctx.textBaseline = "middle";
+  for (const v of gr.vals) { ctx.fillText(fmt(v, gr.dec), xg - 5, Z(v)); ctx.strokeStyle = nc("#666"); ctx.beginPath(); ctx.moveTo(xg - 3, Z(v)); ctx.lineTo(xg, Z(v)); ctx.stroke(); }
+  ctx.save(); ctx.translate(13, (yS + yB) / 2); ctx.rotate(-Math.PI / 2); ctx.textAlign = "center"; ctx.fillText("profondeur z (m)", 0, 0); ctx.restore();
+  ctx.restore();
+  // profondeurs caractéristiques δ
+  for (const k of comp) {
+    if (k.d > zm) continue;
+    ctx.save(); ctx.setLineDash([6, 4]); ctx.strokeStyle = "rgba(255,255,255,0.85)"; ctx.lineWidth = 1.3;
+    ctx.beginPath(); ctx.moveTo(xg, Z(k.d)); ctx.lineTo(xd, Z(k.d)); ctx.stroke(); ctx.restore();
+    ctx.save(); ctx.font = "bold 12px system-ui"; ctx.fillStyle = "#fff"; ctx.shadowColor = "rgba(0,0,0,0.8)"; ctx.shadowBlur = 4;
+    ctx.fillText("δ " + (k.nom === "jour" ? "journalier" : "annuel") + " = " + fmtLong(k.d), xg + 8, Z(k.d) - 5); ctx.restore();
+  }
+  // cave et thermomètre à la profondeur z
+  const yz = Z(Math.min(etat.z, zm)), cx = xd - 70;
+  ctx.save();
+  ctx.fillStyle = "rgba(20,16,12,0.88)"; ctx.strokeStyle = "rgba(255,255,255,0.7)"; ctx.lineWidth = 1.5;
+  ctx.beginPath(); ctx.ellipse(cx, yz, 52, 22, 0, 0, 7); ctx.fill(); ctx.stroke();
+  const Tz = T(etat.z, t, comp);
+  ctx.fillStyle = "#e8eefc"; ctx.font = "bold 13px system-ui"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+  ctx.fillText(fmt(Tz, 1) + " °C", cx + 8, yz);
+  // thermomètre
+  ctx.fillStyle = "#c62828"; ctx.beginPath(); ctx.arc(cx - 34, yz + 9, 5, 0, 7); ctx.fill();
+  ctx.strokeStyle = "#e8eefc"; ctx.lineWidth = 1.2; ctx.strokeRect(cx - 36.5, yz - 14, 5, 20);
+  const nv = 0.5 + (Tz - etat.T0) / (2 * A); ctx.fillRect(cx - 35.5, yz + 5 - 18 * nv, 3, 18 * nv);
+  ctx.restore();
+  ctx.save(); ctx.setLineDash([3, 3]); ctx.strokeStyle = "rgba(255,255,255,0.6)"; ctx.beginPath(); ctx.moveTo(xg, yz); ctx.lineTo(cx - 52, yz); ctx.stroke(); ctx.restore();
+  texte(ctx, "z = " + fmtLong(etat.z) + " (glisser)", cx, yz + 36, { couleur: "#fff", gras: true, align: "center", taille: 11.5 });
+  // barre de couleurs
+  const bx = xd + 14, bw = 12;
+  for (let i = 0; i < 100; i++) { ctx.fillStyle = `rgb(${thermique(1 - i / 99)})`; ctx.fillRect(bx, yS + (yB - yS) * i / 100, bw, (yB - yS) / 100 + 1); }
+  ctx.strokeStyle = nc("#666"); ctx.strokeRect(bx + 0.5, yS + 0.5, bw, yB - yS);
+  ctx.save(); ctx.font = "11px system-ui"; ctx.fillStyle = nc("#333"); ctx.textAlign = "left"; ctx.textBaseline = "middle";
+  [[0, etat.T0 + A], [0.5, etat.T0], [1, etat.T0 - A]].forEach(([f, v]) => ctx.fillText(fmt(v, 0) + "°", bx + bw + 3, yS + (yB - yS) * f));
+  ctx.restore();
+}
+function point(ctx, P, n, coul, dx, dy, r) {
+  const q = rgbNeon(coul);
+  if (q) pointNeon(ctx, P[0], P[1], (r || 4) * 3, q[0], 0.9);
+  ctx.save(); ctx.fillStyle = nc(coul); ctx.beginPath(); ctx.arc(P[0], P[1], r || 4, 0, 2 * Math.PI); ctx.fill(); ctx.restore();
+}
+function fmtLong(z) { return z < 1 ? fmt(z * 100, z < 0.1 ? 1 : 0) + " cm" : fmt(z, z < 10 ? 2 : 1) + " m"; }
+
+// ---------------------------------------------------------------- profil T(z)
+function dessinerProfil(o) {
+  const ctx = o.ctx; o.effacer();
+  const comp = composantes(), zm = zMax(comp), A = amplMax(comp), t = etat.t;
+  const Rp = repere(ctx, { x: 58, y: 28, w: o.w - 80, h: o.h - 72 }, etat.T0 - A - 1, etat.T0 + A + 1, -zm, 0,
+    { xlabel: "T (°C)", ylabel: "profondeur z (m)", etiquettesY: false, titre: "Profils de température T(z) dans le sol" });
+  const gr = graduations(0, zm, Math.max(3, Rp.cadre.h / 45));
+  ctx.save(); ctx.font = "11px system-ui"; ctx.fillStyle = nc("#333"); ctx.textAlign = "right"; ctx.textBaseline = "middle";
+  for (const v of gr.vals) ctx.fillText(fmt(v, gr.dec), Rp.cadre.x - 4, Rp.Y(-v)); ctx.restore();
+  const n = 220, zs = [], mz = [];
+  for (let i = 0; i <= n; i++) { zs.push(zm * i / n); mz.push(-zm * i / n); }
+  // T0
+  courbe(ctx, Rp, [etat.T0, etat.T0], [-zm, 0], "#9aa7b8", 1, [4, 4]);
+  if (etat.enveloppe) {
+    const env = zs.map((z) => comp.reduce((s, k) => s + k.a * Math.exp(-z / k.d), 0));
+    courbe(ctx, Rp, env.map((e) => etat.T0 + e), mz, C_ENV, 1.6, [6, 4]);
+    courbe(ctx, Rp, env.map((e) => etat.T0 - e), mz, C_ENV, 1.6, [6, 4]);
+  }
+  if (etat.faisceau && comp.length === 1) {
+    const P = comp[0].P;
+    for (let k = 1; k < 16; k++) {
+      const tk = t - k * P / 16;
+      ctx.save(); ctx.globalAlpha = 0.18 + 0.5 * (1 - k / 16) * 0;
+      courbe(ctx, Rp, zs.map((z) => T(z, tk, comp)), mz, "#9aa7b8", 1);
+      ctx.restore();
+    }
+  }
+  courbe(ctx, Rp, zs.map((z) => T(z, t, comp)), mz, C_P, 2.6);
+  // sonde
+  if (etat.z <= zm) {
+    courbe(ctx, Rp, [Rp.xmin, Rp.xmax], [-etat.z, -etat.z], C_Z, 1.2, [3, 3]);
+    point(ctx, [Rp.X(T(etat.z, t, comp)), Rp.Y(-etat.z)], "", C_Z, 0, 0, 4);
+  }
+  for (const k of comp) if (k.d <= zm) texte(ctx, "δ", Rp.cadre.x + Rp.cadre.w - 12, Rp.Y(-k.d) + 4, { couleur: "#7b2d8e", gras: true });
+  const it = [["profil à l'instant t", C_P]];
+  if (etat.faisceau && comp.length === 1) it.push(["profils au cours d'une période", "#9aa7b8"]);
+  if (etat.enveloppe) it.push(["enveloppe T₀ ± θ₀ e^(−z/δ)", C_ENV, [6, 4]]);
+  legende(ctx, Rp.cadre.x + Rp.cadre.w - 6, Rp.cadre.y + Rp.cadre.h - 8 - 17 * it.length - 8, it, { droite: true });
+}
+
+// ---------------------------------------------------------------- T(t)
+function dessinerTemps(o) {
+  const ctx = o.ctx; o.effacer();
+  const comp = composantes(), A = amplMax(comp), t = etat.t, P = Math.max(...comp.map((k) => k.P));
+  const fen = 2.5 * P, unite = P === AN ? JOUR : 3600, nomU = P === AN ? "jours" : "h";
+  const ta = t - fen, X = (tk) => (tk - t) / unite;
+  const Rt = repere(ctx, { x: 58, y: 28, w: o.w - 80, h: o.h - 72 }, -fen / unite, 0, etat.T0 - A - 1, etat.T0 + A + 1,
+    { xlabel: "t − t_actuel (" + nomU + ")", ylabel: "T (°C)", titre: "Température en surface et à la profondeur z" });
+  const n = 600, ts = [];
+  for (let i = 0; i <= n; i++) ts.push(ta + fen * i / n);
+  courbe(ctx, Rt, [X(ta), 0], [etat.T0, etat.T0], "#9aa7b8", 1, [4, 4]);
+  if (comp.length === 2) {
+    // oscillation journalière trop rapide pour être tracée: bande enveloppe autour de la composante annuelle
+    const an = [comp[1]], j = comp[0];
+    for (const [z, c] of [[0, C_S], [etat.z, C_Z]]) {
+      const aj = j.a * Math.exp(-z / j.d), m = ts.map((tk) => T(z, tk, an));
+      ctx.save(); clipper(ctx, Rt); ctx.globalAlpha = 0.28; ctx.fillStyle = nc(c); ctx.beginPath();
+      ts.forEach((tk, i) => { const px = Rt.X(X(tk)), py = Rt.Y(m[i] + aj); i ? ctx.lineTo(px, py) : ctx.moveTo(px, py); });
+      for (let i = ts.length - 1; i >= 0; i--) ctx.lineTo(Rt.X(X(ts[i])), Rt.Y(m[i] - aj));
+      ctx.closePath(); ctx.fill(); ctx.restore();
+      courbe(ctx, Rt, ts.map(X), m, c, z ? 2.4 : 2);
+    }
+  } else {
+    courbe(ctx, Rt, ts.map(X), ts.map((tk) => T(0, tk, comp)), C_S, 2);
+    courbe(ctx, Rt, ts.map(X), ts.map((tk) => T(etat.z, tk, comp)), C_Z, 2.4);
+  }
+  // retard entre deux maxima (cas d'une seule composante)
+  if (comp.length === 1) {
+    const k = comp[0], ret = etat.z / (k.w * k.d);
+    // dernier maximum en surface tel que le maximum correspondant en profondeur soit visible
+    let tm = k.tmax + Math.floor((t - ret - k.tmax) / k.P) * k.P;
+    if (tm > ta && tm + ret <= t && ret > fen * 0.01) {
+      const y = Rt.Y(etat.T0 + k.a * Math.exp(-etat.z / k.d)) - 12;
+      fleche(ctx, Rt.X(X(tm)), y, Rt.X(X(tm + ret)), y, "#2e7d32", 2, 8);
+      texte(ctx, "retard " + dureeTexte(ret), Rt.X(X(tm + ret / 2)), y - 7, { couleur: "#2e7d32", gras: true, align: "center", taille: 12 });
+    }
+  }
+  const it = [["surface", C_S], ["z = " + fmtLong(etat.z), C_Z]];
+  if (comp.length === 2) it.push(["bande: oscillation journalière", "#9aa7b8", "bande"]);
+  legende(ctx, Rt.cadre.x + 6, Rt.cadre.y + 6, it);
+}
+
+// ---------------------------------------------------------------- interface
+const panneau = document.getElementById("panneau");
+entete(panneau, "Onde thermique et effet de cave");
+const cvC = canevas(document.getElementById("z_coupe"), dessinerCoupe);
+const cvP = canevas(document.getElementById("z_prof"), dessinerProfil);
+const cvT = canevas(document.getElementById("z_temps"), dessinerTemps);
+// glisser la cave
+let tire = false;
+const regleZ = (e) => {
+  if (!geomCoupe) return;
+  const r = cvC.cv.getBoundingClientRect(), y = e.clientY - r.top;
+  const z = Math.max(0, Math.min(1, (y - geomCoupe.yS) / (geomCoupe.yB - geomCoupe.yS))) * geomCoupe.zm;
+  cZ.set(+z.toPrecision(3));
+};
+cvC.cv.style.cursor = "ns-resize";
+cvC.cv.addEventListener("pointerdown", (e) => { tire = true; cvC.cv.setPointerCapture(e.pointerId); regleZ(e); });
+cvC.cv.addEventListener("pointermove", (e) => { if (tire) regleZ(e); });
+cvC.cv.addEventListener("pointerup", () => { tire = false; });
+
+const sT = section(panneau, "Temps");
+const date = el("div", { class: "date" }, sT);
+const bt = boutons(sT);
+const bL = bouton(bt, "", () => { etat.lecture = !etat.lecture; majL(); });
+function majL() { bL.innerHTML = etat.lecture ? "❚❚ Pause" : "▶ Lecture"; bL.classList.toggle("actif", !etat.lecture); }
+majL();
+const lv = el("label", { class: "choix" }, sT); el("span", { text: "Durée simulée par seconde:" }, lv);
+const sel = el("select", null, lv);
+VITESSES.forEach(([l, v]) => { const op = el("option", { value: v, text: l }, sel); if (v === etat.vit) op.selected = true; });
+sel.addEventListener("change", () => { etat.vit = +sel.value; });
+const rMode = radios(panneau, "Oscillation imposée en surface", MODES, 0, (_, i) => {
+  etat.mode = i; etat.vit = i === 0 ? 3600 : 15 * JOUR; sel.value = etat.vit;
+  const zm = zMax(composantes()); cZ.set(+(Math.min(etat.z, zm)).toPrecision(3), true); etat.z = cZ.get();
+  if (i === 1 && etat.z < 0.5) cZ.set(2);
+  if (i === 0 && etat.z > 0.6) cZ.set(0.15);
+  if (i === 2) cZ.set(0.5);
+  majInfo();
+});
+const sM = section(panneau, "Sol");
+const lm = el("label", { class: "choix" }, sM); el("span", { text: "Nature:" }, lm);
+const selM = el("select", null, lm);
+MATERIAUX.forEach(([l, d], i) => el("option", { value: i, text: l + " (D = " + fmt(d * 1e7, 0) + "×10⁻⁷ m²/s)" }, selM));
+selM.value = 2;
+selM.addEventListener("change", () => { cD.set(MATERIAUX[+selM.value][1] * 1e7); });
+const cD = curseur(sM, { label: "diffusivité D (10<sup>−7</sup> m²·s<sup>−1</sup>)", min: 0.5, max: 20, val: etat.D * 1e7, pas: 0.1, dec: 1,
+  onchange: (v) => { etat.D = v * 1e-7; majInfo(); } });
+const sA = section(panneau, "Température de surface");
+curseur(sA, { label: "moyenne T<sub>0</sub> (°C)", min: -5, max: 25, val: etat.T0, pas: 0.5, dec: 1, onchange: (v) => { etat.T0 = v; majInfo(); } });
+curseur(sA, { label: "amplitude journalière θ<sub>J</sub> (°C)", min: 0, max: 20, val: etat.aJ, pas: 0.5, dec: 1, onchange: (v) => { etat.aJ = v; majInfo(); } });
+curseur(sA, { label: "amplitude annuelle θ<sub>A</sub> (°C)", min: 0, max: 20, val: etat.aA, pas: 0.5, dec: 1, onchange: (v) => { etat.aA = v; majInfo(); } });
+const sZ = section(panneau, "Cave (thermomètre enterré)");
+const cZ = curseur(sZ, { label: "profondeur z (m)", min: 0, max: 20, val: etat.z, pas: 0.01, dec: 2, onchange: (v) => { etat.z = v; majInfo(); } });
+cases(panneau, "Affichage", [["faisceau de profils sur une période", true], ["enveloppe des profils", true]],
+  (i, b) => { if (i === 0) etat.faisceau = b; else etat.enveloppe = b; });
+const info = el("div", { class: "info" }, section(panneau, "Résultats"));
+const sC = section(panneau, "Comprendre");
+function comprendre(titre, html) { const d = el("details", { class: "comprendre" }, sC); el("summary", { html: titre }, d); el("div", { html }, d); }
+comprendre("Équation et solution", "Bilan sur une tranche et loi de Fourier: ∂T/∂t = D ∂²T/∂z², D = λ/(ρc). On cherche, en régime sinusoïdal forcé, " +
+  "T = T<sub>0</sub> + Re[θ(z) e<sup>iωt</sup>]: iωθ = D θ″, d'où θ = θ<sub>0</sub> e<sup>−(1+i)z/δ</sup> avec δ = √(2D/ω) (la solution qui croît avec z est exclue). " +
+  "Ainsi T(z, t) = T<sub>0</sub> + θ<sub>0</sub> e<sup>−z/δ</sup> cos(ωt − z/δ): onde amortie qui s'enfonce dans le sol.");
+comprendre("Amortissement et retard", "L'amplitude est divisée par e à chaque profondeur δ (par 100 à 4,6 δ). La phase recule de z/δ, " +
+  "soit un retard z/(ωδ) = (z/δ)·T/(2π). La « vitesse » de l'onde est ωδ = √(2Dω): les oscillations rapides pénètrent moins et moins vite.");
+comprendre("Effet de cave", "δ ∝ √T: δ<sub>annuel</sub> = √365 δ<sub>journalier</sub> ≈ 19 δ<sub>journalier</sub>. À quelques mètres, les variations " +
+  "journalières ont disparu et les variations annuelles sont très atténuées: une cave garde une température presque constante, proche de T<sub>0</sub>. " +
+  "Vers z = π δ<sub>annuel</sub>, le retard atteint six mois: la cave est (un peu) plus chaude en hiver qu'en été.");
+comprendre("Superposition", "L'équation de la chaleur est linéaire: la réponse à la somme des oscillations journalière et annuelle est la somme des réponses. " +
+  "Près de la surface on voit les deux; plus bas, il ne reste que l'oscillation annuelle (filtrage passe-bas par le sol).");
+
+function majInfo() {
+  const comp = composantes(), zm = zMax(comp);
+  cZ.ligne.querySelector("input[type=range]").max = zm;
+  if (etat.z > zm) cZ.set(zm);
+  let h = "";
+  for (const k of comp) {
+    const att = Math.exp(-etat.z / k.d), ret = etat.z / (k.w * k.d);
+    h += `<b>${k.nom === "jour" ? "Journalière" : "Annuelle"}</b>: δ = √(2D/ω) = ${fmtLong(k.d)}<br>` +
+      `à z = ${fmtLong(etat.z)}: amplitude ${fmt(k.a * att, 2)} °C (× ${att < 0.01 ? att.toExponential(1).replace(".", ",") : fmt(att, 3)}), retard ${dureeTexte(ret)}` +
+      (ret > k.P ? ` (${fmt(ret / k.P, 2)} période${ret / k.P >= 2 ? "s" : ""})` : "") + "<br>";
+  }
+  h += `Vitesse de phase ωδ: ` + comp.map((k) => (k.w * k.d * (k.nom === "jour" ? 3600 * 100 : JOUR * 100)).toFixed(1).replace(".", ",") + (k.nom === "jour" ? " cm/h" : " cm/jour")).join(", ");
+  info.innerHTML = h;
+}
+majInfo();
+boucle((dt) => {
+  if (etat.lecture) etat.t += dt * etat.vit;
+  date.textContent = dateTexte(etat.t);
+  dessinerCoupe(cvC); dessinerProfil(cvP); dessinerTemps(cvT);
+});
+
+</script>
+<script src="mobile.js"></script>
+</body>
+</html>

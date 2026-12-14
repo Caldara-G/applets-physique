@@ -1,0 +1,368 @@
+<!doctype html>
+<html lang="fr" data-domaine="complements">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Solitons — MP* Malherbe</title>
+<link rel="stylesheet" href="complements.css">
+<link rel="stylesheet" href="domaines.css">
+</head>
+<body>
+<script src="complements.js"></script>
+<script src="visite.js"></script>
+<script>
+"use strict";
+/* Solitons.
+   1) Équation de Korteweg-de Vries (ondes en eau peu profonde, dans le référentiel qui suit les ondes longues):
+      u_t + 6 u u_x + u_xxx = 0, domaine périodique, méthode pseudo-spectrale (FFT) avec facteur intégrant et RK4
+      (schéma de Trefethen), désaliasage 2/3. Onde solitaire: u = (c/2) sech²(√c (x − ct)/2).
+      Comparaison: dispersion seule (u_t + u_xxx = 0), non-linéarité seule (u_t + 6uu_x = ν u_xx, ν petit), les deux.
+   2) Chaîne de pendules couplés par un ressort de torsion (modèle mécanique de sine-Gordon):
+      θ_i'' = κ (θ_{i+1} − 2θ_i + θ_{i−1}) − sin θ_i − γ θ_i'. Kinks (retournement de 2π), antikinks, breathers. */
+const C = Cadre("Solitons", "Solitons");
+const ctx = C.ctx, el = C.el, fr = C.fr;
+const SCENARIOS = [
+  ["russell", "Canal de Russell: une onde solitaire"],
+  ["deux", "Deux solitons qui se croisent"],
+  ["zk", "Train de solitons (Zabusky et Kruskal, 1965)"],
+  ["mascaret", "Mascaret: une marée qui remonte un estuaire"],
+  ["compare", "Comparaison: dispersion, non-linéarité, les deux"],
+  ["kink", "Chaîne de pendules: un kink"],
+  ["kak", "Chaîne de pendules: kink contre antikink"],
+  ["breather", "Chaîne de pendules: un breather"],
+];
+const P = { sc: "russell", A: 1.2, A2: 0.35, Am: 0.9, Azk: 1, v: 0.5, wb: 0.6, gam: 0, vitesse: 1 };
+const estChaine = () => ["kink", "kak", "breather"].includes(P.sc);
+
+// ====================================================================== FFT (radix 2, en place)
+function fft(re, im, inverse) {
+  const n = re.length;
+  for (let i = 1, j = 0; i < n; i++) {
+    let bit = n >> 1; for (; j & bit; bit >>= 1) j ^= bit; j ^= bit;
+    if (i < j) { let t = re[i]; re[i] = re[j]; re[j] = t; t = im[i]; im[i] = im[j]; im[j] = t; }
+  }
+  for (let len = 2; len <= n; len <<= 1) {
+    const ang = (inverse ? 2 : -2) * Math.PI / len, wr = Math.cos(ang), wi = Math.sin(ang);
+    for (let i = 0; i < n; i += len) {
+      let cr = 1, ci = 0;
+      for (let k = 0; k < len / 2; k++) {
+        const a = i + k, b = a + len / 2, xr = re[b] * cr - im[b] * ci, xi = re[b] * ci + im[b] * cr;
+        re[b] = re[a] - xr; im[b] = im[a] - xi; re[a] += xr; im[a] += xi;
+        const t = cr * wr - ci * wi; ci = cr * wi + ci * wr; cr = t;
+      }
+    }
+  }
+  if (inverse) for (let i = 0; i < n; i++) { re[i] /= n; im[i] /= n; }
+}
+
+// ====================================================================== solveur KdV généralisé
+/** o = {N, L, disp (bool), nl (bool), nu} ; u0(x) condition initiale. */
+function SolveurKdV(o, u0) {
+  const N = o.N, L = o.L, dx = L / N, S = {};
+  const k = new Float64Array(N);
+  for (let j = 0; j < N; j++) k[j] = 2 * Math.PI / L * (j < N / 2 ? j : j === N / 2 ? 0 : j - N);
+  const garde = new Uint8Array(N); for (let j = 0; j < N; j++) garde[j] = Math.abs(k[j]) < (2 / 3) * Math.PI / dx ? 1 : 0;
+  S.x = Array.from({ length: N }, (_, j) => j * dx);
+  const vr = new Float64Array(N), vi = new Float64Array(N);
+  for (let j = 0; j < N; j++) vr[j] = u0(S.x[j]);
+  fft(vr, vi, false);
+  // pas de temps limité par la non-linéarité (vitesse 6 u)
+  let umax = 0; for (let j = 0; j < N; j++) umax = Math.max(umax, Math.abs(u0(S.x[j])));
+  const dt = Math.min(0.02, 0.18 * dx / (6 * Math.max(umax, 0.3)));
+  S.dt = dt; S.t = 0;
+  // facteurs E = exp(λ dt/2), λ = i k³ (dispersion) − ν k² (viscosité)
+  const Er = new Float64Array(N), Ei = new Float64Array(N), E2r = new Float64Array(N), E2i = new Float64Array(N);
+  for (let j = 0; j < N; j++) {
+    const lr = -(o.nu || 0) * k[j] * k[j], li = o.disp ? k[j] ** 3 : 0;
+    const m = Math.exp(lr * dt / 2), m2 = m * m;
+    Er[j] = m * Math.cos(li * dt / 2); Ei[j] = m * Math.sin(li * dt / 2); E2r[j] = m2 * Math.cos(li * dt); E2i[j] = m2 * Math.sin(li * dt);
+  }
+  const tr = new Float64Array(N), ti = new Float64Array(N);
+  // N(v) = g · fft(real(ifft(v))²), g = −3 i k dt (terme 3(u²)_x)
+  function NL(ar, ai, outr, outi) {
+    if (!o.nl) { outr.fill(0); outi.fill(0); return; }
+    for (let j = 0; j < N; j++) { tr[j] = ar[j]; ti[j] = ai[j]; }
+    fft(tr, ti, true);
+    for (let j = 0; j < N; j++) { tr[j] = tr[j] * tr[j]; ti[j] = 0; }
+    fft(tr, ti, false);
+    for (let j = 0; j < N; j++) { const g = -3 * k[j] * dt * garde[j]; outr[j] = -g * ti[j]; outi[j] = g * tr[j]; }
+  }
+  const ar = new Float64Array(N), ai = new Float64Array(N), br = new Float64Array(N), bi = new Float64Array(N),
+    cr = new Float64Array(N), ci = new Float64Array(N), drr = new Float64Array(N), di = new Float64Array(N),
+    wr = new Float64Array(N), wi = new Float64Array(N);
+  const mul = (xr, xi, j, yr, yi) => [xr[j] * yr - xi[j] * yi, xr[j] * yi + xi[j] * yr];
+  S.pas = () => {
+    NL(vr, vi, ar, ai);
+    for (let j = 0; j < N; j++) { const [p, q] = mul(Er, Ei, j, vr[j] + ar[j] / 2, vi[j] + ai[j] / 2); wr[j] = p; wi[j] = q; }
+    NL(wr, wi, br, bi);
+    for (let j = 0; j < N; j++) { const [p, q] = mul(Er, Ei, j, vr[j], vi[j]); wr[j] = p + br[j] / 2; wi[j] = q + bi[j] / 2; }
+    NL(wr, wi, cr, ci);
+    for (let j = 0; j < N; j++) { const [p, q] = mul(E2r, E2i, j, vr[j], vi[j]), [s, u] = mul(Er, Ei, j, cr[j], ci[j]); wr[j] = p + s; wi[j] = q + u; }
+    NL(wr, wi, drr, di);
+    for (let j = 0; j < N; j++) {
+      const [p, q] = mul(E2r, E2i, j, vr[j], vi[j]), [a1, a2] = mul(E2r, E2i, j, ar[j], ai[j]), [b1, b2] = mul(Er, Ei, j, br[j] + cr[j], bi[j] + ci[j]);
+      vr[j] = p + (a1 + 2 * b1 + drr[j]) / 6; vi[j] = q + (a2 + 2 * b2 + di[j]) / 6;
+    }
+    S.t += dt;
+  };
+  S.u = () => { for (let j = 0; j < N; j++) { tr[j] = vr[j]; ti[j] = vi[j]; } fft(tr, ti, true); return Array.from(tr); };
+  return S;
+}
+const sech2 = (x) => { const c = Math.cosh(x); return 1 / (c * c); };
+const soliton = (A, x0, L) => (x) => {    // amplitude A = c/2, sur un domaine périodique
+  const c = 2 * A; let s = 0;
+  for (const d of [-L, 0, L]) s += A * sech2(Math.sqrt(c) / 2 * (x - x0 + d));
+  return s;
+};
+
+// ====================================================================== chaîne de pendules (sine-Gordon discret)
+const NP = 90, KAP = 16;     // κ: couplage; largeur d'un kink ≈ √κ pendules
+function Chaine(init) {
+  const th = new Float64Array(NP), w = new Float64Array(NP), a = new Float64Array(NP);
+  init(th, w);
+  const S = { th, w, t: 0, dt: 0.02, manivelle: null };
+  function acc() {
+    for (let i = 0; i < NP; i++) {
+      const g = i > 0 ? th[i - 1] : th[i], d = i < NP - 1 ? th[i + 1] : th[i];   // extrémités libres
+      a[i] = KAP * (g - 2 * th[i] + d) - Math.sin(th[i]) - P.gam * w[i];
+    }
+  }
+  acc();
+  S.pas = () => {
+    const h = S.dt;
+    for (let i = 0; i < NP; i++) { w[i] += h / 2 * a[i]; th[i] += h * w[i]; }
+    if (S.manivelle !== null) { th[0] = S.manivelle; w[0] = 0; }
+    acc();
+    for (let i = 0; i < NP; i++) w[i] += h / 2 * a[i];
+    if (S.manivelle !== null) w[0] = 0;
+    S.t += h;
+  };
+  return S;
+}
+const c0 = Math.sqrt(KAP);   // vitesse limite (pendules par unité de temps)
+function initKink(x0, v, signe) {
+  const g = 1 / Math.sqrt(1 - v * v);
+  return (th, w) => { for (let i = 0; i < NP; i++) { const X = g * (i - x0) / c0; th[i] += signe * 4 * Math.atan(Math.exp(X)); w[i] += -signe * 4 * g * v * Math.exp(X) / (1 + Math.exp(2 * X)); } };
+}
+function initBreather(x0, om) {
+  const k = Math.sqrt(1 - om * om);
+  return (th, w) => { for (let i = 0; i < NP; i++) { const X = (i - x0) / c0; w[i] = 4 * k / Math.cosh(k * X) * 1; th[i] = 0; } };   // départ à θ = 0, vitesse maximale
+}
+
+// ====================================================================== scénarios
+let sol = null, sols = null, ch = null;
+function recommencer() {
+  sol = null; sols = null; ch = null; C.effacer();
+  const L = 100;
+  switch (P.sc) {
+    case "russell": sol = SolveurKdV({ N: 512, L, disp: true, nl: true }, soliton(P.A, 20, L)); break;
+    case "deux": sol = SolveurKdV({ N: 512, L, disp: true, nl: true }, (x) => soliton(P.A, 15, L)(x) + soliton(P.A2, 45, L)(x)); break;
+    case "zk": sol = SolveurKdV({ N: 512, L: 60, disp: true, nl: true }, (x) => P.Azk * Math.cos(2 * Math.PI * x / 60)); break;
+    case "mascaret": {
+      const Lm = 300, x1 = 20, x0 = 110, w = 3;
+      sol = SolveurKdV({ N: 1024, L: Lm, disp: true, nl: true }, (x) => P.Am / 2 * (Math.tanh((x - x1) / w) - Math.tanh((x - x0) / w)));
+      break;
+    }
+    case "compare": {
+      const u0 = (x) => 1.2 * Math.exp(-(((x - 30) / 3) ** 2));
+      sols = [["Dispersion seule: le paquet s'étale", SolveurKdV({ N: 512, L, disp: true, nl: false }, u0)],
+        ["Non-linéarité seule: le front se raidit et déferle", SolveurKdV({ N: 512, L, disp: false, nl: true, nu: 0.04 }, u0)],
+        ["Les deux: des solitons émergent et gardent leur forme", SolveurKdV({ N: 512, L, disp: true, nl: true }, u0)]];
+      break;
+    }
+    case "kink": ch = Chaine((th, w) => initKink(18, P.v, 1)(th, w)); break;
+    case "kak": ch = Chaine((th, w) => { initKink(22, P.v, 1)(th, w); initKink(NP - 22, -P.v, -1)(th, w); }); break;
+    case "breather": ch = Chaine(initBreather(NP / 2, P.wb)); break;
+  }
+}
+
+// ====================================================================== évolution
+function pas(dt) {
+  const T = dt * P.vitesse * (estChaine() ? 6 : 1.6);
+  if (sol) { const n = Math.min(400, Math.ceil(T / sol.dt)); for (let i = 0; i < n; i++) sol.pas(); }
+  if (sols) for (const [, s] of sols) { const n = Math.min(400, Math.ceil(T / s.dt)); for (let i = 0; i < n; i++) s.pas(); }
+  if (ch) { const n = Math.ceil(T / ch.dt); for (let i = 0; i < n; i++) ch.pas(); }
+  if (V.active()) V.avancer(dt);
+}
+
+// ====================================================================== dessin: canal
+function canal(x0, y0, w, h, S, titre, echelle) {
+  const u = S.u(), N = u.length, eau = y0 + h * 0.62, fond = y0 + h * 0.94, k = echelle || h * 0.26;
+  const X = (j) => x0 + w * j / N, Y = (v) => eau - v * k;
+  // fond sableux
+  const gs = ctx.createLinearGradient(0, fond, 0, y0 + h); gs.addColorStop(0, "#3a2a12"); gs.addColorStop(1, "#120c04");
+  ctx.fillStyle = gs; ctx.fillRect(x0, fond, w, y0 + h - fond);
+  // eau
+  const ge = ctx.createLinearGradient(0, eau - 2 * k, 0, fond);
+  ge.addColorStop(0, "rgba(0,240,255,0.55)"); ge.addColorStop(0.35, "rgba(0,120,220,0.45)"); ge.addColorStop(1, "rgba(10,20,90,0.6)");
+  ctx.beginPath(); ctx.moveTo(x0, fond);
+  for (let j = 0; j <= N; j++) ctx.lineTo(X(j), Y(u[j % N]));
+  ctx.lineTo(x0 + w, fond); ctx.closePath(); ctx.fillStyle = ge; ctx.fill();
+  // surface lumineuse
+  ctx.save(); ctx.globalCompositeOperation = "lighter"; ctx.lineJoin = "round";
+  for (const [lw, a] of [[9, 0.1], [4, 0.28], [1.6, 1]]) {
+    ctx.strokeStyle = `rgba(127,249,255,${a})`; ctx.lineWidth = lw; ctx.beginPath();
+    for (let j = 0; j <= N; j++) j ? ctx.lineTo(X(j), Y(u[j % N])) : ctx.moveTo(X(j), Y(u[0]));
+    ctx.stroke();
+  }
+  ctx.restore();
+  // niveau de repos
+  ctx.save(); ctx.setLineDash([4, 6]); ctx.strokeStyle = "rgba(255,255,255,0.25)"; ctx.beginPath(); ctx.moveTo(x0, eau); ctx.lineTo(x0 + w, eau); ctx.stroke(); ctx.restore();
+  if (titre) { ctx.fillStyle = "#ff8cf0"; ctx.font = "bold 15px system-ui"; ctx.textAlign = "left"; ctx.fillText(titre, x0 + 12, y0 + 22); }
+  return { u, X, Y };
+}
+function crete(u) { let m = 0, j = 0; u.forEach((v, i) => { if (v > m) { m = v; j = i; } }); return [j, m]; }
+
+// ====================================================================== dessin: chaîne de pendules (perspective)
+function dessinerChaine() {
+  const W = C.W, H = C.H, th = ch.th;
+  const yaw = -0.5, pitch = 0.32, cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch);
+  const Lx = 1.55, ell = 0.16, foc = 3.2, sc = Math.min(W * 0.5, H * 1.05);
+  const proj = (x, y, z) => {       // x le long du fil, y vertical, z horizontal
+    const x1 = cy * x + sy * z, z1 = -sy * x + cy * z, y1 = cp * y - sp * z1, z2 = sp * y + cp * z1;
+    const f = foc / (foc + z2); return [W / 2 + x1 * sc * f, H * 0.5 - y1 * sc * f, z2];
+  };
+  const pos = (i) => -Lx / 2 + Lx * i / (NP - 1);
+  // fil (axe de torsion)
+  ctx.save(); ctx.globalCompositeOperation = "lighter";
+  const A = proj(pos(0) - 0.05, 0, 0), B = proj(pos(NP - 1) + 0.05, 0, 0);
+  for (const [lw, a] of [[8, 0.08], [3, 0.25], [1.2, 0.9]]) { ctx.strokeStyle = `rgba(200,210,255,${a})`; ctx.lineWidth = lw; ctx.beginPath(); ctx.moveTo(A[0], A[1]); ctx.lineTo(B[0], B[1]); ctx.stroke(); }
+  ctx.restore();
+  // pendules triés en profondeur
+  const items = [];
+  for (let i = 0; i < NP; i++) {
+    const x = pos(i), y = -ell * Math.cos(th[i]), z = ell * Math.sin(th[i]);
+    const p0 = proj(x, 0, 0), p1 = proj(x, y, z);
+    items.push({ i, p0, p1, z: p1[2] });
+  }
+  items.sort((a, b) => b.z - a.z);
+  ctx.save(); ctx.lineCap = "round";
+  for (const it of items) {
+    const ang = ch.th[it.i], h = ((ang / (2 * Math.PI)) * 300 + 300 * 1000) % 360;   // couleur = angle
+    const prof = Math.max(0.35, Math.min(1, 0.75 - it.z * 2.2));
+    const c = `hsla(${h},100%,${45 + 20 * prof}%,`;
+    ctx.globalCompositeOperation = "lighter";
+    ctx.strokeStyle = c + 0.18 * prof + ")"; ctx.lineWidth = 7; ctx.beginPath(); ctx.moveTo(it.p0[0], it.p0[1]); ctx.lineTo(it.p1[0], it.p1[1]); ctx.stroke();
+    ctx.strokeStyle = c + 0.95 * prof + ")"; ctx.lineWidth = 2.2; ctx.stroke();
+    ctx.globalCompositeOperation = "source-over";
+    const r = 4.5 * (foc / (foc + it.p1[2]));
+    ctx.fillStyle = c + prof + ")"; ctx.beginPath(); ctx.arc(it.p1[0], it.p1[1], r, 0, 7); ctx.fill();
+  }
+  ctx.restore();
+  // profil θ(i) en bas
+  const gx = W * 0.45, gw = W * 0.52, gy = H * 0.17, gh = H * 0.13, tmax = 2 * Math.PI * 1.1;
+  ctx.strokeStyle = "rgba(255,255,255,0.18)"; ctx.lineWidth = 1;
+  for (const v of [0, 2 * Math.PI, -2 * Math.PI]) { const yy = gy - gh * v / tmax / 2; if (yy > gy - gh - 2 && yy < gy + gh) { ctx.beginPath(); ctx.moveTo(gx, yy); ctx.lineTo(gx + gw, yy); ctx.stroke(); } }
+  ctx.fillStyle = "rgba(255,255,255,0.55)"; ctx.font = "12px system-ui"; ctx.textAlign = "right";
+  ctx.fillText("θ = 0", gx - 6, gy + 4); ctx.fillText("2π", gx - 6, gy - gh * 2 * Math.PI / tmax / 2 + 4); ctx.fillText("−2π", gx - 6, gy + gh * 2 * Math.PI / tmax / 2 + 4);
+  ctx.save(); ctx.globalCompositeOperation = "lighter";
+  for (const [lw, a] of [[7, 0.12], [2, 1]]) {
+    ctx.strokeStyle = `rgba(255,230,0,${a})`; ctx.lineWidth = lw; ctx.beginPath();
+    for (let i = 0; i < NP; i++) { const xx = gx + gw * i / (NP - 1), yy = gy - gh * th[i] / tmax / 2; i ? ctx.lineTo(xx, yy) : ctx.moveTo(xx, yy); }
+    ctx.stroke();
+  }
+  ctx.restore();
+  ctx.fillStyle = "#ffe600"; ctx.textAlign = "left"; ctx.font = "bold 13px system-ui"; ctx.fillText("angle θ des pendules le long de la chaîne", gx, gy - gh * 0.62 - 4);
+  C._manivelle = { x: items.find((it) => it.i === 0).p0 };
+}
+
+// ====================================================================== dessin principal
+function dessiner() {
+  C.estomper(1);
+  const W = C.W, H = C.H;
+  let hud = "";
+  if (sol) {
+    const R = canal(0, H * 0.08, W, H * 0.86, sol, "", P.sc === "zk" ? H * 0.16 : P.sc === "mascaret" ? H * 0.2 : H * 0.24);
+    const [j, m] = crete(R.u);
+    if (P.sc === "russell") {
+      const x = R.X(j), y = R.Y(m) - 38;
+      ctx.save(); ctx.globalCompositeOperation = "lighter"; C.halo(x, y + 10, 26, "rgba(255,230,0,0.35)"); ctx.restore();
+      ctx.fillStyle = "#ffe600"; ctx.font = "26px system-ui"; ctx.textAlign = "center"; ctx.fillText("♞", x, y + 18);
+      ctx.font = "12px system-ui"; ctx.fillText("Russell suit l'onde à cheval", x, y - 10);
+    }
+    hud = `<span class="grand">${SCENARIOS.find((s) => s[0] === P.sc)[1]}</span><br>t = <span class="v">${fr(sol.t, 1)}</span> · hauteur maximale <span class="v">${fr(m, 2)}</span>`;
+    if (P.sc === "russell") hud += ` · vitesse c = 2u<sub>max</sub> = <span class="v">${fr(2 * m, 2)}</span>`;
+    if (P.sc === "deux") hud += ` · vitesses prévues ${fr(2 * P.A, 2)} et ${fr(2 * P.A2, 2)}`;
+  } else if (sols) {
+    const h = H / 3;
+    sols.forEach(([titre, s], k) => {
+      canal(0, k * h, W, h, s, titre, h * 0.3);
+      if (k) { ctx.strokeStyle = "rgba(255,43,214,0.35)"; ctx.beginPath(); ctx.moveTo(0, k * h); ctx.lineTo(W, k * h); ctx.stroke(); }
+    });
+    hud = "";
+  } else if (ch) {
+    dessinerChaine();
+    let tours = (ch.th[NP - 1] - ch.th[0]) / (2 * Math.PI); if (Math.abs(tours) < 0.005) tours = 0;
+    hud = `<span class="grand">${SCENARIOS.find((s) => s[0] === P.sc)[1]}</span><br>t = <span class="v">${fr(ch.t, 1)}</span> · torsion totale de la chaîne: <span class="v">${fr(tours, 2)}</span> tour(s)` +
+      `<br><span style="font-size:12px;color:#a8a2c0">tirer le premier pendule (à gauche) pour tourner la manivelle</span>`;
+  }
+  C.hud.innerHTML = hud;
+}
+
+// manivelle: le premier pendule suit la souris
+C.pointeur({
+  bas: (x, y) => { if (ch && C._manivelle) { ch.manivelle = ch.th[0]; C._prise = { y, a: ch.th[0] }; } },
+  glisse: (x, y) => { if (ch && C._prise) ch.manivelle = C._prise.a + (y - C._prise.y) / 35; },
+  haut: () => { if (ch) ch.manivelle = null; C._prise = null; },
+});
+
+// ====================================================================== panneau
+C.note(C.pan, "Une onde qui ne s'étale pas et ne se déforme pas, et qui sort intacte d'une collision: le <b>soliton</b>. Dans l'eau peu profonde (équation de Korteweg-de Vries) et dans une chaîne de pendules couplés (équation de sine-Gordon).").style.fontStyle = "normal";
+const ETAPES = [
+  { t: "Une onde solitaire", sc: "russell", d: 14, x: "En août 1834, John Scott Russell voit une « grande élévation solitaire » se détacher d'une barge arrêtée net dans un canal près d'Édimbourg. Il la suit à cheval sur plusieurs kilomètres: elle avance à vitesse constante sans changer de forme. Ici, l'équation de Korteweg-de Vries (1895) qui décrit les vagues en eau peu profonde: l'onde garde son profil en sech²." },
+  { t: "Plus haute, plus rapide", sc: "russell", A: 2.4, d: 12, x: "Une onde solitaire deux fois plus haute est aussi <b>plus rapide</b> et <b>plus étroite</b>: c = 2u<sub>max</sub>, largeur ∝ 1/√u<sub>max</sub> (dans les unités de la simulation). Russell l'avait mesuré: la vitesse est √(g(h + a)) pour une onde de hauteur a dans une eau de profondeur h." },
+  { t: "Dispersion seule", sc: "compare", d: 14, x: "Pourquoi la forme se conserve-t-elle? Premier panneau: seule la <b>dispersion</b> (les composantes de Fourier vont à des vitesses différentes) agit: la bosse s'étale en un train d'ondulations. Deuxième panneau: seule la <b>non-linéarité</b> agit (le sommet va plus vite que la base): le front se raidit jusqu'au <b>déferlement</b>. Troisième panneau: les deux effets se compensent exactement et des solitons apparaissent." },
+  { t: "Deux solitons se croisent", sc: "deux", d: 18, x: "Le grand soliton, plus rapide, rattrape le petit. Ils interagissent de façon non linéaire (la hauteur pendant la collision n'est pas la somme des hauteurs)... puis ressortent <b>intacts</b>, avec leurs formes et leurs vitesses d'origine: seul un petit décalage (le grand est avancé, le petit retardé) garde la trace de la rencontre. Ce comportement de particule a donné son nom au soliton." },
+  { t: "Un train de solitons", sc: "zk", d: 20, x: "En 1965, Zabusky et Kruskal simulent sur ordinateur la KdV avec une condition initiale sinusoïdale. Le front se raidit, puis se fragmente en une suite de solitons rangés par taille, qui se croisent sans se détruire. Ils inventent le mot « soliton ». Ce travail est à l'origine de toute la théorie mathématique des solitons." },
+  { t: "Le mascaret", sc: "mascaret", d: 20, x: "À marée montante, dans un estuaire en entonnoir (Dordogne, Seine autrefois, Amazone), le front de la marée se raidit et remonte le fleuve. La dispersion le transforme en un <b>mascaret ondulé</b>: un train de vagues, les premières presque des solitons, de plus en plus long au fil du temps." },
+  { t: "Une chaîne de pendules", sc: "kink", d: 16, x: "Une autre famille de solitons: des pendules accrochés à un fil de torsion. Chacun est rappelé vers le bas par la pesanteur (terme −sin θ) et entraîné par ses voisins (terme de couplage). Un <b>kink</b> est un tour complet de la chaîne (de θ = 0 à θ = 2π) qui se propage sans se déformer: un soliton topologique. Il ne peut pas disparaître tout seul: il faudrait « détordre » toute la chaîne." },
+  { t: "Kink contre antikink", sc: "kak", d: 18, x: "Un kink (torsion d'un tour dans un sens) et un antikink (dans l'autre sens) foncent l'un vers l'autre: ils se traversent et ressortent intacts, comme les solitons de KdV. C'est le modèle mécanique (Scott, 1969) de l'équation de sine-Gordon, qui décrit aussi les jonctions Josephson et les dislocations dans les cristaux." },
+  { t: "Un breather", sc: "breather", d: 16, x: "Un « breather » (respiration): une oscillation localisée qui reste sur place et ne rayonne pas son énergie, comme un kink et un antikink liés qui oscillent l'un autour de l'autre. Un phénomène impossible dans un système linéaire, où toute perturbation localisée finit par s'étaler." },
+  { t: "À vous de jouer", sc: "kink", v: 0, d: 10, x: "Faites tourner la <b>manivelle</b>: cliquez-glissez verticalement dans l'image pour faire tourner le premier pendule d'un tour ou plus. Chaque tour injecte un kink qui part le long de la chaîne." },
+];
+function appliquer(e) {
+  rSc.value = e.sc; P.sc = e.sc;
+  if (e.A) cA.fixer(e.A); else if (e.sc === "russell") cA.fixer(1.2);
+  if (e.v !== undefined) cV.fixer(e.v); else if (estChaine()) cV.fixer(0.5);
+  majPanneau(); recommencer();
+  C.lecture = true; C.majLecture && C.majLecture();
+}
+const V = Visite(C, ETAPES, appliquer);
+V.bouton();
+const sS = C.section("Expérience");
+const rSc = C.select(sS, SCENARIOS, P, "sc", () => { majPanneau(); recommencer(); });
+const bK = el("div", {}, sS);
+const cA = C.curseur(bK, "Hauteur du (grand) soliton", P, "A", 0.3, 3, 0.05, (v) => fr(v, 2), recommencer);
+const cA2 = C.curseur(bK, "Hauteur du petit soliton", P, "A2", 0.1, 1.5, 0.05, (v) => fr(v, 2), recommencer);
+const cAz = C.curseur(bK, "Amplitude de la sinusoïde initiale", P, "Azk", 0.3, 2, 0.05, (v) => fr(v, 2), recommencer);
+const cAm = C.curseur(bK, "Hauteur de la marée", P, "Am", 0.3, 1.5, 0.05, (v) => fr(v, 2), recommencer);
+const bC = el("div", {}, sS);
+const cV = C.curseur(bC, "Vitesse du kink (en fraction de la vitesse limite)", P, "v", 0, 0.9, 0.05, (v) => fr(v, 2), recommencer);
+const cW = C.curseur(bC, "Pulsation du breather (en ω₀)", P, "wb", 0.2, 0.95, 0.05, (v) => fr(v, 2), recommencer);
+C.curseur(bC, "Frottement", P, "gam", 0, 0.2, 0.005, (v) => fr(v, 3));
+function majPanneau() {
+  const s = P.sc;
+  bK.style.display = estChaine() || s === "compare" ? "none" : "";
+  cA.parentNode.style.display = s === "russell" || s === "deux" ? "" : "none";
+  cA2.parentNode.style.display = s === "deux" ? "" : "none";
+  cAz.parentNode.style.display = s === "zk" ? "" : "none";
+  cAm.parentNode.style.display = s === "mascaret" ? "" : "none";
+  bC.style.display = estChaine() ? "" : "none";
+  cV.parentNode.style.display = s === "breather" ? "none" : "";
+  cW.parentNode.style.display = s === "breather" ? "" : "none";
+}
+C.temps(recommencer, { vitesse: true });
+const q = Comprendre(C);
+q("L'équation de Korteweg-de Vries", "Pour des vagues longues devant la profondeur h et de faible hauteur, l'élévation η vérifie, dans le référentiel qui se déplace à la vitesse des ondes longues c<sub>0</sub> = √(gh): η<sub>t</sub> + (3c<sub>0</sub>/2h) η η<sub>x</sub> + (c<sub>0</sub>h²/6) η<sub>xxx</sub> = 0. En unités réduites: u<sub>t</sub> + 6u u<sub>x</sub> + u<sub>xxx</sub> = 0. Le terme en u u<sub>x</sub> (non-linéarité) raidit les fronts, le terme en u<sub>xxx</sub> (dispersion) les étale.");
+q("La solution en sech²", "On cherche une onde de forme constante u(x − ct). L'équation s'intègre deux fois et donne u = (c/2) sech²(√c (x − ct)/2). Une onde plus haute est plus rapide et plus étroite. Toute bosse initiale assez haute se décompose en un nombre fini de solitons, plus un petit train d'ondes dispersives.");
+q("Sine-Gordon", "Pour la chaîne de pendules, à la limite continue: θ<sub>tt</sub> − c² θ<sub>xx</sub> + ω<sub>0</sub>² sin θ = 0. Le kink θ = 4 arctan(exp(γ(x − vt)/ℓ)), avec γ = 1/√(1 − v²/c²), se propage à toute vitesse v < c et se contracte quand v approche c, comme une particule relativiste (c joue le rôle de la vitesse de la lumière).");
+q("Où trouve-t-on des solitons?", "Mascarets et ondes internes dans les océans (visibles sur les images satellites), impulsions lumineuses dans les fibres optiques (les solitons optiques compensent la dispersion de la fibre), jonctions Josephson (fluxons), dislocations des cristaux, ondes dans les plasmas, et même l'influx nerveux selon certains modèles.");
+q("La méthode numérique", "La KdV est résolue par une méthode <b>pseudo-spectrale</b>: les dérivées sont calculées dans l'espace de Fourier (une transformée de Fourier rapide par pas de calcul), la dispersion est traitée exactement (facteur intégrant) et la non-linéarité par Runge-Kutta d'ordre 4. La chaîne de pendules est intégrée par la méthode de Verlet.");
+majPanneau();
+C.ajuster();
+recommencer();
+C.demarrer(pas, dessiner);
+</script>
+<script src="mobile.js"></script>
+</body>
+</html>

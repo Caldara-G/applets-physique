@@ -1,0 +1,839 @@
+<!doctype html>
+<html lang="fr" data-domaine="signal">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Filtrage numérique — MP* Malherbe</title>
+<style>
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body {
+  font-family: system-ui, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  font-size: 13px; color: #222; background: #eef0f3;
+}
+#app { display: flex; height: 100vh; }
+#principal { position: relative; flex: 1; display: flex; flex-direction: column; min-width: 0;
+  padding: 8px; gap: 8px; }
+.ligne-zones { display: flex; gap: 8px; min-height: 0; }
+.zone { position: relative; flex: 1; min-height: 0; min-width: 0; background: #fff;
+  border: 1px solid #d5d9df; border-radius: 6px; overflow: hidden; }
+.zone canvas { position: absolute; left: 0; top: 0; touch-action: none; }
+#panneau { width: 340px; flex: none; overflow-y: auto; background: #fff;
+  border-left: 1px solid #d5d9df; padding: 10px 14px 20px; }
+#panneau h1 { font-size: 16px; margin: 4px 0 2px; }
+.retour { font-size: 12px; color: #4a6fa5; text-decoration: none; }
+.retour:hover { text-decoration: underline; }
+.section { margin: 8px 0; padding-bottom: 8px; border-bottom: 1px solid #eceef1; }
+.section:last-child { border-bottom: none; }
+.titre { font-weight: 600; margin-bottom: 4px; color: #333; }
+.choix { display: flex; align-items: center; gap: 6px; padding: 1px 0; cursor: pointer;
+  user-select: none; }
+.choix input { margin: 0 2px 0 0; }
+.choix.off { color: #aaa; cursor: default; }
+.curseur { margin: 7px 0; }
+.curseur .tete { display: flex; justify-content: space-between; align-items: center;
+  gap: 6px; }
+.curseur .valeur { display: flex; align-items: center; gap: 2px; flex: none; }
+.saisie { width: 66px; text-align: right; font: inherit; padding: 1px 4px;
+  border: 1px solid #c9cdd3; border-radius: 3px; }
+.pm { width: 20px; height: 20px; padding: 0; border: 1px solid #c9cdd3;
+  background: #f5f6f8; border-radius: 3px; cursor: pointer; line-height: 1; }
+.pm:hover { background: #e6e9ee; }
+input[type=range] { width: 100%; margin: 3px 0 0; accent-color: #3b6fb6; }
+.boutons { display: flex; gap: 6px; flex-wrap: wrap; margin: 8px 0; }
+button.b { padding: 5px 10px; border: 1px solid #b8bec8; background: #f3f4f6;
+  border-radius: 4px; cursor: pointer; font: inherit; }
+button.b:hover { background: #e4e7ec; }
+button.b.actif { background: #dce7f7; border-color: #7f9fcf; }
+.info { background: #f6f8fa; border: 1px solid #e1e4e8; border-radius: 4px;
+  padding: 6px 8px; line-height: 1.5; }
+.note { font-size: 11.5px; color: #666; font-style: italic; line-height: 1.4; }
+.dialogue { position: fixed; inset: 0; background: rgba(0,0,0,0.3); display: none;
+  align-items: center; justify-content: center; z-index: 10; }
+.dialogue .boite { background: #fff; border-radius: 8px; padding: 16px 20px;
+  min-width: 340px; box-shadow: 0 6px 30px rgba(0,0,0,0.25); }
+.dialogue table td { padding: 3px 6px; }
+.dialogue input[type=text] { width: 80px; font: inherit; padding: 2px 4px; }
+.erreur { color: #c62828; }
+@media (max-width: 900px) {
+  #app { flex-direction: column; height: auto; }
+  #principal { height: 75vh; }
+  #panneau { width: 100%; border-left: none; border-top: 1px solid #d5d9df; }
+}
+.haut { display: flex; justify-content: space-between; align-items: center; }
+.etiquette { font-size: 11.5px; font-weight: 600; color: #fff; background: #3b5f96;
+  border-radius: 10px; padding: 2px 9px; letter-spacing: 0.02em; }
+.filigrane { position: absolute; right: 16px; bottom: 14px; z-index: 5; pointer-events: none;
+  font-size: 13px; font-weight: 700; color: #3b5f96; background: rgba(255,255,255,0.82);
+  border: 1px solid rgba(59,95,150,0.35); border-radius: 12px; padding: 3px 11px; }
+.zone-code { display: flex; flex-direction: column; }
+.zone-code .barre-code { display: flex; justify-content: space-between; align-items: center; padding: 5px 8px;
+  border-bottom: 1px solid #e1e4e8; font-weight: 600; font-size: 12.5px; color: #3b5f96; }
+.zone-code pre { flex: 1; margin: 0; padding: 8px 10px; overflow: auto; font: 12px/1.45 "DejaVu Sans Mono", Consolas, monospace;
+  color: #1d2433; white-space: pre; }
+.zone-code .cm { color: #6a7a8c; font-style: italic; }
+.zone-code .kw { color: #7b2d8e; font-weight: 600; }
+.zone-code .nb { color: #b35a00; }
+html:not(.theme-clair) .zone-code pre { color: #dbe4ff; }
+html:not(.theme-clair) .zone-code .barre-code { color: #a9bcff; border-color: #1c2446; }
+html:not(.theme-clair) .zone-code .cm { color: #7f8db5; }
+html:not(.theme-clair) .zone-code .kw { color: #ff7ae6; }
+html:not(.theme-clair) .zone-code .nb { color: #ffc261; }
+.alerte { color: #c62828; font-weight: 600; }
+</style>
+
+<link rel="stylesheet" href="domaines.css">
+</head>
+<body>
+<div id="app">
+  <div id="principal">
+    <div class="zone" id="z_t" data-mt-nom="Entrée et sortie" style="flex: 1.35"></div>
+    <div class="ligne-zones" style="flex: 1">
+      <div class="zone" id="z_f" data-mt-nom="Réponse en fréquence" style="flex: 1.15"></div>
+      <div class="zone zone-code" id="z_code" data-mt-nom="Code Python" style="flex: 1"></div>
+    </div>
+  </div>
+  <div id="panneau"></div>
+</div>
+<script src="neon.js"></script>
+<script>
+"use strict";
+// ---------------------------------------------------------------- DOM
+function el(tag, attrs, parent) {
+  const e = document.createElement(tag);
+  if (attrs) {
+    for (const k in attrs) {
+      const v = attrs[k];
+      if (k === "text") e.textContent = v;
+      else if (k === "html") e.innerHTML = v;
+      else if (k === "class") e.className = v;
+      else if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
+      else e.setAttribute(k, v);
+    }
+  }
+  if (parent) parent.appendChild(e);
+  return e;
+}
+
+/** Nombre écrit avec une virgule décimale. */
+function fmt(v, d) {
+  if (v === Infinity) return "∞";
+  if (v === -Infinity) return "−∞";
+  if (!isFinite(v)) return "—";
+  let s = v.toFixed(d);
+  if (/^-0(\.0*)?$/.test(s)) s = s.slice(1);
+  return s.replace(".", ",").replace("-", "−");
+}
+
+function section(parent, titre) {
+  const s = el("div", { class: "section" }, parent);
+  if (titre) el("div", { class: "titre", html: titre }, s);
+  return s;
+}
+
+/** Curseur avec boutons −/+, saisie au clavier et molette.
+    o = {label, min, max, val, pas, dec, onchange} */
+function curseur(parent, o) {
+  const ligne = el("div", { class: "curseur" }, parent);
+  const tete = el("div", { class: "tete" }, ligne);
+  el("span", { html: o.label }, tete);
+  const zone = el("span", { class: "valeur" }, tete);
+  const moins = el("button", { class: "pm", text: "−", title: "diminuer" }, zone);
+  const saisie = el("input", { type: "text", class: "saisie" }, zone);
+  const plus = el("button", { class: "pm", text: "+", title: "augmenter" }, zone);
+  const r = el("input", { type: "range", min: o.min, max: o.max, step: "any" }, ligne);
+  const dec = o.dec !== undefined ? o.dec
+    : Math.max(0, -Math.floor(Math.log10(o.pas) + 1e-9));
+  let v = o.val;
+  function borne(x) {
+    x = Math.min(Math.max(x, o.min), o.max);
+    return +(o.min + Math.round((x - o.min) / o.pas) * o.pas).toFixed(10);
+  }
+  function afficher() { r.value = v; saisie.value = fmt(v, dec); }
+  function regler(x, silencieux) {
+    x = borne(x);
+    const change = Math.abs(x - v) > 1e-12;
+    v = x;
+    afficher();
+    if (change && !silencieux && o.onchange) o.onchange(v);
+  }
+  r.addEventListener("input", () => regler(parseFloat(r.value)));
+  saisie.addEventListener("change", () => {
+    const x = parseFloat(saisie.value.replace(",", ".").replace("−", "-"));
+    if (isFinite(x)) regler(x); else afficher();
+  });
+  saisie.addEventListener("keydown", (e) => { if (e.key === "Enter") saisie.blur(); });
+  moins.addEventListener("click", () => regler(v - o.pas));
+  plus.addEventListener("click", () => regler(v + o.pas));
+  r.addEventListener("keydown", (e) => {
+    const sauts = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1,
+                    PageUp: 10, PageDown: -10 };
+    if (e.key in sauts) { e.preventDefault(); regler(v + sauts[e.key] * o.pas); }
+  });
+  ligne.addEventListener("wheel", (e) => {
+    e.preventDefault();
+    regler(v + (e.deltaY < 0 ? 1 : -1) * o.pas * (e.shiftKey ? 10 : 1));
+  }, { passive: false });
+  afficher();
+  return {
+    get: () => v,
+    set: (x, silencieux) => regler(x, silencieux),
+    ligne,
+    montrer: (b) => { ligne.style.display = b ? "" : "none"; },
+  };
+}
+
+/** Groupe de boutons radio. onchange(valeur, indice). */
+function radios(parent, titre, options, actif, onchange) {
+  const s = section(parent, titre);
+  const nom = "r" + Math.random().toString(36).slice(2);
+  const items = options.map((opt, i) => {
+    const lab = el("label", { class: "choix" }, s);
+    const inp = el("input", { type: "radio", name: nom }, lab);
+    el("span", { html: opt }, lab);
+    if (i === actif) inp.checked = true;
+    inp.addEventListener("change", () => {
+      if (inp.checked && onchange) onchange(opt, i);
+    });
+    return { inp, lab };
+  });
+  return {
+    indice: () => items.findIndex((o) => o.inp.checked),
+    valeur: () => options[items.findIndex((o) => o.inp.checked)],
+    set: (i, silencieux) => {
+      items[i].inp.checked = true;
+      if (!silencieux && onchange) onchange(options[i], i);
+    },
+    desactiver: (i, b) => {
+      items[i].inp.disabled = b;
+      items[i].lab.classList.toggle("off", b);
+    },
+    section: s,
+  };
+}
+
+/** Cases à cocher. options = [[libellé, coché], ...]. onchange(indice, état). */
+function cases(parent, titre, options, onchange) {
+  const s = section(parent, titre);
+  const items = options.map(([texte, coche], i) => {
+    const lab = el("label", { class: "choix" }, s);
+    const inp = el("input", { type: "checkbox" }, lab);
+    inp.checked = coche;
+    el("span", { html: texte }, lab);
+    inp.addEventListener("change", () => onchange && onchange(i, inp.checked));
+    return inp;
+  });
+  return {
+    get: (i) => items[i].checked,
+    set: (i, b, silencieux) => {
+      items[i].checked = b;
+      if (!silencieux && onchange) onchange(i, b);
+    },
+    section: s,
+  };
+}
+
+function boutons(parent) { return el("div", { class: "boutons" }, parent); }
+function bouton(parent, texte, onclick) {
+  return el("button", { class: "b", html: texte, onclick }, parent);
+}
+
+/** En-tête du panneau de commandes. */
+function entete(panneau, titre) {
+  const haut = el("div", { class: "haut" }, panneau);
+  el("a", { class: "retour", href: "cours.html", text: "← Cours" }, haut);
+  el("span", { class: "etiquette", text: "MP* Malherbe" }, haut);
+  // filigrane visible en permanence sur la zone de simulation
+  const principal = document.getElementById("principal");
+  if (principal) el("div", { class: "filigrane", text: "MP* Malherbe" }, principal);
+  el("h1", { html: titre }, panneau);
+}
+
+// ---------------------------------------------------------------- canvas
+/** Canvas qui remplit son conteneur et se redessine quand il change de taille. */
+function canevas(conteneur, dessiner) {
+  const cv = el("canvas", null, conteneur);
+  const ctx = cv.getContext("2d");
+  const obj = { cv, ctx, w: 1, h: 1, dessiner };
+  function taille() {
+    const r = conteneur.getBoundingClientRect();
+    const dpr = window.devicePixelRatio || 1;
+    obj.w = Math.max(10, Math.floor(r.width));
+    obj.h = Math.max(10, Math.floor(r.height));
+    cv.width = Math.round(obj.w * dpr);
+    cv.height = Math.round(obj.h * dpr);
+    cv.style.width = obj.w + "px";
+    cv.style.height = obj.h + "px";
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    if (obj.dessiner) obj.dessiner(obj);
+  }
+  obj.effacer = (fond) => {
+    if (fond && fond !== "#fff") { ctx.fillStyle = nc(fond); ctx.fillRect(0, 0, obj.w, obj.h); }
+    else fondNuit(obj);
+  };
+  neonInscrire(obj);
+  new ResizeObserver(taille).observe(conteneur);
+  taille();
+  return obj;
+}
+
+/** Graduations « rondes » entre a et b (environ n intervalles). */
+function graduations(a, b, n) {
+  const brut = Math.abs(b - a) / Math.max(n, 1);
+  const mag = Math.pow(10, Math.floor(Math.log10(brut)));
+  const r = brut / mag;
+  const pas = (r < 1.5 ? 1 : r < 3 ? 2 : r < 7 ? 5 : 10) * mag;
+  const dec = Math.max(0, -Math.floor(Math.log10(pas) + 1e-9));
+  const vals = [];
+  const lo = Math.min(a, b), hi = Math.max(a, b);
+  for (let v = Math.ceil(lo / pas - 1e-9) * pas; v <= hi + pas * 1e-9; v += pas) {
+    vals.push(Math.abs(v) < pas * 1e-9 ? 0 : v);
+  }
+  return { vals, dec, pas };
+}
+
+/** Dessine un repère gradué dans le cadre {x, y, w, h} et renvoie les
+    fonctions de passage X(u), Y(v) (et inverses). */
+function repere(ctx, cadre, xmin, xmax, ymin, ymax, o) {
+  o = o || {};
+  const { x, y, w, h } = cadre;
+  const R = {
+    cadre, xmin, xmax, ymin, ymax,
+    X: (u) => x + (u - xmin) / (xmax - xmin) * w,
+    Y: (v) => y + h - (v - ymin) / (ymax - ymin) * h,
+    invX: (px) => xmin + (px - x) / w * (xmax - xmin),
+    invY: (py) => ymin + (y + h - py) / h * (ymax - ymin),
+  };
+  ctx.save();
+  ctx.fillStyle = o.fond ? nc(o.fond) : (NEON_SOMBRE ? "rgba(4,8,26,0.55)" : "#fff");
+  ctx.fillRect(x, y, w, h);
+  const gx = graduations(xmin, xmax, o.nx || Math.max(2, w / 85));
+  const gy = graduations(ymin, ymax, o.ny || Math.max(2, h / 45));
+  ctx.lineWidth = 1;
+  if (o.grille !== false) {
+    ctx.strokeStyle = nc("#e6e8eb");
+    ctx.beginPath();
+    for (const v of gx.vals) { const p = Math.round(R.X(v)) + 0.5; ctx.moveTo(p, y); ctx.lineTo(p, y + h); }
+    for (const v of gy.vals) { const p = Math.round(R.Y(v)) + 0.5; ctx.moveTo(x, p); ctx.lineTo(x + w, p); }
+    ctx.stroke();
+  }
+  if (o.zero && ymin < 0 && ymax > 0) {
+    ctx.strokeStyle = nc("#999");
+    ctx.beginPath(); ctx.moveTo(x, R.Y(0)); ctx.lineTo(x + w, R.Y(0)); ctx.stroke();
+  }
+  ctx.strokeStyle = nc("#666");
+  ctx.strokeRect(x + 0.5, y + 0.5, w, h);
+  ctx.fillStyle = nc("#333");
+  ctx.font = "11px system-ui, sans-serif";
+  if (o.etiquettesX !== false) {
+    ctx.textAlign = "center"; ctx.textBaseline = "top";
+    for (const v of gx.vals) ctx.fillText(fmt(v, gx.dec), R.X(v), y + h + 3);
+  }
+  if (o.etiquettesY !== false) {
+    ctx.textAlign = "right"; ctx.textBaseline = "middle";
+    for (const v of gy.vals) ctx.fillText(fmt(v, gy.dec), x - 4, R.Y(v));
+  }
+  ctx.font = "12px system-ui, sans-serif";
+  if (o.xlabel) {
+    ctx.textAlign = "center"; ctx.textBaseline = "top";
+    ctx.fillText(o.xlabel, x + w / 2, y + h + 18);
+  }
+  if (o.ylabel) {
+    ctx.save();
+    ctx.translate(x - (o.decY || 38), y + h / 2);
+    ctx.rotate(-Math.PI / 2);
+    ctx.textAlign = "center"; ctx.textBaseline = "bottom";
+    ctx.fillText(o.ylabel, 0, 0);
+    ctx.restore();
+  }
+  if (o.titre) {
+    ctx.font = "bold 12.5px system-ui, sans-serif";
+    ctx.textAlign = "center"; ctx.textBaseline = "bottom";
+    ctx.fillText(o.titre, x + w / 2, y - 5);
+  }
+  ctx.restore();
+  return R;
+}
+
+/** Restreint le dessin au cadre du repère. */
+function clipper(ctx, R) {
+  const c = R.cadre;
+  ctx.beginPath();
+  ctx.rect(c.x, c.y, c.w, c.h);
+  ctx.clip();
+}
+
+/** Courbe y(x); les valeurs non finies interrompent le tracé. */
+/** Courbe y(x); les valeurs non finies interrompent le tracé (néon en thème sombre). */
+function courbe(ctx, R, xs, ys, couleur, lw, tirets) {
+  const chemin = new Path2D();
+  let leve = true;
+  for (let i = 0; i < xs.length; i++) {
+    const yv = ys[i];
+    if (!isFinite(yv) || !isFinite(xs[i])) { leve = true; continue; }
+    const px = R.X(xs[i]), py = Math.max(-1e5, Math.min(1e5, R.Y(yv)));
+    if (leve) { chemin.moveTo(px, py); leve = false; } else chemin.lineTo(px, py);
+  }
+  ctx.save();
+  clipper(ctx, R);
+  if (tirets) ctx.setLineDash(tirets);
+  const n = rgbNeon(couleur);
+  if (n) traitNeon(ctx, chemin, n[0], lw || 1.5, n[1] * (tirets ? 0.75 : 1));
+  else { ctx.strokeStyle = nc(couleur); ctx.lineWidth = lw || 1.5; ctx.lineJoin = "round"; ctx.stroke(chemin); }
+  ctx.restore();
+}
+
+/** Flèche entre deux points (coordonnées écran). */
+/** Flèche entre deux points (coordonnées écran); lumineuse en thème sombre. */
+function fleche(ctx, x0, y0, x1, y1, couleur, lw, tete) {
+  const n = rgbNeon(couleur);
+  if (n) { flecheNeon(ctx, x0, y0, x1, y1, n[0], lw || 2, tete || 10, n[1]); return; }
+  const dx = x1 - x0, dy = y1 - y0, L = Math.hypot(dx, dy);
+  ctx.save();
+  ctx.strokeStyle = nc(couleur); ctx.fillStyle = nc(couleur);
+  ctx.lineWidth = lw || 2; ctx.lineCap = "round";
+  if (L < 0.5) { ctx.restore(); return; }
+  const t = Math.min(tete || 10, 0.45 * L);
+  const ux = dx / L, uy = dy / L;
+  ctx.beginPath();
+  ctx.moveTo(x0, y0);
+  ctx.lineTo(x1 - ux * t * 0.8, y1 - uy * t * 0.8);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(x1, y1);
+  ctx.lineTo(x1 - ux * t - uy * t * 0.45, y1 - uy * t + ux * t * 0.45);
+  ctx.lineTo(x1 - ux * t + uy * t * 0.45, y1 - uy * t - ux * t * 0.45);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+}
+
+/** Légende: items = [[texte, couleur, tirets|"point"|"bande"], ...]. */
+function legende(ctx, x, y, items, o) {
+  o = o || {};
+  ctx.save();
+  ctx.font = (o.taille || 11.5) + "px system-ui, sans-serif";
+  const larg = Math.max(...items.map((it) => ctx.measureText(it[0]).width)) + 36;
+  const h = items.length * 17 + 8;
+  if (o.droite) x -= larg;
+  ctx.fillStyle = nc("rgba(255,255,255,0.88)");
+  ctx.strokeStyle = nc("#ccc");
+  ctx.fillRect(x, y, larg, h);
+  ctx.strokeRect(x + 0.5, y + 0.5, larg, h);
+  items.forEach(([texte, couleur, style], i) => {
+    const yy = y + 12 + 17 * i;
+    ctx.strokeStyle = nc(couleur); ctx.fillStyle = nc(couleur);
+    ctx.lineWidth = 2;
+    if (style === "point") {
+      ctx.beginPath(); ctx.arc(x + 17, yy, 4, 0, 2 * Math.PI); ctx.fill();
+    } else if (style === "bande") {
+      ctx.globalAlpha = 0.35; ctx.fillRect(x + 6, yy - 5, 22, 10); ctx.globalAlpha = 1;
+    } else {
+      ctx.setLineDash(style || []);
+      ctx.beginPath(); ctx.moveTo(x + 6, yy); ctx.lineTo(x + 28, yy); ctx.stroke();
+      ctx.setLineDash([]);
+    }
+    ctx.fillStyle = nc("#222");
+    ctx.textBaseline = "middle";
+    ctx.fillText(texte, x + 33, yy);
+  });
+  ctx.restore();
+}
+
+function texte(ctx, s, x, y, o) {
+  o = o || {};
+  ctx.save();
+  ctx.font = (o.gras ? "bold " : "") + (o.taille || 12) + "px system-ui, sans-serif";
+  ctx.fillStyle = nc(o.couleur || "#222");
+  ctx.textAlign = o.align || "left";
+  ctx.textBaseline = o.base || "alphabetic";
+  ctx.fillText(s, x, y);
+  ctx.restore();
+}
+
+// ---------------------------------------------------------------- animation
+/** Boucle d'animation: pas(dt en s) appelée à chaque image. */
+function boucle(pas) {
+  let t0 = null;
+  function image(t) {
+    const dt = t0 === null ? 0 : Math.min(0.1, (t - t0) / 1000);
+    t0 = t;
+    pas(dt);
+    requestAnimationFrame(image);
+  }
+  requestAnimationFrame(image);
+}
+
+
+// ====================================================================== applet
+/* Filtrage numérique: un signal échantillonné (éventuellement bruité) traverse un filtre défini par
+   une relation de récurrence (moyenne glissante, passe-bas et passe-haut du premier ordre discrétisés
+   par la méthode d'Euler, dérivateur). Comparaison avec le filtre analogique équivalent, réponse en
+   fréquence H(e^{i2πf Te}), effet du bruit et code Python (sans numpy) de la récurrence. */
+
+const SIGNAUX = ["Sinusoïde", "Créneau", "Triangle", "Échelon", "Sinusoïde + parasite haute fréquence"];
+const FILTRES = ["Moyenne glissante sur N points", "Passe-bas du premier ordre", "Passe-haut du premier ordre", "Dérivateur (différence finie)"];
+const etat = { signal: 0, f0: 2, A: 1, f1: 40, a1: 0.3, bruit: 0.15, Fe: 100, duree: 2,
+  filtre: 0, N: 5, tau: 0.05, implicite: false, graine: 1, ideal: true, points: true };
+const C_X = "#1565c0", C_Y = "#c62828", C_REF = "#9aa7b8", C_ANA = "#2e7d32";
+
+// ---------------------------------------------------------------- signal
+function aleatoire(graine) {           // générateur congruentiel reproductible
+  let s = graine >>> 0;
+  return () => { s = (Math.imul(s, 1664525) + 1013904223) >>> 0; return s / 4294967296; };
+}
+function gaussiens(n, graine) {        // Box-Muller
+  const r = aleatoire(graine * 7919 + 13), g = [];
+  while (g.length < n) {
+    const u = Math.max(r(), 1e-12), v = r(), m = Math.sqrt(-2 * Math.log(u));
+    g.push(m * Math.cos(2 * Math.PI * v), m * Math.sin(2 * Math.PI * v));
+  }
+  return g.slice(0, n);
+}
+const t0Echelon = () => 0.1 * etat.duree;
+function propre(t) {
+  const w = 2 * Math.PI * etat.f0, A = etat.A;
+  switch (etat.signal) {
+    case 0: return A * Math.sin(w * t);
+    case 1: return Math.sin(w * t) >= 0 ? A : -A;
+    case 2: return A * 2 / Math.PI * Math.asin(Math.sin(w * t));
+    case 3: return t >= t0Echelon() ? A : 0;
+    default: return A * Math.sin(w * t) + etat.a1 * A * Math.sin(2 * Math.PI * etat.f1 * t);
+  }
+}
+function derivee(t) {                  // dérivée exacte du signal propre (hors discontinuités)
+  const w = 2 * Math.PI * etat.f0, A = etat.A;
+  switch (etat.signal) {
+    case 0: return A * w * Math.cos(w * t);
+    case 1: case 3: return 0;
+    case 2: return Math.cos(w * t) >= 0 ? 4 * A * etat.f0 : -4 * A * etat.f0;
+    default: return A * w * Math.cos(w * t) + etat.a1 * A * 2 * Math.PI * etat.f1 * Math.cos(2 * Math.PI * etat.f1 * t);
+  }
+}
+
+// ---------------------------------------------------------------- filtres (mêmes récurrences que le code Python)
+function filtrer(x) {
+  const Te = 1 / etat.Fe, a = Te / etat.tau, n = x.length, y = new Array(n).fill(0);
+  if (n === 0) return y;
+  switch (etat.filtre) {
+    case 0: {                          // moyenne glissante (moins de points au début)
+      let s = 0;
+      for (let k = 0; k < n; k++) {
+        s += x[k]; if (k >= etat.N) s -= x[k - etat.N];
+        y[k] = s / Math.min(k + 1, etat.N);
+      }
+      break;
+    }
+    case 1:                            // passe-bas: tau dy/dt + y = x
+      y[0] = 0;
+      for (let k = 1; k < n; k++)
+        y[k] = etat.implicite ? (y[k - 1] + a * x[k]) / (1 + a) : y[k - 1] + a * (x[k - 1] - y[k - 1]);
+      break;
+    case 2:                            // passe-haut: tau dy/dt + y = tau dx/dt
+      y[0] = x[0];
+      for (let k = 1; k < n; k++)
+        y[k] = etat.implicite ? (y[k - 1] + x[k] - x[k - 1]) / (1 + a) : y[k - 1] + (x[k] - x[k - 1]) - a * y[k - 1];
+      break;
+    default:                           // dérivateur: différence arrière
+      y[0] = 0;
+      for (let k = 1; k < n; k++) y[k] = (x[k] - x[k - 1]) / Te;
+  }
+  return y;
+}
+/** Fonction de transfert H(f) = H(z), z = exp(i 2π f Te): [re, im]. */
+function Hnum(f) {
+  const Te = 1 / etat.Fe, a = Te / etat.tau, th = 2 * Math.PI * f * Te;
+  const zi = [Math.cos(th), -Math.sin(th)];            // z^-1
+  const div = (p, q) => { const d = q[0] * q[0] + q[1] * q[1]; return [(p[0] * q[0] + p[1] * q[1]) / d, (p[1] * q[0] - p[0] * q[1]) / d]; };
+  switch (etat.filtre) {
+    case 0: {
+      let re = 0, im = 0;
+      for (let k = 0; k < etat.N; k++) { re += Math.cos(k * th); im -= Math.sin(k * th); }
+      return [re / etat.N, im / etat.N];
+    }
+    case 1: return etat.implicite ? div([a, 0], [1 + a - zi[0], -zi[1]]) : div([a * zi[0], a * zi[1]], [1 - (1 - a) * zi[0], -(1 - a) * zi[1]]);
+    case 2: return etat.implicite ? div([1 - zi[0], -zi[1]], [1 + a - zi[0], -zi[1]]) : div([1 - zi[0], -zi[1]], [1 - (1 - a) * zi[0], -(1 - a) * zi[1]]);
+    default: return [(1 - zi[0]) / Te, -zi[1] / Te];
+  }
+}
+/** Filtre analogique équivalent. */
+function Hana(f) {
+  const w = 2 * Math.PI * f, u = w * etat.tau, d = 1 + u * u;
+  switch (etat.filtre) {
+    case 0: {                          // moyenne sur une durée T = N Te: sinc et retard T/2
+      const T = etat.N / etat.Fe, x = Math.PI * f * T, s = x === 0 ? 1 : Math.sin(x) / x;
+      return [s * Math.cos(x), -s * Math.sin(x)];
+    }
+    case 1: return [1 / d, -u / d];
+    case 2: return [u * u / d, u / d];
+    default: return [0, w];
+  }
+}
+/** Réponse du filtre analogique au signal sans bruit (calcul fin), sur la grille ts. */
+function reponseIdeale(ts) {
+  const tau = etat.tau, dur = etat.duree;
+  if (etat.filtre === 3) return ts.map(derivee);
+  if (etat.filtre === 0) {             // moyenne continue sur [t − T, t], T = (N−1)Te + Te
+    const T = etat.N / etat.Fe, m = 40;
+    return ts.map((t) => { let s = 0; const a = Math.max(0, t - T), L = t - a; if (L <= 0) return propre(t);
+      for (let k = 0; k < m; k++) s += propre(a + (k + 0.5) * L / m); return s / m; });
+  }
+  // tau dz/dt + z = x (RK4 fin); passe-haut: y = x − z
+  const h = Math.min(tau / 20, dur / 4000), out = [];
+  let t = 0, z = etat.filtre === 2 ? propre(0) : 0, j = 0;
+  const f = (tt, zz) => (propre(tt) - zz) / tau;
+  for (const tc of ts) {
+    while (t + h <= tc + 1e-12) {
+      const k1 = f(t, z), k2 = f(t + h / 2, z + h / 2 * k1), k3 = f(t + h / 2, z + h / 2 * k2), k4 = f(t + h, z + h * k3);
+      z += h / 6 * (k1 + 2 * k2 + 2 * k3 + k4); t += h;
+    }
+    out.push(etat.filtre === 2 ? propre(tc) - z : z); j++;
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------- calcul courant
+let R = null;
+function calculer() {
+  const Te = 1 / etat.Fe, n = Math.max(2, Math.floor(etat.duree * etat.Fe) + 1);
+  const t = [], xp = [], x = [], g = gaussiens(n, etat.graine);
+  for (let k = 0; k < n; k++) { t.push(k * Te); xp.push(propre(k * Te)); x.push(xp[k] + etat.bruit * g[k]); }
+  const y = filtrer(x), yp = filtrer(xp);
+  // écarts-types du bruit en entrée et en sortie (après le régime transitoire)
+  const debut = Math.min(n - 2, Math.floor(n * 0.3));
+  const et = (u, v) => { let s = 0, c = 0; for (let k = debut; k < n; k++) { const d = u[k] - v[k]; if (isFinite(d)) { s += d * d; c++; } } return Math.sqrt(s / Math.max(c, 1)); };
+  R = { t, x, xp, y, yp, sx: et(x, xp), sy: et(y, yp), Te, a: Te / etat.tau };
+}
+
+// ---------------------------------------------------------------- tracés
+function bornes(vals, marge) {
+  let lo = Infinity, hi = -Infinity;
+  for (const v of vals) if (isFinite(v)) { if (v < lo) lo = v; if (v > hi) hi = v; }
+  if (!isFinite(lo)) { lo = -1; hi = 1; }
+  if (hi - lo < 1e-9) { lo -= 1; hi += 1; }
+  const m = (hi - lo) * (marge || 0.08);
+  return [lo - m, hi + m];
+}
+function points(ctx, Rp, xs, ys, coul) {
+  const r = xs.length > 160 ? 0 : xs.length > 70 ? 2 : 3;
+  if (!r || !etat.points) return;
+  ctx.save(); clipper(ctx, Rp);
+  const q = rgbNeon(coul);
+  for (let k = 0; k < xs.length; k++) {
+    if (!isFinite(ys[k])) continue;
+    const px = Rp.X(xs[k]), py = Rp.Y(ys[k]);
+    if (py < Rp.cadre.y - 5 || py > Rp.cadre.y + Rp.cadre.h + 5) continue;
+    if (q) pointNeon(ctx, px, py, r * 2.6, q[0], 0.7);
+    ctx.fillStyle = nc(coul); ctx.beginPath(); ctx.arc(px, py, r, 0, 2 * Math.PI); ctx.fill();
+  }
+  ctx.restore();
+}
+function dessinerTemps(o) {
+  if (!R) return;
+  const ctx = o.ctx; o.effacer();
+  const x0 = 62, w = o.w - 84, hh = (o.h - 96) / 2;
+  const [xa, xb] = bornes(R.x.concat(R.xp));
+  const RX = repere(ctx, { x: x0, y: 26, w, h: hh }, 0, etat.duree, xa, xb,
+    { ylabel: "xₙ", zero: true, etiquettesX: false, titre: "Entrée: échantillons xₙ = x(nTₑ)" });
+  if (etat.bruit > 0 && etat.ideal) courbe(ctx, RX, R.t, R.xp, C_REF, 1.4, [5, 4]);
+  courbe(ctx, RX, R.t, R.x, C_X, 1.6);
+  points(ctx, RX, R.t, R.x, C_X);
+  // sortie
+  let ya, yb;
+  const instable = R.y.some((v) => !isFinite(v) || Math.abs(v) > 1e6 * (Math.abs(etat.A) + 1) * (etat.filtre === 3 ? etat.Fe : 1));
+  const ideal = etat.ideal ? reponseIdeale(R.t) : null;
+  if (instable) [ya, yb] = bornes(ideal || R.xp, 0.3);
+  else [ya, yb] = bornes(R.y.concat(ideal || []));
+  const RY = repere(ctx, { x: x0, y: 26 + hh + 34, w, h: hh }, 0, etat.duree, ya, yb,
+    { xlabel: "t (s)", ylabel: "yₙ", zero: true, titre: "Sortie: yₙ calculée par la relation de récurrence" });
+  if (ideal) courbe(ctx, RY, R.t, ideal, C_ANA, 1.6, [6, 4]);
+  courbe(ctx, RY, R.t, R.y.map((v) => isFinite(v) ? Math.max(-1e9, Math.min(1e9, v)) : NaN), C_Y, 1.8);
+  points(ctx, RY, R.t, R.y, C_Y);
+  if (etat.filtre === 3 && (etat.signal === 1 || etat.signal === 3) && ideal)
+    texte(ctx, "dérivée exacte: nulle sauf aux sauts (impulsions)", RY.cadre.x + 8, RY.cadre.y + RY.cadre.h - 8, { couleur: "#2e7d32", taille: 11.5 });
+  if (instable) texte(ctx, "Schéma instable: |yₙ| diverge (échelle limitée)", RY.cadre.x + RY.cadre.w / 2, RY.cadre.y + 20, { couleur: "#c62828", gras: true, align: "center", taille: 14 });
+  const it = [["signal échantillonné xₙ", C_X]];
+  if (etat.bruit > 0 && etat.ideal) it.push(["signal sans bruit", C_REF, [5, 4]]);
+  legende(ctx, RX.cadre.x + RX.cadre.w - 6, RX.cadre.y + 6, it, { droite: true });
+  const it2 = [["sortie numérique yₙ", C_Y]];
+  if (ideal) it2.push([etat.filtre === 3 ? "dérivée exacte (sans bruit)" : "filtre analogique (sans bruit)", C_ANA, [6, 4]]);
+  legende(ctx, RY.cadre.x + RY.cadre.w - 6, RY.cadre.y + 6, it2, { droite: true });
+}
+function dessinerBode(o) {
+  const ctx = o.ctx; o.effacer();
+  const fN = etat.Fe / 2, fmin = fN / 1000, n = 400;
+  const fs = [], gN = [], gA = [], pN = [], pA = [];
+  for (let k = 0; k <= n; k++) {
+    const f = fmin * Math.pow(fN / fmin, k / n); fs.push(Math.log10(f));
+    const h = Hnum(f), ha = Hana(f);
+    gN.push(20 * Math.log10(Math.hypot(h[0], h[1]))); gA.push(20 * Math.log10(Math.hypot(ha[0], ha[1])));
+    pN.push(Math.atan2(h[1], h[0]) * 180 / Math.PI); pA.push(Math.atan2(ha[1], ha[0]) * 180 / Math.PI);
+  }
+  const fin = gN.concat(gA).filter(isFinite);
+  let gmax = Math.max(...fin) + 6, gmin = Math.max(Math.min(...fin) - 3, gmax - 80);
+  const x0 = 58, w = o.w - 76, hg = (o.h - 92) * 0.62, hp = (o.h - 92) * 0.38;
+  const lx0 = Math.log10(fmin), lx1 = Math.log10(fN);
+  const RG = repere(ctx, { x: x0, y: 24, w, h: hg }, lx0, lx1, gmin, gmax,
+    { ylabel: etat.filtre === 3 ? "G (dB, |H| en s⁻¹)" : "G (dB)", etiquettesX: false, titre: "Réponse en fréquence de la récurrence, jusqu'à Fₑ/2" });
+  const RP = repere(ctx, { x: x0, y: 24 + hg + 14, w, h: hp }, lx0, lx1, -190, 190,
+    { ylabel: "φ (°)", xlabel: "f (Hz), échelle logarithmique", etiquettesX: false, ny: 4 });
+  // graduations logarithmiques
+  ctx.save(); ctx.fillStyle = nc("#333"); ctx.font = "11px system-ui"; ctx.textAlign = "center"; ctx.textBaseline = "top";
+  for (let e = Math.floor(lx0); e <= Math.ceil(lx1); e++) {
+    const v = Math.pow(10, e); if (e < lx0 - 1e-9 || e > lx1 + 1e-9) continue;
+    const px = RP.X(e); ctx.fillText(v >= 1 ? fmt(v, 0) : fmt(v, -e), px, RP.cadre.y + RP.cadre.h + 3);
+    ctx.strokeStyle = nc("#d0d4da"); ctx.beginPath(); ctx.moveTo(px, RG.cadre.y); ctx.lineTo(px, RG.cadre.y + RG.cadre.h); ctx.stroke();
+  }
+  ctx.restore();
+  courbe(ctx, RG, fs, gA, C_ANA, 1.6, [6, 4]); courbe(ctx, RG, fs, gN, C_Y, 2.2);
+  courbe(ctx, RP, fs, pA, C_ANA, 1.4, [6, 4]); courbe(ctx, RP, fs, pN, C_Y, 2);
+  // repères verticaux: f0 du signal, fc
+  const vert = (f, coul, lab) => {
+    if (f <= fmin || f >= fN) return;
+    const px = RG.X(Math.log10(f));
+    ctx.save(); ctx.setLineDash([3, 3]); ctx.strokeStyle = nc(coul); ctx.lineWidth = 1.2;
+    ctx.beginPath(); ctx.moveTo(px, RG.cadre.y); ctx.lineTo(px, RP.cadre.y + RP.cadre.h); ctx.stroke(); ctx.restore();
+    texte(ctx, lab, px + 3, RG.cadre.y + 14, { couleur: coul, taille: 11.5, gras: true });
+  };
+  if (etat.signal !== 3) vert(etat.f0, "#1565c0", "f₀");
+  if (etat.signal === 4) vert(etat.f1, "#1565c0", "f₁");
+  if (etat.filtre === 1 || etat.filtre === 2) vert(1 / (2 * Math.PI * etat.tau), "#e67e22", "fc");
+  if (etat.filtre === 0) vert(etat.Fe / etat.N, "#e67e22", "Fₑ/N");
+  legende(ctx, RG.cadre.x + 6, RG.cadre.y + RG.cadre.h - 44, [["filtre numérique", C_Y], ["filtre analogique", C_ANA, [6, 4]]]);
+}
+
+// ---------------------------------------------------------------- code Python
+const nb = (v) => { const s = String(+v.toPrecision(4)); return s; };
+function codePython() {
+  const L = [];
+  L.push("from math import sin, pi" + (etat.signal === 2 ? ", asin" : ""));
+  if (etat.bruit > 0) L.push("from random import gauss");
+  L.push("import matplotlib.pyplot as plt", "");
+  L.push(`Fe = ${nb(etat.Fe)}      # fréquence d'échantillonnage (Hz)`, "Te = 1 / Fe", `duree = ${nb(etat.duree)}`);
+  L.push(`f0, A = ${nb(etat.f0)}, ${nb(etat.A)}`);
+  if (etat.signal === 4) L.push(`f1, a1 = ${nb(etat.f1)}, ${nb(etat.a1)}`);
+  if (etat.bruit > 0) L.push(`sigma = ${nb(etat.bruit)}   # écart-type du bruit`);
+  L.push("", "def signal(t):");
+  L.push(["    return A * sin(2 * pi * f0 * t)",
+    "    return A if sin(2 * pi * f0 * t) >= 0 else -A",
+    "    return A * 2 / pi * asin(sin(2 * pi * f0 * t))",
+    `    return A if t >= ${nb(t0Echelon())} else 0`,
+    "    return A * sin(2 * pi * f0 * t) + a1 * A * sin(2 * pi * f1 * t)"][etat.signal]);
+  L.push("", "t = [n * Te for n in range(int(duree * Fe) + 1)]");
+  L.push(etat.bruit > 0 ? "x = [signal(tn) + gauss(0, sigma) for tn in t]" : "x = [signal(tn) for tn in t]", "");
+  if (etat.filtre === 0) {
+    L.push("def moyenne_glissante(x, N):", "    \"\"\"y_n = moyenne des N derniers échantillons\"\"\"", "    y = []",
+      "    for n in range(len(x)):", "        debut = max(0, n - N + 1)", "        y.append(sum(x[debut:n + 1]) / (n + 1 - debut))",
+      "    return y", "", `y = moyenne_glissante(x, ${etat.N})`);
+  } else if (etat.filtre === 1) {
+    L.push(`tau = ${nb(etat.tau)}`, "");
+    if (etat.implicite) L.push("def passe_bas(x, Te, tau):", "    \"\"\"tau dy/dt + y = x, Euler implicite\"\"\"", "    a = Te / tau", "    y = [0]",
+      "    for n in range(1, len(x)):", "        y.append((y[n - 1] + a * x[n]) / (1 + a))", "    return y");
+    else L.push("def passe_bas(x, Te, tau):", "    \"\"\"tau dy/dt + y = x, Euler explicite\"\"\"", "    a = Te / tau", "    y = [0]",
+      "    for n in range(1, len(x)):", "        y.append(y[n - 1] + a * (x[n - 1] - y[n - 1]))", "    return y");
+    L.push("", "y = passe_bas(x, Te, tau)");
+  } else if (etat.filtre === 2) {
+    L.push(`tau = ${nb(etat.tau)}`, "");
+    if (etat.implicite) L.push("def passe_haut(x, Te, tau):", "    \"\"\"tau dy/dt + y = tau dx/dt, Euler implicite\"\"\"", "    a = Te / tau", "    y = [x[0]]",
+      "    for n in range(1, len(x)):", "        y.append((y[n - 1] + x[n] - x[n - 1]) / (1 + a))", "    return y");
+    else L.push("def passe_haut(x, Te, tau):", "    \"\"\"tau dy/dt + y = tau dx/dt, Euler explicite\"\"\"", "    a = Te / tau", "    y = [x[0]]",
+      "    for n in range(1, len(x)):", "        y.append(y[n - 1] + (x[n] - x[n - 1]) - a * y[n - 1])", "    return y");
+    L.push("", "y = passe_haut(x, Te, tau)");
+  } else {
+    L.push("def derivateur(x, Te):", "    \"\"\"y_n = (x_n - x_(n-1)) / Te\"\"\"", "    y = [0]",
+      "    for n in range(1, len(x)):", "        y.append((x[n] - x[n - 1]) / Te)", "    return y", "", "y = derivateur(x, Te)");
+  }
+  L.push("", "plt.plot(t, x, '.-', label='entrée x_n')", "plt.plot(t, y, '.-', label='sortie y_n')",
+    "plt.xlabel('t (s)')", "plt.legend()", "plt.show()");
+  return L.join("\n");
+}
+function colorer(code) {
+  const esc = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  return code.split("\n").map((ligne) => {
+    let com = "", i = ligne.indexOf("#");
+    if (i >= 0 && !/['"]/.test(ligne.slice(0, i))) { com = ligne.slice(i); ligne = ligne.slice(0, i); }
+    let h = esc(ligne)
+      .replace(/(&quot;|"""[^"]*"""|'[^']*')/g, '<span class="cm">$1</span>')
+      .replace(/\b(from|import|def|return|for|in|if|else|range|len|sum|max|int)\b/g, '<span class="kw">$1</span>')
+      .replace(/(^|[^\w.])(\d+\.?\d*(?:e-?\d+)?)\b/g, '$1<span class="nb">$2</span>');
+    return h + (com ? '<span class="cm">' + esc(com) + "</span>" : "");
+  }).join("\n");
+}
+
+// ---------------------------------------------------------------- interface
+const panneau = document.getElementById("panneau");
+entete(panneau, "Filtrage numérique");
+const cvT = canevas(document.getElementById("z_t"), dessinerTemps);
+const cvF = canevas(document.getElementById("z_f"), dessinerBode);
+const zc = document.getElementById("z_code");
+const barre = el("div", { class: "barre-code" }, zc);
+el("span", { text: "Code Python (sans numpy) de la récurrence" }, barre);
+const bCopier = el("button", { class: "b", text: "Copier", onclick: () => {
+  const fini = () => { bCopier.textContent = "Copié ✓"; setTimeout(() => { bCopier.textContent = "Copier"; }, 1500); };
+  try { navigator.clipboard.writeText(codePython()).then(fini, fini); } catch (e) { fini(); }
+} }, barre);
+bCopier.style.cssText = "padding:2px 9px;font-size:12px";
+const pre = el("pre", null, zc);
+
+radios(panneau, "Signal d'entrée", SIGNAUX, 0, (_, i) => { etat.signal = i; maj(); });
+const sS = section(panneau, "Paramètres du signal");
+const mk = (sec, cle, label, min, max, pas, dec) =>
+  curseur(sec, { label, min, max, val: etat[cle], pas, dec, onchange: (v) => { etat[cle] = v; maj(); } });
+mk(sS, "f0", "fréquence f<sub>0</sub> (Hz)", 0.2, 50, 0.1, 1);
+const cF1 = mk(sS, "f1", "fréquence du parasite f<sub>1</sub> (Hz)", 1, 500, 1, 0);
+const cA1 = mk(sS, "a1", "amplitude relative du parasite", 0, 1, 0.05, 2);
+mk(sS, "bruit", "écart-type σ du bruit (amplitude A = 1)", 0, 0.6, 0.01, 2);
+const bTirage = boutons(sS);
+bouton(bTirage, "Nouveau tirage du bruit", () => { etat.graine++; maj(); });
+const sE = section(panneau, "Échantillonnage");
+mk(sE, "Fe", "fréquence d'échantillonnage F<sub>e</sub> (Hz)", 5, 1000, 1, 0);
+mk(sE, "duree", "durée enregistrée (s)", 0.2, 10, 0.1, 1);
+radios(panneau, "Filtre numérique", FILTRES, 0, (_, i) => { etat.filtre = i; maj(); });
+const sF = section(panneau, "Paramètres du filtre");
+const cN = mk(sF, "N", "nombre de points N", 1, 60, 1, 0);
+const cTau = mk(sF, "tau", "constante de temps τ (s)", 0.002, 1, 0.001, 3);
+const rSch = radios(sF, null, ["Euler explicite", "Euler implicite"], 0, (_, i) => { etat.implicite = i === 1; maj(); });
+cases(panneau, "Affichage", [["réponse idéale (signal sans bruit, filtre analogique)", true], ["échantillons sous forme de points", true]],
+  (i, b) => { if (i === 0) etat.ideal = b; else etat.points = b; maj(); });
+const info = el("div", { class: "info" }, section(panneau, "Résultats"));
+const note = el("p", { class: "note" }, panneau);
+
+const NOTES = [
+  "Moyenne glissante: y<sub>n</sub> = (x<sub>n</sub> + x<sub>n−1</sub> + … + x<sub>n−N+1</sub>)/N. Filtre passe-bas dont le gain s'annule pour f = F<sub>e</sub>/N et ses multiples; elle retarde le signal de (N − 1)T<sub>e</sub>/2.",
+  "Passe-bas: τ dy/dt + y = x, dérivée approchée par (y<sub>n</sub> − y<sub>n−1</sub>)/T<sub>e</sub>. Avec a = T<sub>e</sub>/τ, le schéma explicite donne y<sub>n</sub> = y<sub>n−1</sub> + a(x<sub>n−1</sub> − y<sub>n−1</sub>): il n'est stable que si a < 2, et fidèle si a ≪ 1. Le schéma implicite est toujours stable.",
+  "Passe-haut: τ dy/dt + y = τ dx/dt. Le schéma explicite y<sub>n</sub> = y<sub>n−1</sub> + (x<sub>n</sub> − x<sub>n−1</sub>) − a y<sub>n−1</sub> est stable si a = T<sub>e</sub>/τ < 2.",
+  "Dérivateur: y<sub>n</sub> = (x<sub>n</sub> − x<sub>n−1</sub>)/T<sub>e</sub>. Le bruit, de deux échantillons indépendants, est amplifié: écart-type σ√2/T<sub>e</sub>, d'autant plus grand que F<sub>e</sub> est grande. Essayer de lisser d'abord par une moyenne glissante."
+];
+
+function maj() {
+  cF1.montrer(etat.signal === 4); cA1.montrer(etat.signal === 4);
+  cN.montrer(etat.filtre === 0); cTau.montrer(etat.filtre === 1 || etat.filtre === 2);
+  rSch.section.style.display = etat.filtre === 1 || etat.filtre === 2 ? "" : "none";
+  calculer();
+  const Te = R.Te, a = R.a;
+  let h = `T<sub>e</sub> = ${fmt(Te * 1e3, Te < 0.01 ? 2 : 1)} ms, F<sub>e</sub>/2 = ${fmt(etat.Fe / 2, 1)} Hz, ${R.t.length} échantillons`;
+  const fmax = etat.signal === 4 ? Math.max(etat.f0, etat.f1) : etat.f0;
+  if (etat.signal !== 3 && etat.Fe <= 2 * fmax) h += `<br><span class="alerte">Shannon non respecté: F<sub>e</sub> ≤ 2 f<sub>max</sub> (repliement)</span>`;
+  if (etat.filtre === 0) h += `<br>Première annulation du gain: F<sub>e</sub>/N = ${fmt(etat.Fe / etat.N, 2)} Hz; retard (N − 1)T<sub>e</sub>/2 = ${fmt((etat.N - 1) * Te / 2 * 1e3, 1)} ms`;
+  if (etat.filtre === 1 || etat.filtre === 2) {
+    h += `<br>a = T<sub>e</sub>/τ = ${fmt(a, 3)}; f<sub>c</sub> = 1/(2πτ) = ${fmt(1 / (2 * Math.PI * etat.tau), 2)} Hz`;
+    if (!etat.implicite && a >= 2) h += `<br><span class="alerte">a ≥ 2: le schéma explicite est instable</span>`;
+    else if (a > 0.3) h += `<br><span class="alerte">a n'est pas petit devant 1: le filtre numérique s'écarte du filtre analogique</span>`;
+  }
+  if (etat.bruit > 0) {
+    h += `<br>Écart-type du bruit: entrée ${fmt(R.sx, 3)}, sortie ${isFinite(R.sy) && R.sy < 1e9 ? fmt(R.sy, 3) : "—"}`;
+    if (etat.filtre === 0) h += ` (attendu σ/√N = ${fmt(R.sx / Math.sqrt(etat.N), 3)})`;
+    if (etat.filtre === 3) h += ` (attendu σ√2/T<sub>e</sub> = ${fmt(R.sx * Math.SQRT2 / Te, 2)})`;
+  }
+  info.innerHTML = h;
+  note.innerHTML = NOTES[etat.filtre];
+  pre.innerHTML = colorer(codePython());
+  dessinerTemps(cvT); dessinerBode(cvF);
+}
+neonSurChangement(() => maj());
+maj();
+
+</script>
+<script src="mobile.js"></script>
+</body>
+</html>
