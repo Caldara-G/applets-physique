@@ -1,0 +1,848 @@
+<!doctype html>
+<html lang="fr" data-domaine="optique">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Trains d'ondes et longueur de cohérence — MP* Malherbe</title>
+<style>
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body {
+  font-family: system-ui, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  font-size: 13px; color: #222; background: #eef0f3;
+}
+#app { display: flex; height: 100vh; }
+#principal { position: relative; flex: 1; display: flex; flex-direction: column; min-width: 0;
+  padding: 8px; gap: 8px; }
+.ligne-zones { display: flex; gap: 8px; min-height: 0; }
+.zone { position: relative; flex: 1; min-height: 0; min-width: 0; background: #fff;
+  border: 1px solid #d5d9df; border-radius: 6px; overflow: hidden; }
+.zone canvas { position: absolute; left: 0; top: 0; touch-action: none; }
+#panneau { width: 340px; flex: none; overflow-y: auto; background: #fff;
+  border-left: 1px solid #d5d9df; padding: 10px 14px 20px; }
+#panneau h1 { font-size: 16px; margin: 4px 0 2px; }
+.retour { font-size: 12px; color: #4a6fa5; text-decoration: none; }
+.retour:hover { text-decoration: underline; }
+.section { margin: 8px 0; padding-bottom: 8px; border-bottom: 1px solid #eceef1; }
+.section:last-child { border-bottom: none; }
+.titre { font-weight: 600; margin-bottom: 4px; color: #333; }
+.choix { display: flex; align-items: center; gap: 6px; padding: 1px 0; cursor: pointer;
+  user-select: none; }
+.choix input { margin: 0 2px 0 0; }
+.choix.off { color: #aaa; cursor: default; }
+.curseur { margin: 7px 0; }
+.curseur .tete { display: flex; justify-content: space-between; align-items: center;
+  gap: 6px; }
+.curseur .valeur { display: flex; align-items: center; gap: 2px; flex: none; }
+.saisie { width: 66px; text-align: right; font: inherit; padding: 1px 4px;
+  border: 1px solid #c9cdd3; border-radius: 3px; }
+.pm { width: 20px; height: 20px; padding: 0; border: 1px solid #c9cdd3;
+  background: #f5f6f8; border-radius: 3px; cursor: pointer; line-height: 1; }
+.pm:hover { background: #e6e9ee; }
+input[type=range] { width: 100%; margin: 3px 0 0; accent-color: #3b6fb6; }
+.boutons { display: flex; gap: 6px; flex-wrap: wrap; margin: 8px 0; }
+button.b { padding: 5px 10px; border: 1px solid #b8bec8; background: #f3f4f6;
+  border-radius: 4px; cursor: pointer; font: inherit; }
+button.b:hover { background: #e4e7ec; }
+button.b.actif { background: #dce7f7; border-color: #7f9fcf; }
+.info { background: #f6f8fa; border: 1px solid #e1e4e8; border-radius: 4px;
+  padding: 6px 8px; line-height: 1.5; }
+.note { font-size: 11.5px; color: #666; font-style: italic; line-height: 1.4; }
+.dialogue { position: fixed; inset: 0; background: rgba(0,0,0,0.3); display: none;
+  align-items: center; justify-content: center; z-index: 10; }
+.dialogue .boite { background: #fff; border-radius: 8px; padding: 16px 20px;
+  min-width: 340px; box-shadow: 0 6px 30px rgba(0,0,0,0.25); }
+.dialogue table td { padding: 3px 6px; }
+.dialogue input[type=text] { width: 80px; font: inherit; padding: 2px 4px; }
+.erreur { color: #c62828; }
+@media (max-width: 900px) {
+  #app { flex-direction: column; height: auto; }
+  #principal { height: 75vh; }
+  #panneau { width: 100%; border-left: none; border-top: 1px solid #d5d9df; }
+}
+.haut { display: flex; justify-content: space-between; align-items: center; }
+.etiquette { font-size: 11.5px; font-weight: 600; color: #fff; background: #3b5f96;
+  border-radius: 10px; padding: 2px 9px; letter-spacing: 0.02em; }
+.filigrane { position: absolute; right: 16px; bottom: 14px; z-index: 5; pointer-events: none;
+  font-size: 13px; font-weight: 700; color: #3b5f96; background: rgba(255,255,255,0.82);
+  border: 1px solid rgba(59,95,150,0.35); border-radius: 12px; padding: 3px 11px; }
+.etape-titre { font-weight: 700; color: #3b5f96; margin: 4px 0; }
+.etape-texte { line-height: 1.5; min-height: 5.5em; }
+</style>
+
+<link rel="stylesheet" href="domaines.css">
+</head>
+<body>
+<div id="app">
+  <div id="principal">
+    <div class="zone" id="z_haut" data-mt-nom="Trains d'ondes" style="flex: 1.15"></div>
+    <div class="zone" id="z_bas" data-mt-nom="Signal et mesure" style="flex: 1"></div>
+  </div>
+  <div id="panneau"></div>
+</div>
+<script src="neon.js"></script>
+<script>
+"use strict";
+// ---------------------------------------------------------------- DOM
+function el(tag, attrs, parent) {
+  const e = document.createElement(tag);
+  if (attrs) {
+    for (const k in attrs) {
+      const v = attrs[k];
+      if (k === "text") e.textContent = v;
+      else if (k === "html") e.innerHTML = v;
+      else if (k === "class") e.className = v;
+      else if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
+      else e.setAttribute(k, v);
+    }
+  }
+  if (parent) parent.appendChild(e);
+  return e;
+}
+
+/** Nombre écrit avec une virgule décimale. */
+function fmt(v, d) {
+  if (v === Infinity) return "∞";
+  if (v === -Infinity) return "−∞";
+  if (!isFinite(v)) return "—";
+  let s = v.toFixed(d);
+  if (/^-0(\.0*)?$/.test(s)) s = s.slice(1);
+  return s.replace(".", ",").replace("-", "−");
+}
+
+function section(parent, titre) {
+  const s = el("div", { class: "section" }, parent);
+  if (titre) el("div", { class: "titre", html: titre }, s);
+  return s;
+}
+
+/** Curseur avec boutons −/+, saisie au clavier et molette.
+    o = {label, min, max, val, pas, dec, onchange} */
+function curseur(parent, o) {
+  const ligne = el("div", { class: "curseur" }, parent);
+  const tete = el("div", { class: "tete" }, ligne);
+  el("span", { html: o.label }, tete);
+  const zone = el("span", { class: "valeur" }, tete);
+  const moins = el("button", { class: "pm", text: "−", title: "diminuer" }, zone);
+  const saisie = el("input", { type: "text", class: "saisie" }, zone);
+  const plus = el("button", { class: "pm", text: "+", title: "augmenter" }, zone);
+  const r = el("input", { type: "range", min: o.min, max: o.max, step: "any" }, ligne);
+  const dec = o.dec !== undefined ? o.dec
+    : Math.max(0, -Math.floor(Math.log10(o.pas) + 1e-9));
+  let v = o.val;
+  function borne(x) {
+    x = Math.min(Math.max(x, o.min), o.max);
+    return +(o.min + Math.round((x - o.min) / o.pas) * o.pas).toFixed(10);
+  }
+  function afficher() { r.value = v; saisie.value = fmt(v, dec); }
+  function regler(x, silencieux) {
+    x = borne(x);
+    const change = Math.abs(x - v) > 1e-12;
+    v = x;
+    afficher();
+    if (change && !silencieux && o.onchange) o.onchange(v);
+  }
+  r.addEventListener("input", () => regler(parseFloat(r.value)));
+  saisie.addEventListener("change", () => {
+    const x = parseFloat(saisie.value.replace(",", ".").replace("−", "-"));
+    if (isFinite(x)) regler(x); else afficher();
+  });
+  saisie.addEventListener("keydown", (e) => { if (e.key === "Enter") saisie.blur(); });
+  moins.addEventListener("click", () => regler(v - o.pas));
+  plus.addEventListener("click", () => regler(v + o.pas));
+  r.addEventListener("keydown", (e) => {
+    const sauts = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1,
+                    PageUp: 10, PageDown: -10 };
+    if (e.key in sauts) { e.preventDefault(); regler(v + sauts[e.key] * o.pas); }
+  });
+  ligne.addEventListener("wheel", (e) => {
+    e.preventDefault();
+    regler(v + (e.deltaY < 0 ? 1 : -1) * o.pas * (e.shiftKey ? 10 : 1));
+  }, { passive: false });
+  afficher();
+  return {
+    get: () => v,
+    set: (x, silencieux) => regler(x, silencieux),
+    ligne,
+    montrer: (b) => { ligne.style.display = b ? "" : "none"; },
+  };
+}
+
+/** Groupe de boutons radio. onchange(valeur, indice). */
+function radios(parent, titre, options, actif, onchange) {
+  const s = section(parent, titre);
+  const nom = "r" + Math.random().toString(36).slice(2);
+  const items = options.map((opt, i) => {
+    const lab = el("label", { class: "choix" }, s);
+    const inp = el("input", { type: "radio", name: nom }, lab);
+    el("span", { html: opt }, lab);
+    if (i === actif) inp.checked = true;
+    inp.addEventListener("change", () => {
+      if (inp.checked && onchange) onchange(opt, i);
+    });
+    return { inp, lab };
+  });
+  return {
+    indice: () => items.findIndex((o) => o.inp.checked),
+    valeur: () => options[items.findIndex((o) => o.inp.checked)],
+    set: (i, silencieux) => {
+      items[i].inp.checked = true;
+      if (!silencieux && onchange) onchange(options[i], i);
+    },
+    desactiver: (i, b) => {
+      items[i].inp.disabled = b;
+      items[i].lab.classList.toggle("off", b);
+    },
+    section: s,
+  };
+}
+
+/** Cases à cocher. options = [[libellé, coché], ...]. onchange(indice, état). */
+function cases(parent, titre, options, onchange) {
+  const s = section(parent, titre);
+  const items = options.map(([texte, coche], i) => {
+    const lab = el("label", { class: "choix" }, s);
+    const inp = el("input", { type: "checkbox" }, lab);
+    inp.checked = coche;
+    el("span", { html: texte }, lab);
+    inp.addEventListener("change", () => onchange && onchange(i, inp.checked));
+    return inp;
+  });
+  return {
+    get: (i) => items[i].checked,
+    set: (i, b, silencieux) => {
+      items[i].checked = b;
+      if (!silencieux && onchange) onchange(i, b);
+    },
+    section: s,
+  };
+}
+
+function boutons(parent) { return el("div", { class: "boutons" }, parent); }
+function bouton(parent, texte, onclick) {
+  return el("button", { class: "b", html: texte, onclick }, parent);
+}
+
+/** En-tête du panneau de commandes. */
+function entete(panneau, titre) {
+  const haut = el("div", { class: "haut" }, panneau);
+  el("a", { class: "retour", href: "cours.html", text: "← Cours" }, haut);
+  el("span", { class: "etiquette", text: "MP* Malherbe" }, haut);
+  // filigrane visible en permanence sur la zone de simulation
+  const principal = document.getElementById("principal");
+  if (principal) el("div", { class: "filigrane", text: "MP* Malherbe" }, principal);
+  el("h1", { html: titre }, panneau);
+}
+
+// ---------------------------------------------------------------- canvas
+/** Canvas qui remplit son conteneur et se redessine quand il change de taille. */
+function canevas(conteneur, dessiner) {
+  const cv = el("canvas", null, conteneur);
+  const ctx = cv.getContext("2d");
+  const obj = { cv, ctx, w: 1, h: 1, dessiner };
+  function taille() {
+    const r = conteneur.getBoundingClientRect();
+    const dpr = window.devicePixelRatio || 1;
+    obj.w = Math.max(10, Math.floor(r.width));
+    obj.h = Math.max(10, Math.floor(r.height));
+    cv.width = Math.round(obj.w * dpr);
+    cv.height = Math.round(obj.h * dpr);
+    cv.style.width = obj.w + "px";
+    cv.style.height = obj.h + "px";
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    if (obj.dessiner) obj.dessiner(obj);
+  }
+  obj.effacer = (fond) => {
+    if (fond && fond !== "#fff") { ctx.fillStyle = nc(fond); ctx.fillRect(0, 0, obj.w, obj.h); }
+    else fondNuit(obj);
+  };
+  neonInscrire(obj);
+  new ResizeObserver(taille).observe(conteneur);
+  taille();
+  return obj;
+}
+
+/** Graduations « rondes » entre a et b (environ n intervalles). */
+function graduations(a, b, n) {
+  const brut = Math.abs(b - a) / Math.max(n, 1);
+  const mag = Math.pow(10, Math.floor(Math.log10(brut)));
+  const r = brut / mag;
+  const pas = (r < 1.5 ? 1 : r < 3 ? 2 : r < 7 ? 5 : 10) * mag;
+  const dec = Math.max(0, -Math.floor(Math.log10(pas) + 1e-9));
+  const vals = [];
+  const lo = Math.min(a, b), hi = Math.max(a, b);
+  for (let v = Math.ceil(lo / pas - 1e-9) * pas; v <= hi + pas * 1e-9; v += pas) {
+    vals.push(Math.abs(v) < pas * 1e-9 ? 0 : v);
+  }
+  return { vals, dec, pas };
+}
+
+/** Dessine un repère gradué dans le cadre {x, y, w, h} et renvoie les
+    fonctions de passage X(u), Y(v) (et inverses). */
+function repere(ctx, cadre, xmin, xmax, ymin, ymax, o) {
+  o = o || {};
+  const { x, y, w, h } = cadre;
+  const R = {
+    cadre, xmin, xmax, ymin, ymax,
+    X: (u) => x + (u - xmin) / (xmax - xmin) * w,
+    Y: (v) => y + h - (v - ymin) / (ymax - ymin) * h,
+    invX: (px) => xmin + (px - x) / w * (xmax - xmin),
+    invY: (py) => ymin + (y + h - py) / h * (ymax - ymin),
+  };
+  ctx.save();
+  ctx.fillStyle = o.fond ? nc(o.fond) : (NEON_SOMBRE ? "rgba(4,8,26,0.55)" : "#fff");
+  ctx.fillRect(x, y, w, h);
+  const gx = graduations(xmin, xmax, o.nx || Math.max(2, w / 85));
+  const gy = graduations(ymin, ymax, o.ny || Math.max(2, h / 45));
+  ctx.lineWidth = 1;
+  if (o.grille !== false) {
+    ctx.strokeStyle = nc("#e6e8eb");
+    ctx.beginPath();
+    for (const v of gx.vals) { const p = Math.round(R.X(v)) + 0.5; ctx.moveTo(p, y); ctx.lineTo(p, y + h); }
+    for (const v of gy.vals) { const p = Math.round(R.Y(v)) + 0.5; ctx.moveTo(x, p); ctx.lineTo(x + w, p); }
+    ctx.stroke();
+  }
+  if (o.zero && ymin < 0 && ymax > 0) {
+    ctx.strokeStyle = nc("#999");
+    ctx.beginPath(); ctx.moveTo(x, R.Y(0)); ctx.lineTo(x + w, R.Y(0)); ctx.stroke();
+  }
+  ctx.strokeStyle = nc("#666");
+  ctx.strokeRect(x + 0.5, y + 0.5, w, h);
+  ctx.fillStyle = nc("#333");
+  ctx.font = "11px system-ui, sans-serif";
+  if (o.etiquettesX !== false) {
+    ctx.textAlign = "center"; ctx.textBaseline = "top";
+    for (const v of gx.vals) ctx.fillText(fmt(v, gx.dec), R.X(v), y + h + 3);
+  }
+  if (o.etiquettesY !== false) {
+    ctx.textAlign = "right"; ctx.textBaseline = "middle";
+    for (const v of gy.vals) ctx.fillText(fmt(v, gy.dec), x - 4, R.Y(v));
+  }
+  ctx.font = "12px system-ui, sans-serif";
+  if (o.xlabel) {
+    ctx.textAlign = "center"; ctx.textBaseline = "top";
+    ctx.fillText(o.xlabel, x + w / 2, y + h + 18);
+  }
+  if (o.ylabel) {
+    ctx.save();
+    ctx.translate(x - (o.decY || 38), y + h / 2);
+    ctx.rotate(-Math.PI / 2);
+    ctx.textAlign = "center"; ctx.textBaseline = "bottom";
+    ctx.fillText(o.ylabel, 0, 0);
+    ctx.restore();
+  }
+  if (o.titre) {
+    ctx.font = "bold 12.5px system-ui, sans-serif";
+    ctx.textAlign = "center"; ctx.textBaseline = "bottom";
+    ctx.fillText(o.titre, x + w / 2, y - 5);
+  }
+  ctx.restore();
+  return R;
+}
+
+/** Restreint le dessin au cadre du repère. */
+function clipper(ctx, R) {
+  const c = R.cadre;
+  ctx.beginPath();
+  ctx.rect(c.x, c.y, c.w, c.h);
+  ctx.clip();
+}
+
+/** Courbe y(x); les valeurs non finies interrompent le tracé. */
+/** Courbe y(x); les valeurs non finies interrompent le tracé (néon en thème sombre). */
+function courbe(ctx, R, xs, ys, couleur, lw, tirets) {
+  const chemin = new Path2D();
+  let leve = true;
+  for (let i = 0; i < xs.length; i++) {
+    const yv = ys[i];
+    if (!isFinite(yv) || !isFinite(xs[i])) { leve = true; continue; }
+    const px = R.X(xs[i]), py = Math.max(-1e5, Math.min(1e5, R.Y(yv)));
+    if (leve) { chemin.moveTo(px, py); leve = false; } else chemin.lineTo(px, py);
+  }
+  ctx.save();
+  clipper(ctx, R);
+  if (tirets) ctx.setLineDash(tirets);
+  const n = rgbNeon(couleur);
+  if (n) traitNeon(ctx, chemin, n[0], lw || 1.5, n[1] * (tirets ? 0.75 : 1));
+  else { ctx.strokeStyle = nc(couleur); ctx.lineWidth = lw || 1.5; ctx.lineJoin = "round"; ctx.stroke(chemin); }
+  ctx.restore();
+}
+
+/** Flèche entre deux points (coordonnées écran). */
+/** Flèche entre deux points (coordonnées écran); lumineuse en thème sombre. */
+function fleche(ctx, x0, y0, x1, y1, couleur, lw, tete) {
+  const n = rgbNeon(couleur);
+  if (n) { flecheNeon(ctx, x0, y0, x1, y1, n[0], lw || 2, tete || 10, n[1]); return; }
+  const dx = x1 - x0, dy = y1 - y0, L = Math.hypot(dx, dy);
+  ctx.save();
+  ctx.strokeStyle = nc(couleur); ctx.fillStyle = nc(couleur);
+  ctx.lineWidth = lw || 2; ctx.lineCap = "round";
+  if (L < 0.5) { ctx.restore(); return; }
+  const t = Math.min(tete || 10, 0.45 * L);
+  const ux = dx / L, uy = dy / L;
+  ctx.beginPath();
+  ctx.moveTo(x0, y0);
+  ctx.lineTo(x1 - ux * t * 0.8, y1 - uy * t * 0.8);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(x1, y1);
+  ctx.lineTo(x1 - ux * t - uy * t * 0.45, y1 - uy * t + ux * t * 0.45);
+  ctx.lineTo(x1 - ux * t + uy * t * 0.45, y1 - uy * t - ux * t * 0.45);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+}
+
+/** Légende: items = [[texte, couleur, tirets|"point"|"bande"], ...]. */
+function legende(ctx, x, y, items, o) {
+  o = o || {};
+  ctx.save();
+  ctx.font = (o.taille || 11.5) + "px system-ui, sans-serif";
+  const larg = Math.max(...items.map((it) => ctx.measureText(it[0]).width)) + 36;
+  const h = items.length * 17 + 8;
+  if (o.droite) x -= larg;
+  ctx.fillStyle = nc("rgba(255,255,255,0.88)");
+  ctx.strokeStyle = nc("#ccc");
+  ctx.fillRect(x, y, larg, h);
+  ctx.strokeRect(x + 0.5, y + 0.5, larg, h);
+  items.forEach(([texte, couleur, style], i) => {
+    const yy = y + 12 + 17 * i;
+    ctx.strokeStyle = nc(couleur); ctx.fillStyle = nc(couleur);
+    ctx.lineWidth = 2;
+    if (style === "point") {
+      ctx.beginPath(); ctx.arc(x + 17, yy, 4, 0, 2 * Math.PI); ctx.fill();
+    } else if (style === "bande") {
+      ctx.globalAlpha = 0.35; ctx.fillRect(x + 6, yy - 5, 22, 10); ctx.globalAlpha = 1;
+    } else {
+      ctx.setLineDash(style || []);
+      ctx.beginPath(); ctx.moveTo(x + 6, yy); ctx.lineTo(x + 28, yy); ctx.stroke();
+      ctx.setLineDash([]);
+    }
+    ctx.fillStyle = nc("#222");
+    ctx.textBaseline = "middle";
+    ctx.fillText(texte, x + 33, yy);
+  });
+  ctx.restore();
+}
+
+function texte(ctx, s, x, y, o) {
+  o = o || {};
+  ctx.save();
+  ctx.font = (o.gras ? "bold " : "") + (o.taille || 12) + "px system-ui, sans-serif";
+  ctx.fillStyle = nc(o.couleur || "#222");
+  ctx.textAlign = o.align || "left";
+  ctx.textBaseline = o.base || "alphabetic";
+  ctx.fillText(s, x, y);
+  ctx.restore();
+}
+
+// ---------------------------------------------------------------- animation
+/** Boucle d'animation: pas(dt en s) appelée à chaque image. */
+function boucle(pas) {
+  let t0 = null;
+  function image(t) {
+    const dt = t0 === null ? 0 : Math.min(0.1, (t - t0) / 1000);
+    t0 = t;
+    pas(dt);
+    requestAnimationFrame(image);
+  }
+  requestAnimationFrame(image);
+}
+
+
+// ---------------------------------------------------------------- outils communs (applets 2026-12)
+function point(ctx, P, n, coul, dx, dy, r) {
+  const q = rgbNeon(coul);
+  if (q) pointNeon(ctx, P[0], P[1], (r || 4) * 3, q[0], 0.9);
+  ctx.save(); ctx.fillStyle = nc(coul); ctx.beginPath(); ctx.arc(P[0], P[1], r || 4, 0, 2 * Math.PI); ctx.fill(); ctx.restore();
+  if (n) texte(ctx, n, P[0] + (dx || 6), P[1] + (dy || -6), { couleur: coul, gras: true });
+}
+/** Symbole de courant: sortant (⊙) si s > 0, entrant (⊗) sinon. */
+function symboleCourant(ctx, x, y, r, s, coul) {
+  ctx.save(); ctx.strokeStyle = nc(coul); ctx.fillStyle = nc(coul); ctx.lineWidth = Math.max(1, r / 4);
+  ctx.beginPath(); ctx.arc(x, y, r, 0, 2 * Math.PI); ctx.stroke();
+  if (s > 0) { ctx.beginPath(); ctx.arc(x, y, r * 0.28, 0, 2 * Math.PI); ctx.fill(); }
+  else { const k = r * 0.62; ctx.beginPath(); ctx.moveTo(x - k, y - k); ctx.lineTo(x + k, y + k); ctx.moveTo(x + k, y - k); ctx.lineTo(x - k, y + k); ctx.stroke(); }
+  ctx.restore();
+}
+/** Raisonnement pas à pas: liste d'étapes {t, x}, boutons Précédent / Suivant / Tout enchaîner. */
+function Etapes(parent, liste, surChange) {
+  const s = section(parent, "Raisonnement pas à pas");
+  const titre = el("div", { class: "etape-titre" }, s);
+  const txt = el("div", { class: "info etape-texte" }, s);
+  const b = boutons(s);
+  const E = { i: 0, auto: false, t: 0 };
+  const bp = bouton(b, "◀ Précédent", () => aller(E.i - 1));
+  const bs = bouton(b, "Suivant ▶", () => aller(E.i + 1));
+  const ba = bouton(b, "Tout enchaîner", () => { E.auto = !E.auto; if (E.auto && E.i >= liste.length - 1) aller(0); E.t = 0; maj(); });
+  function maj() {
+    titre.innerHTML = `Étape ${E.i + 1}/${liste.length}: ${liste[E.i].t}`;
+    txt.innerHTML = liste[E.i].x;
+    bp.disabled = E.i === 0; bs.disabled = E.i === liste.length - 1;
+    ba.innerHTML = E.auto ? "❚❚ Arrêter" : "Tout enchaîner"; ba.classList.toggle("actif", E.auto);
+  }
+  function aller(i) { E.i = Math.max(0, Math.min(liste.length - 1, i)); E.t = 0; maj(); if (surChange) surChange(E.i); }
+  E.avancer = (dt) => { if (!E.auto) return; E.t += dt; if (E.t > (liste[E.i].d || 7)) { if (E.i < liste.length - 1) aller(E.i + 1); else { E.auto = false; maj(); } } };
+  E.aller = aller;
+  maj();
+  return E;
+}
+
+// ====================================================================== applet
+/* Trains d'ondes (modèle de la sinusoïde tronquée).
+   Unités d'illustration: λ = 1, T = 1, c = 1. Un train dure τc = N T et s'étend sur ℓc = c τc = N λ.
+   Un atome a émet des trains successifs (créneaux de durée τc, décalés de o_a), chacun avec une phase
+   aléatoire; la vibration émise à l'instant u vaut cos(2π u + φ_k) si le créneau k est émis.
+   Au point x et à l'instant t, l'onde vaut s(x, t) = f(t − x/c).
+   Volets: 0 émission par les atomes, 1 espace et temps, 2 spectre, 3 interférences et retard. */
+const C0 = 2.998e8;
+const SOURCES = [
+  { nom: "Laser He-Ne de TP", lam: 633e-9, tc: 0.67e-9, N: 60, det: "plusieurs modes, Δν ≈ 1,5 GHz" },
+  { nom: "Lampe spectrale (sodium)", lam: 589e-9, tc: 1e-11, N: 40, det: "raie élargie par les chocs et l'effet Doppler" },
+  { nom: "LED rouge", lam: 630e-9, tc: 6.6e-14, N: 32, det: "Δλ ≈ 20 nm" },
+  { nom: "Lumière blanche", lam: 550e-9, tc: 3e-15, N: 2, det: "Δλ ≈ 300 nm, tout le visible" },
+];
+const etat = { volet: 0, src: -1, N: 8, nat: 1, p: 1, vit: 5, t: 40, lecture: true, delta: 3, suite: false, M: 8,
+  seed: 1, pret: false };
+const PAL = ["#1565c0", "#c62828", "#2e7d32", "#ef6c00", "#6a1b9a", "#00838f", "#ad1457", "#6d4c41"];
+const C_TOT = "#37474f", C_ENV = "#c62828", C_COH = "#2e7d32";
+
+// ---------------------------------------------------------------- modèle
+function h(a, k, s) {          // nombre pseudo-aléatoire reproductible dans [0, 1)
+  let x = Math.imul(a + 1 + 31 * etat.seed, 374761393) ^ Math.imul(k | 0, 668265263) ^ Math.imul(s + 7, -2048144789);
+  x = Math.imul(x ^ (x >>> 13), 1274126177); x ^= x >>> 16;
+  x = Math.imul(x ^ (x >>> 15), 2246822519 | 0); x ^= x >>> 13;
+  return (x >>> 0) / 4294967296;
+}
+/** Vibration émise par l'atome a à l'instant u (en périodes). */
+function emis(a, u, avecTrous) {
+  const N = etat.N, o = a ? h(a, 0, 9) * N : 0;
+  const k = Math.floor((u - o) / N);
+  const on = !avecTrous || etat.p >= 0.999 || h(a, k, 1) < etat.p;
+  const ph = 2 * Math.PI * h(a, k, 2);
+  return { a, k, on, ph, v: on ? Math.cos(2 * Math.PI * u + ph) : 0 };
+}
+const couleurTrain = (a, k) => PAL[(((k % 8) + 8) % 8 + 3 * a) % 8];
+const Lfen = () => Math.max(3.3 * etat.N, 20);
+
+// ---------------------------------------------------------------- outils de tracé
+/** Tracé d'une vibration par morceaux colorés: f(x) → {v, cle, coul} ; y = off + sc v. */
+function traceMorceaux(ctx, R, xa, xb, f, off, sc, lw) {
+  const n = Math.min(4000, Math.max(500, Math.ceil(Math.abs(xb - xa) * 18)));
+  let xs = [], ys = [], cle = null, coul = null, prec = null;
+  const vider = () => { if (xs.length > 1) courbe(ctx, R, xs, ys, coul, coul === "#9aa7b8" ? 1.2 : lw || 2); };
+  for (let i = 0; i <= n; i++) {
+    const x = xa + (xb - xa) * i / n, r = f(x), y = off + sc * r.v;
+    if (r.cle !== cle) {
+      vider(); xs = prec ? [prec[0]] : []; ys = prec ? [prec[1]] : []; cle = r.cle; coul = r.coul;
+    }
+    xs.push(x); ys.push(y); prec = [x, y];
+  }
+  vider();
+}
+/** Cote horizontale entre les abscisses écran xa et xb, à la hauteur y. */
+function cote(ctx, xa, xb, y, lab, coul, dessous) {
+  if (Math.abs(xb - xa) < 4) return;
+  ctx.save();
+  ctx.strokeStyle = nc(coul); ctx.lineWidth = 1.2;
+  ctx.beginPath(); ctx.moveTo(xa, y - 6); ctx.lineTo(xa, y + 6); ctx.moveTo(xb, y - 6); ctx.lineTo(xb, y + 6); ctx.stroke();
+  ctx.restore();
+  const m = (xa + xb) / 2;
+  fleche(ctx, m, y, xa, y, coul, 1.5, 8); fleche(ctx, m, y, xb, y, coul, 1.5, 8);
+  texte(ctx, lab, m, dessous ? y + 6 : y - 5, { couleur: coul, gras: true, align: "center", base: dessous ? "top" : "alphabetic", taille: 12.5 });
+}
+function vline(ctx, R, x, coul, tirets) {
+  ctx.save(); ctx.strokeStyle = nc(coul); ctx.lineWidth = 1.3; if (tirets) ctx.setLineDash(tirets);
+  ctx.beginPath(); ctx.moveTo(R.X(x), R.cadre.y); ctx.lineTo(R.X(x), R.cadre.y + R.cadre.h); ctx.stroke(); ctx.restore();
+}
+/** Écritures numériques. */
+const SUP = { "-": "⁻", "0": "⁰", "1": "¹", "2": "²", "3": "³", "4": "⁴", "5": "⁵", "6": "⁶", "7": "⁷", "8": "⁸", "9": "⁹" };
+function sci(v, d) {
+  if (v === 0) return "0";
+  const e = Math.floor(Math.log10(Math.abs(v))), m = v / Math.pow(10, e);
+  const ms = String(+m.toFixed(d === undefined ? 1 : d)).replace(".", ",");
+  if (e === 0) return ms;
+  return (ms === "1" ? "" : ms + "×") + "10" + String(e).split("").map((c) => SUP[c]).join("");
+}
+function longueur(L) {
+  const p = (v) => String(+v.toPrecision(2)).replace(".", ",");
+  return L >= 1 ? p(L) + " m" : L >= 1e-2 ? p(L * 100) + " cm" : L >= 1e-3 ? p(L * 1e3) + " mm" : L >= 1e-6 ? p(L * 1e6) + " μm" : p(L * 1e9) + " nm";
+}
+function infoSource() {
+  const S = SOURCES[etat.src];
+  if (!S) return "Source libre: N = " + etat.N + " oscillations par train.";
+  const lc = C0 * S.tc, Nr = lc / S.lam, dl = S.lam * S.lam / lc;
+  return `<b>${S.nom}</b> (${S.det}): λ = ${Math.round(S.lam * 1e9)} nm, τ<sub>c</sub> ≈ ${sci(S.tc)} s, ` +
+    `<b>ℓ<sub>c</sub> = c τ<sub>c</sub> ≈ ${longueur(lc)}</b>, Δν ≈ 1/τ<sub>c</sub> ≈ ${sci(1 / S.tc)} Hz, Δλ = λ²/ℓ<sub>c</sub> ≈ ${longueur(dl)}` +
+    `<br>Nombre d'oscillations par train: ℓ<sub>c</sub>/λ ≈ ${Nr < 100 ? Math.round(Nr) : sci(Nr)}` +
+    (Math.abs(Nr - etat.N) / Nr > 0.3 ? ` (dessin: N = ${etat.N}, il est impossible d'en tracer autant)` : ` (dessin: N = ${etat.N})`);
+}
+
+// ---------------------------------------------------------------- volet 0: émission par les atomes
+function haut0(o) {
+  const ctx = o.ctx, n = etat.nat, L = Lfen(), t = etat.t;
+  const lignes = n > 1 ? n + 1 : 1;
+  const R = repere(ctx, { x: 112, y: n > 1 ? 54 : 30, w: o.w - 150, h: o.h - (n > 1 ? 96 : 72) }, 0, L, 0, 3 * lignes,
+    { xlabel: "x / λ (le récepteur P est à droite)", etiquettesY: false, grille: false, ny: 1,
+      titre: n > 1 ? null : "Trains successifs émis par un atome: une nouvelle phase à chaque train" });
+  if (n > 1) texte(ctx, "Chaque atome émet ses propres trains, la vibration en un point est leur somme", R.cadre.x + R.cadre.w / 2, 22, { align: "center", gras: true, taille: 12.5, couleur: "#333" });
+  // lampe
+  ctx.save(); ctx.fillStyle = nc("rgba(255,213,79,0.18)"); ctx.strokeStyle = nc("#b08900"); ctx.lineWidth = 1.5;
+  ctx.beginPath(); ctx.roundRect(14, R.cadre.y, 82, R.cadre.h, 12); ctx.fill(); ctx.stroke(); ctx.restore();
+  texte(ctx, "lampe", 55, R.cadre.y + R.cadre.h + 16, { align: "center", couleur: "#8a6d00", gras: true });
+  for (let a = 0; a < lignes; a++) {
+    const off = 3 * (lignes - a) - 1.5, somme = n > 1 && a === n;
+    if (somme) {
+      const sc = 1 / Math.sqrt(n);
+      ctx.save(); ctx.fillStyle = nc("rgba(120,144,156,0.10)"); ctx.fillRect(R.cadre.x, R.Y(off + 1.5), R.cadre.w, R.Y(off - 1.5) - R.Y(off + 1.5)); ctx.restore();
+      traceMorceaux(ctx, R, 0, L, (x) => { let s = 0; for (let b = 0; b < n; b++) s += emis(b, t - x, true).v; return { v: Math.max(-1.4, Math.min(1.4, s * sc)), cle: 0, coul: C_TOT }; }, off, 1, 1.8);
+      texte(ctx, "somme (÷√" + n + ")", R.cadre.x + 5, R.Y(off + 1.15), { couleur: "#555", taille: 11 });
+      continue;
+    }
+    traceMorceaux(ctx, R, 0, L, (x) => { const r = emis(a, t - x, true); return { v: r.v, cle: r.on ? r.k : "off" + r.k, coul: r.on ? couleurTrain(a, r.k) : "#9aa7b8" }; }, off, 1.1, 2);
+    // l'atome dans la lampe
+    const r = emis(a, t, true), ya = R.Y(off), xa = 72;
+    if (n > 1) texte(ctx, "atome " + (a + 1), xa - 17, ya - 13, { couleur: "#8a6d00", taille: 11, align: "center" });
+    if (r.on) { pointNeonLocal(ctx, xa, ya, couleurTrain(a, r.k), 7); fleche(ctx, xa + 10, ya, 104, ya, couleurTrain(a, r.k), 1.6, 7); }
+    else { ctx.save(); ctx.fillStyle = nc("#9aa7b8"); ctx.beginPath(); ctx.arc(xa, ya, 5, 0, 2 * Math.PI); ctx.fill(); ctx.restore(); }
+  }
+  // cote ℓc sur un train complet de l'atome 1
+  const off0 = 3 * lignes - 1.5, k = Math.floor(t / etat.N) - 1;
+  const xd = t - (k + 1) * etat.N, xf = t - k * etat.N;
+  if (xf <= L) cote(ctx, R.X(xd), R.X(xf), R.cadre.y - 10, "ℓc = c τc", "#b71c1c");
+  // récepteur P
+  texte(ctx, "P", R.cadre.x + R.cadre.w + 8, R.Y(lignes === 1 ? 1.5 : 1.5) + 4, { gras: true, couleur: "#333" });
+  return R;
+}
+function pointNeonLocal(ctx, x, y, coul, r) {
+  ctx.save(); ctx.fillStyle = nc(coul); ctx.shadowColor = nc(coul); ctx.shadowBlur = 14;
+  ctx.beginPath(); ctx.arc(x, y, r, 0, 2 * Math.PI); ctx.fill(); ctx.restore();
+}
+function enregistrement(o, f, titre, avecCote) {    // s(xP, t') pour t' ∈ [t − Tw, t]
+  const ctx = o.ctx, t = etat.t, Tw = Lfen();
+  const R = repere(ctx, { x: 62, y: 28, w: o.w - 100, h: o.h - 70 }, t - Tw, t, -1.6, 1.6,
+    { xlabel: "t / T (instant d'observation en P)", ylabel: "s(P, t)", titre, zero: true });
+  f(R, t - Tw, t);
+  if (avecCote) {
+    const N = etat.N, xP = avecCote.xP;           // créneaux d'arrivée en P: t' − xP ∈ [kN, (k+1)N)
+    const k = Math.floor((t - xP) / N) - 1, ta = xP + k * N, tb = ta + N;
+    if (ta >= t - Tw) cote(ctx, R.X(ta), R.X(tb), R.Y(1.35), "τc = ℓc / c", "#b71c1c");
+  }
+  return R;
+}
+function bas0(o) {
+  const n = etat.nat, L = Lfen();
+  if (n === 1) {
+    enregistrement(o, (R, ta, tb) => traceMorceaux(o.ctx, R, ta, tb, (tp) => { const r = emis(0, tp - L, true); return { v: r.v, cle: r.on ? r.k : "off" + r.k, coul: r.on ? couleurTrain(0, r.k) : "#9aa7b8" }; }, 0, 1, 2),
+      "Vibration reçue en P: sauts de phase aléatoires toutes les τc", { xP: L });
+    return;
+  }
+  const sc = 1 / Math.sqrt(n);
+  enregistrement(o, (R, ta, tb) => {
+    const xs = [], ys = [], env = [];
+    const m = Math.min(4000, Math.ceil((tb - ta) * 18));
+    for (let i = 0; i <= m; i++) {
+      const tp = ta + (tb - ta) * i / m; let s = 0, re = 0, im = 0;
+      for (let b = 0; b < n; b++) { const r = emis(b, tp - L, true); s += r.v; if (r.on) { re += Math.cos(r.ph); im += Math.sin(r.ph); } }
+      xs.push(tp); ys.push(s * sc); env.push(Math.hypot(re, im) * sc);
+    }
+    courbe(o.ctx, R, xs, ys, C_TOT, 1.6);
+    courbe(o.ctx, R, xs, env, C_ENV, 1.6, [5, 4]); courbe(o.ctx, R, xs, env.map((v) => -v), C_ENV, 1.6, [5, 4]);
+    legende(o.ctx, R.cadre.x + R.cadre.w - 6, R.cadre.y + 6, [["somme des " + n + " atomes (÷√" + n + ")", C_TOT], ["amplitude", C_ENV, [5, 4]]], { droite: true });
+  }, "Vibration reçue en P: quasi sinusoïdale, amplitude et phase changent sur une durée ~ τc", null);
+}
+
+// ---------------------------------------------------------------- volet 1: espace et temps
+const xP1 = () => 0.72 * Lfen();
+function haut1(o) {
+  const ctx = o.ctx, L = Lfen(), t = etat.t, N = etat.N;
+  const R = repere(ctx, { x: 62, y: 30, w: o.w - 100, h: o.h - 72 }, 0, L, -1.7, 1.7,
+    { xlabel: "x / λ", ylabel: "s(x, t₀)", zero: true, titre: "Photographie de l'onde à l'instant t₀ = " + fmt(t, 1) + " T" });
+  traceMorceaux(ctx, R, 0, L, (x) => { const r = emis(0, t - x, false); return { v: r.v, cle: r.k, coul: couleurTrain(0, r.k) }; }, 0, 1, 2.2);
+  const k = Math.floor(t / N) - 1, xd = t - (k + 1) * N, xf = t - k * N;
+  if (xf <= L && xd >= 0) {
+    cote(ctx, R.X(xd), R.X(xf), R.Y(1.38), "ℓc = c τc = " + N + " λ", "#b71c1c");
+    vline(ctx, R, xd, "#b71c1c", [3, 4]); vline(ctx, R, xf, "#b71c1c", [3, 4]);
+  }
+  vline(ctx, R, xP1(), "#333", [6, 4]);
+  texte(ctx, "P", R.X(xP1()) + 5, R.cadre.y + 14, { gras: true });
+  fleche(ctx, R.X(L) - 70, R.Y(-1.45), R.X(L) - 12, R.Y(-1.45), "#333", 1.6, 8);
+  texte(ctx, "propagation à c", R.X(L) - 74, R.Y(-1.45) + 4, { align: "right", couleur: "#333", taille: 11 });
+}
+function bas1(o) {
+  const xP = xP1();
+  const R = enregistrement(o, (R, ta, tb) => traceMorceaux(o.ctx, R, ta, tb, (tp) => { const r = emis(0, tp - xP, false); return { v: r.v, cle: r.k, coul: couleurTrain(0, r.k) }; }, 0, 1, 2.2),
+    "Enregistrement en P: le même motif, parcouru dans le temps (durée d'un train τc)", { xP });
+  vline(o.ctx, R, etat.t, "#333", [6, 4]);
+  texte(o.ctx, "t₀", R.X(etat.t) - 4, R.cadre.y + 14, { gras: true, align: "right" });
+}
+
+// ---------------------------------------------------------------- volet 2: spectre
+function haut2(o) {
+  const ctx = o.ctx, N = etat.N;
+  if (!etat.suite) {
+    const R = repere(ctx, { x: 62, y: 30, w: o.w - 100, h: o.h - 72 }, -0.6 * N, 1.6 * N, -1.6, 1.6,
+      { xlabel: "t / T", ylabel: "s(t)", zero: true, titre: "Un train: sinusoïde de période T tronquée à la durée τc = N T" });
+    traceMorceaux(ctx, R, -0.6 * N, 1.6 * N, (u) => { const on = u >= 0 && u < N; return { v: on ? Math.cos(2 * Math.PI * u) : 0, cle: on ? 1 : u < 0 ? 0 : 2, coul: on ? PAL[0] : "#9aa7b8" }; }, 0, 1, 2);
+    cote(ctx, R.X(0), R.X(N), R.Y(1.35), "τc = " + N + " T", "#b71c1c");
+    return;
+  }
+  const M = etat.M, D = M * N;
+  const R = repere(ctx, { x: 62, y: 30, w: o.w - 100, h: o.h - 72 }, 0, D, -1.6, 1.6,
+    { xlabel: "t / T", ylabel: "s(t)", zero: true, titre: "Une suite de " + M + " trains de phases aléatoires" });
+  traceMorceaux(ctx, R, 0, D, (u) => { const r = emis(0, u, false); return { v: r.v, cle: r.k, coul: couleurTrain(0, r.k) }; }, 0, 1, 1.8);
+  cote(ctx, R.X(0), R.X(N), R.Y(1.35), "τc", "#b71c1c");
+}
+function bas2(o) {
+  const ctx = o.ctx, N = etat.N;
+  const lo = Math.max(0, 1 - 5 / N), hi = 1 + 5 / N;
+  const R = repere(ctx, { x: 62, y: 28, w: o.w - 100, h: o.h - 70 }, lo, hi, 0, 1.18,
+    { xlabel: "ν / ν₀ (ν₀ = 1/T)", ylabel: "densité spectrale (normée)", titre: "Spectre: raie centrée sur ν₀, de largeur Δν ≈ 1/τc" });
+  const m = 900, xs = [], ys = [], yb = [];
+  for (let i = 0; i <= m; i++) {
+    const nu = lo + (hi - lo) * i / m, a = Math.PI * (nu - 1) * N;
+    const s1 = a === 0 ? 1 : Math.sin(a) / a;
+    xs.push(nu); ys.push(s1 * s1);
+    if (etat.suite) {           // |Σ e^{i(φk − 2π ν k τc)}|² / M
+      let re = 0, im = 0;
+      for (let k = 0; k < etat.M; k++) { const p = 2 * Math.PI * h(0, k, 2) - 2 * Math.PI * nu * k * N; re += Math.cos(p); im += Math.sin(p); }
+      yb.push(Math.min(1.17, s1 * s1 * (re * re + im * im) / etat.M / 2.2));
+    }
+  }
+  if (etat.suite) courbe(ctx, R, xs, yb, "#90a4ae", 1.2);
+  courbe(ctx, R, xs, ys, PAL[0], 2.4);
+  const ya = R.Y(0.5);
+  cote(ctx, R.X(1 - 0.5 / N), R.X(1 + 0.5 / N), ya, "Δν ≈ 1/τc", "#b71c1c");
+  vline(ctx, R, 1, "#999", [3, 4]);
+  if (etat.suite) legende(ctx, R.cadre.x + R.cadre.w - 6, R.cadre.y + 6, [["spectre d'un train", PAL[0]], ["spectre de la suite (un tirage)", "#90a4ae"]], { droite: true });
+}
+
+// ---------------------------------------------------------------- volet 3: interférences et retard
+function haut3(o) {
+  const ctx = o.ctx, N = etat.N, t = etat.t, d = etat.delta, L = Math.max(Lfen(), d + 2 * N);
+  const R = repere(ctx, { x: 62, y: 30, w: o.w - 100, h: o.h - 72 }, 0, L, 0, 9.4,
+    { xlabel: "x / λ", etiquettesY: false, grille: false, ny: 1, titre: "Onde issue du bras 1 et sa copie retardée de δ = " + fmt(d, 2) + " λ (bras 2)" });
+  // bandes: même train dans les deux bras (cohérent) ou trains différents
+  const n = 800;
+  ctx.save();
+  let i0 = 0, et0 = null;
+  for (let i = 0; i <= n; i++) {
+    const x = L * (i + 0.5) / n, et = i === n ? null : Math.floor((t - x) / N) === Math.floor((t - x - d) / N);
+    if (i === n || (et0 !== null && et !== et0)) {
+      ctx.fillStyle = nc(et0 ? "rgba(46,125,50,0.15)" : "rgba(120,120,120,0.05)");
+      ctx.fillRect(R.X(L * i0 / n), R.Y(9.4), R.X(L * i / n) - R.X(L * i0 / n), R.Y(0) - R.Y(9.4));
+      i0 = i;
+    }
+    et0 = et;
+  }
+  ctx.restore();
+  traceMorceaux(ctx, R, 0, L, (x) => { const r = emis(0, t - x, false); return { v: r.v, cle: r.k, coul: couleurTrain(0, r.k) }; }, 7.5, 1.05, 2);
+  traceMorceaux(ctx, R, 0, L, (x) => { const r = emis(0, t - x - d, false); return { v: r.v, cle: r.k, coul: couleurTrain(0, r.k) }; }, 4.5, 1.05, 2);
+  traceMorceaux(ctx, R, 0, L, (x) => ({ v: (emis(0, t - x, false).v + emis(0, t - x - d, false).v) / 2, cle: 0, coul: C_TOT }), 1.5, 1.05, 1.8);
+  texte(ctx, "bras 1", R.cadre.x + 5, R.Y(8.75), { couleur: "#555", taille: 11 });
+  texte(ctx, "bras 2", R.cadre.x + 5, R.Y(5.75), { couleur: "#555", taille: 11 });
+  texte(ctx, "somme (÷2)", R.cadre.x + 5, R.Y(2.75), { couleur: "#555", taille: 11 });
+  // cotes: ℓc sur le bras 1, décalage δ entre un front du bras 1 et le même front dans le bras 2
+  const k = Math.floor(t / N) - 1, xd = t - (k + 1) * N, xf = t - k * N;
+  if (xd >= 0 && xf <= L) cote(ctx, R.X(xd), R.X(xf), R.Y(8.95), "ℓc", "#b71c1c");
+  const kk = Math.floor((t - d) / N), xb = t - d - kk * N;      // fin du train kk dans le bras 2 (son début est le plus récent)
+  const x1 = xb + d;                                              // même front dans le bras 1
+  if (d > 0.05 && xb >= 0 && x1 <= L) {
+    vline(ctx, R, xb, "#6a1b9a", [3, 4]); vline(ctx, R, x1, "#6a1b9a", [3, 4]);
+    cote(ctx, R.X(xb), R.X(x1), R.Y(6.15), "δ", "#6a1b9a");
+  }
+  legende(ctx, R.cadre.x + R.cadre.w - 6, R.Y(3.15), [["même train dans les deux bras", "#2e7d32", "bande"]], { droite: true });
+}
+function bas3(o) {
+  const ctx = o.ctx, N = etat.N, d = etat.delta, dmax = Math.max(1.5 * N, d + 2);
+  const R = repere(ctx, { x: 62, y: 28, w: o.w - 100, h: o.h - 70 }, 0, dmax, 0, 2.3,
+    { xlabel: "différence de marche δ / λ", ylabel: "I / (I₁ + I₂)", titre: "Éclairement moyen en sortie: contraste V = 1 − δ/ℓc, nul au-delà de ℓc" });
+  const m = Math.min(5000, Math.ceil(dmax * 24)), xs = [], ys = [], e1 = [], e2 = [];
+  for (let i = 0; i <= m; i++) {
+    const x = dmax * i / m, V = Math.max(0, 1 - x / N);
+    xs.push(x); ys.push(1 + V * Math.cos(2 * Math.PI * x)); e1.push(1 + V); e2.push(1 - V);
+  }
+  courbe(ctx, R, xs, e1, C_ENV, 1.4, [5, 4]); courbe(ctx, R, xs, e2, C_ENV, 1.4, [5, 4]);
+  courbe(ctx, R, xs, ys, C_COH, 1.8);
+  cote(ctx, R.X(0), R.X(N), R.Y(2.15), "ℓc", "#b71c1c");
+  vline(ctx, R, N, "#b71c1c", [3, 4]);
+  vline(ctx, R, d, "#6a1b9a", [6, 4]);
+  const V = Math.max(0, 1 - d / N);
+  ctx.save(); ctx.fillStyle = nc("#6a1b9a"); ctx.beginPath(); ctx.arc(R.X(d), R.Y(1 + V * Math.cos(2 * Math.PI * d)), 5, 0, 2 * Math.PI); ctx.fill(); ctx.restore();
+}
+
+// ---------------------------------------------------------------- interface
+const panneau = document.getElementById("panneau");
+entete(panneau, "Trains d'ondes");
+function dessinerHaut(o) { if (!etat.pret) return; o.effacer(); [haut0, haut1, haut2, haut3][etat.volet](o); }
+function dessinerBas(o) { if (!etat.pret) return; o.effacer(); [bas0, bas1, bas2, bas3][etat.volet](o); }
+const cvH = canevas(document.getElementById("z_haut"), dessinerHaut);
+const cvB = canevas(document.getElementById("z_bas"), dessinerBas);
+radios(panneau, "Volet", ["Émission par les atomes", "Espace et temps", "Lien avec le spectre", "Interférences et retard"], 0, (_, i) => { etat.volet = i; maj(); });
+
+const sS = section(panneau, "Source");
+const lS = el("label", { class: "choix" }, sS); el("span", { text: "Exemple:" }, lS);
+const selS = el("select", null, lS);
+SOURCES.forEach((S, i) => el("option", { value: i, text: S.nom }, selS)); el("option", { value: -1, text: "réglage libre" }, selS);
+selS.value = etat.src;
+selS.addEventListener("change", () => { etat.src = +selS.value; const S = SOURCES[etat.src]; if (S) cN.set(S.N, true), etat.N = S.N; caler(); maj(); });
+const cN = curseur(sS, { label: "N = τ<sub>c</sub>/T = ℓ<sub>c</sub>/λ (oscillations par train, dessin)", min: 2, max: 60, val: etat.N, pas: 1, dec: 0,
+  onchange: (v) => { etat.N = v; caler(); maj(); } });
+
+const sA = section(panneau, "Animation");
+const cV = curseur(sA, { label: "vitesse (périodes T par seconde)", min: 0.5, max: 40, val: etat.vit, pas: 0.5, dec: 1, onchange: (v) => { etat.vit = v; } });
+const bA = boutons(sA);
+const bL = bouton(bA, "Pause", () => { etat.lecture = !etat.lecture; bL.textContent = etat.lecture ? "Pause" : "Lecture"; });
+bouton(bA, "Nouveau tirage des phases", () => { etat.seed++; maj(); });
+
+const s0 = section(panneau, "Atomes");
+const cNat = curseur(s0, { label: "nombre d'atomes", min: 1, max: 6, val: etat.nat, pas: 1, dec: 0, onchange: (v) => { etat.nat = v; maj(); } });
+const cP = curseur(s0, { label: "fraction du temps où un atome émet", min: 0.3, max: 1, val: etat.p, pas: 0.05, dec: 2, onchange: (v) => { etat.p = v; maj(); } });
+
+const s2 = section(panneau, "Spectre");
+cases(s2, null, [["analyser une suite de trains de phases aléatoires", false]], (i, b) => { etat.suite = b; cM.montrer(b); maj(); });
+const cM = curseur(s2, { label: "nombre de trains", min: 2, max: 30, val: etat.M, pas: 1, dec: 0, onchange: (v) => { etat.M = v; maj(); } });
+cM.montrer(false);
+
+const s3 = section(panneau, "Michelson");
+const cD = curseur(s3, { label: "différence de marche δ / λ", min: 0, max: 100, val: etat.delta, pas: 0.05, dec: 2, onchange: (v) => { etat.delta = v; maj(); } });
+const b3 = boutons(s3);
+bouton(b3, "δ = 0", () => cD.set(0)); bouton(b3, "δ = ℓc/2", () => cD.set(etat.N / 2)); bouton(b3, "δ = ℓc", () => cD.set(etat.N)); bouton(b3, "δ = 1,5 ℓc", () => cD.set(1.5 * etat.N));
+
+const info = el("div", { class: "info" }, section(panneau, "Valeurs réelles"));
+const note = el("p", { class: "note" }, panneau);
+function caler() { if (etat.src >= 0 && SOURCES[etat.src] && SOURCES[etat.src].N !== etat.N) { etat.src = -1; selS.value = -1; } }
+
+const NOTES = [
+  "Un atome excité se désexcite en émettant pendant une durée finie τ<sub>c</sub>: c'est un <b>train d'onde</b>, modélisé par une sinusoïde tronquée. L'émission suivante (après un nouveau choc, une nouvelle excitation) repart avec une <b>phase aléatoire</b>, sans lien avec la précédente. Avec plusieurs atomes indépendants, la vibration reçue reste quasi sinusoïdale à la fréquence ν₀ mais son amplitude et sa phase changent au hasard sur une durée de l'ordre de τ<sub>c</sub>: la source n'a une phase bien définie que sur τ<sub>c</sub>.",
+  "Dans l'espace, à t₀ fixé, un train occupe la longueur <b>ℓ<sub>c</sub> = c τ<sub>c</sub></b> (longueur de cohérence temporelle); en un point P, il dure τ<sub>c</sub>. Comme s(x, t) = f(t − x/c), l'enregistrement en P reproduit la photographie lue de droite à gauche. ℓ<sub>c</sub> compte N = ℓ<sub>c</sub>/λ = τ<sub>c</sub>/T longueurs d'onde: de l'ordre de 10⁵ pour un laser de TP, 10³ à 10⁴ pour une lampe spectrale, quelques unités pour la lumière blanche.",
+  "Un train de durée finie n'est pas monochromatique: sa transformée de Fourier est un sinus cardinal centré sur ν₀, de largeur <b>Δν ≈ 1/τ<sub>c</sub></b>. Plus le train est court, plus la raie est large. Avec λ = c/ν: Δλ/λ = Δν/ν, d'où <b>ℓ<sub>c</sub> ≈ λ²/Δλ</b>. Pour une suite de trains de phases aléatoires, le spectre fluctue d'un tirage à l'autre mais garde en moyenne la même forme: la largeur est fixée par la durée d'un train.",
+  "Le Michelson superpose l'onde et sa copie retardée de δ/c. Seules les portions d'un <b>même train</b> (bandes vertes) interfèrent de façon stable; deux trains différents ont un déphasage aléatoire et leur terme d'interférence s'annule en moyenne. La fraction de recouvrement d'un train avec lui-même vaut 1 − |δ|/ℓ<sub>c</sub>: c'est le contraste. Les franges disparaissent pour <b>|δ| ≳ ℓ<sub>c</sub></b>: on mesure ainsi la longueur de cohérence (pour un Michelson en lame d'air, δ = 2e).",
+];
+function maj() {
+  const v = etat.volet;
+  etat.t = Math.max(etat.t, 2 * Lfen() + 0.3);
+  s0.style.display = v === 0 ? "" : "none"; s2.style.display = v === 2 ? "" : "none"; s3.style.display = v === 3 ? "" : "none";
+  sA.style.display = v === 2 ? "none" : "";
+  let hh = infoSource();
+  if (v === 3) {
+    const V = Math.max(0, 1 - etat.delta / etat.N), S = SOURCES[etat.src];
+    hh += `<br>δ/ℓ<sub>c</sub> = ${fmt(etat.delta / etat.N, 2)}: contraste V = ${fmt(V, 2)}`;
+    if (S) hh += `<br>Avec cette source, les franges disparaissent pour δ ≈ ${longueur(C0 * S.tc)}, soit un déplacement du miroir e = δ/2 ≈ ${longueur(C0 * S.tc / 2)}.`;
+  }
+  info.innerHTML = hh; note.innerHTML = NOTES[v];
+  dessinerHaut(cvH); dessinerBas(cvB);
+}
+etat.pret = true;
+neonSurChangement(() => maj());
+maj();
+boucle((dt) => {
+  if (!etat.lecture || etat.volet === 2 || dt === 0) return;
+  etat.t += dt * etat.vit;
+  dessinerHaut(cvH); dessinerBas(cvB);
+});
+
+</script>
+<script src="mobile.js"></script>
+</body>
+</html>
