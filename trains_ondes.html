@@ -503,7 +503,7 @@ const SOURCES = [
   { nom: "Lumière blanche", lam: 550e-9, tc: 3e-15, N: 2, det: "Δλ ≈ 300 nm, tout le visible" },
 ];
 const etat = { volet: 0, src: -1, N: 8, nat: 1, p: 1, vit: 5, t: 40, lecture: true, delta: 3, suite: false, M: 8,
-  seed: 1, pret: false, yM: 4, a: 16, D: 24, d1: 15, yS: 0 };
+  seed: 1, pret: false, yM: 4, a: 16, D: 24, d1: 15, yS: 0, rvb: true };
 const PAL = ["#1565c0", "#c62828", "#2e7d32", "#ef6c00", "#6a1b9a", "#00838f", "#ad1457", "#6d4c41"];
 const C_TOT = "#37474f", C_ENV = "#c62828", C_COH = "#2e7d32";
 
@@ -773,8 +773,10 @@ function bas3(o) {
 
 
 // ---------------------------------------------------------------- volet 4: trous d'Young
-/* Unités: λ = 1. Source S en (0, yS), trous F1 (d1, +a/2) et F2 (d1, −a/2), écran en x = d1 + D.
-   Chemins optiques (SF1M) et (SF2M); différence de marche δ = (SF2M) − (SF1M). */
+/* Unités: λ = λ_réf (longueur d'onde centrale de la source; 550 nm en réglage libre).
+   Source S en (0, yS), trous F1 (d1, +a/2) et F2 (d1, −a/2), écran en x = d1 + D.
+   δ = (SF2M) − (SF1M). L'écran est coloré à partir du spectre de la source:
+   I(δ) = Σ_ν w(ν) [1 + cos(2π δ ν/ν_réf)], couleur par les fonctions colorimétriques CIE 1931. */
 const HS = 20;          // demi-hauteur d'écran représentée (en λ)
 function young(yM) {
   const { a, D, d1, yS } = etat;
@@ -782,22 +784,71 @@ function young(yM) {
   const f1m = Math.hypot(D, yM - a / 2), f2m = Math.hypot(D, yM + a / 2);
   return { L1: sf1 + f1m, L2: sf2 + f2m, sf1, sf2, d: sf2 + f2m - sf1 - f1m };
 }
-const Vy = (d) => Math.max(0, 1 - Math.abs(d) / etat.N);
+// --- colorimétrie (ajustement multilobe de Wyman, Sloan et Shirley 2013)
+const gl = (l, m, s1, s2) => { const t = (l - m) / (l < m ? s1 : s2); return Math.exp(-0.5 * t * t); };
+const cmf = (l) => [1.056 * gl(l, 599.8, 37.9, 31.0) + 0.362 * gl(l, 442.0, 16.0, 26.7) - 0.065 * gl(l, 501.1, 20.4, 26.2),
+  0.821 * gl(l, 568.8, 46.9, 40.5) + 0.286 * gl(l, 530.9, 16.3, 31.1),
+  1.217 * gl(l, 437.0, 11.8, 36.0) + 0.681 * gl(l, 459.0, 26.0, 13.8)];
+const xyz2rgb = (X, Y, Z) => [3.2406 * X - 1.5372 * Y - 0.4986 * Z, -0.9689 * X + 1.8758 * Y + 0.0415 * Z, 0.0557 * X - 0.2040 * Y + 1.0570 * Z];
+const gam = (v) => { v = Math.max(0, Math.min(1, v)); return Math.round(255 * (v <= 0.0031308 ? 12.92 * v : 1.055 * Math.pow(v, 1 / 2.4) - 0.055)); };
+/** Spectre de la source: liste de composantes {r = ν/ν_réf, w, X, Y, Z}. */
+function spectre() {
+  const S = SOURCES[etat.src], comp = [];
+  const ajout = (lam, w, lref) => { const c = cmf(lam); comp.push({ r: lref / lam, w, X: w * c[0], Y: w * c[1], Z: w * c[2], bande: lam >= 600 && lam < 700 ? 0 : lam >= 500 && lam < 600 ? 1 : lam >= 400 && lam < 500 ? 2 : -1 }); };
+  if (!S) {                           // réglage libre: train de N oscillations, spectre en sinus cardinal autour de 550 nm
+    const N = etat.N, n = 161;
+    for (let i = 0; i < n; i++) {
+      const r = 1 + 4 * (2 * i / (n - 1) - 1) / N; if (r <= 0) continue;
+      const x = Math.PI * (r - 1) * N, s = x === 0 ? 1 : Math.sin(x) / x;
+      ajout(550 / r, s * s, 550);
+    }
+    return { comp, lref: 550 };
+  }
+  const lref = S.lam * 1e9;
+  if (etat.src === 0 || etat.src === 1) ajout(lref, 1, lref);              // laser, raie du sodium
+  else if (etat.src === 2) for (let i = 0; i < 41; i++) { const l = 600 + 1.5 * i; ajout(l, Math.exp(-4 * Math.LN2 * ((l - 630) / 20) ** 2), lref); }
+  else for (let l = 380; l <= 780; l += 4) ajout(l, 1, lref);              // lumière blanche: visible uniforme
+  return { comp, lref };
+}
+let cacheY = null;
+function figureEcran() {               // éclairement, enveloppe, composantes et couleurs sur l'écran (mis en cache)
+  const cle = [etat.src, etat.N, etat.a, etat.D, etat.yS].join("|");
+  if (cacheY && cacheY.cle === cle) return cacheY;
+  const { comp, lref } = spectre(), m = 1200;
+  let W = 0, X0 = 0, Y0 = 0, Z0 = 0; const Wb = [0, 0, 0];
+  for (const c of comp) { W += c.w; X0 += c.X; Y0 += c.Y; Z0 += c.Z; if (c.bande >= 0) Wb[c.bande] += c.w; }
+  const rgb0 = xyz2rgb(X0, Y0, Z0), k = 1 / (2 * Math.max(...rgb0));    // 2 × fond uniforme → canal max = 1
+  const ys = [], I = [], env = [], R = [], G = [], B = [], col = [];
+  for (let i = 0; i <= m; i++) {
+    const y = -HS + 2 * HS * i / m, d = young(y).d;
+    let sc = 0, ss = 0, X = 0, Y = 0, Z = 0; const Ib = [0, 0, 0];
+    for (const c of comp) { const p = 2 * Math.PI * d * c.r, cs = Math.cos(p); sc += c.w * cs; ss += c.w * Math.sin(p); const f = 1 + cs; X += c.X * f; Y += c.Y * f; Z += c.Z * f; if (c.bande >= 0) Ib[c.bande] += c.w * f; }
+    let [r, g, b] = xyz2rgb(X * k, Y * k, Z * k);
+    ys.push(y); I.push(1 + sc / W); env.push(Math.hypot(sc, ss) / W);
+    R.push(Ib[0] / (Wb[0] || 1)); G.push(Ib[1] / (Wb[1] || 1)); B.push(Ib[2] / (Wb[2] || 1));
+    const mn = Math.min(r, g, b); if (mn < 0) { r -= mn; g -= mn; b -= mn; }    // désaturation des couleurs hors gamut
+    col.push(`rgb(${gam(r)},${gam(g)},${gam(b)})`);
+  }
+  const mono = comp.length === 1;
+  const canaux = Wb.map((v) => v > 0.05 * W);
+  cacheY = { cle, ys, I, env, R, G, B, col, mono, canaux, lref, m };
+  return cacheY;
+}
 function haut4(o) {
   const ctx = o.ctx, { a, D, d1, yS, yM } = etat, t = etat.t, N = etat.N;
-  const sc = Math.min((o.h - 70) / (2 * HS + 2), (o.w - 140) / (d1 + D + 4));
-  const x0 = Math.max(60, (o.w - (d1 + D) * sc) / 2), yc = o.h / 2 + 6;
-  const X = (x) => x0 + x * sc, Y = (y) => yc - y * sc;
+  const gx = 46, gd = 160, sy = (o.h - 78) / (2 * HS + 2), sx = (o.w - gx - gd) / (d1 + D);
+  const X = (x) => gx + x * sx, Y = (y) => o.h / 2 + 8 - y * sy;
   const Rid = { X: (x) => x, Y: (y) => y, cadre: { x: 0, y: 0, w: o.w, h: o.h } };
+  const F = figureEcran();
   texte(ctx, "Source ponctuelle et trous d'Young: trains d'onde le long des deux rayons qui arrivent en M", o.w / 2, 20, { align: "center", gras: true, taille: 12.5, couleur: "#333" });
-  // surfaces d'onde (SP) = cte, tous les λ
+  // surfaces d'onde (SP) = cte, tous les λ (ellipses: échelles différentes)
   const arcs = (cx, cy, r0, xa, xb, coul) => {
     ctx.save(); ctx.beginPath(); ctx.rect(X(xa), Y(HS), X(xb) - X(xa), Y(-HS) - Y(HS)); ctx.clip();
-    ctx.strokeStyle = nc(coul); ctx.globalAlpha = 0.7; ctx.lineWidth = 1.1; ctx.setLineDash([2, 3]);
+    ctx.strokeStyle = nc(coul); ctx.globalAlpha = 0.6; ctx.lineWidth = 1.1; ctx.setLineDash([2, 3]);
     const rmax = Math.hypot(xb - cx, HS + Math.abs(cy)) + 1;
     for (let n = Math.ceil(r0); n - r0 < rmax; n++) {
       const r = n - r0; if (r <= 0.2) continue;
-      ctx.beginPath(); ctx.arc(X(cx), Y(cy), r * sc, -Math.PI / 2, Math.PI / 2); ctx.stroke();
+      ctx.beginPath(); ctx.ellipse(X(cx), Y(cy), r * sx, r * sy, 0, -Math.PI / 2, Math.PI / 2); ctx.stroke();
     }
     ctx.restore();
   };
@@ -805,39 +856,41 @@ function haut4(o) {
   arcs(0, yS, 0, 0, d1, "#7986cb");
   arcs(d1, a / 2, g.sf1, d1, d1 + D, "#1e88e5");
   arcs(d1, -a / 2, g.sf2, d1, d1 + D, "#e53935");
-  // plaque percée et écran (franges)
+  // plaque percée
   ctx.save(); ctx.fillStyle = nc("#78909c");
-  const trou = 0.8;
+  const trou = 0.7;
   ctx.fillRect(X(d1) - 3, Y(HS), 6, Y(a / 2 + trou) - Y(HS));
   ctx.fillRect(X(d1) - 3, Y(a / 2 - trou), 6, Y(-a / 2 + trou) - Y(a / 2 - trou));
   ctx.fillRect(X(d1) - 3, Y(-a / 2 - trou), 6, Y(-HS) - Y(-a / 2 - trou));
-  const ny = 240, xe = X(d1 + D);
-  for (let i = 0; i < ny; i++) {
-    const y = HS - 2 * HS * (i + 0.5) / ny, I = 1 + Vy(young(y).d) * Math.cos(2 * Math.PI * young(y).d);
-    const v = Math.round(255 * I / 2);
-    ctx.fillStyle = `rgb(${v},${Math.round(v * 0.35)},${Math.round(v * 0.2)})`;
-    ctx.fillRect(xe, Y(HS) + (Y(-HS) - Y(HS)) * i / ny, 16, (Y(-HS) - Y(HS)) / ny + 0.6);
+  // écran coloré selon le spectre de la source
+  const xe = X(d1 + D), le = 26;
+  for (let i = 0; i < F.m; i++) {
+    ctx.fillStyle = F.col[i];
+    ctx.fillRect(xe, Y(F.ys[i + 1]), le, Y(F.ys[i]) - Y(F.ys[i + 1]) + 0.7);
   }
-  ctx.strokeStyle = nc("#666"); ctx.strokeRect(xe + 0.5, Y(HS), 16, Y(-HS) - Y(HS));
+  ctx.strokeStyle = nc("#666"); ctx.strokeRect(xe + 0.5, Y(HS), le, Y(-HS) - Y(HS));
   ctx.restore();
   texte(ctx, "F₁", X(d1) - 6, Y(a / 2) - 8, { align: "right", gras: true });
   texte(ctx, "F₂", X(d1) - 6, Y(-a / 2) + 16, { align: "right", gras: true });
-  texte(ctx, "écran", xe + 8, Y(HS) - 6, { align: "center", couleur: "#555", taille: 11 });
-  // rayons et trains d'onde qui les suivent
+  texte(ctx, "écran", xe + le / 2, Y(HS) - 6, { align: "center", couleur: "#555", taille: 11 });
+  // rayons et trains d'onde qui les suivent (oscillation tracée perpendiculairement au rayon à l'écran)
+  const fronts = [], Apx = 0.42 * sy;
   const rayon = (pts) => {
     ctx.save(); ctx.strokeStyle = nc("#9aa7b8"); ctx.lineWidth = 1; ctx.beginPath();
     pts.forEach((p, i) => (i ? ctx.lineTo(X(p[0]), Y(p[1])) : ctx.moveTo(X(p[0]), Y(p[1])))); ctx.stroke(); ctx.restore();
     let ell = 0, xs = [], ys = [], cle = null, prec = null;
-    const vider = () => { if (xs.length > 1) courbe(ctx, Rid, xs, ys, couleurTrain(0, cle), 1.8); };
+    const vider = () => { if (xs.length > 1) courbe(ctx, Rid, xs, ys, couleurTrain(0, cle), 1.9); };
     for (let s = 0; s + 1 < pts.length; s++) {
       const [ax, ay] = pts[s], [bx, by] = pts[s + 1], L = Math.hypot(bx - ax, by - ay);
-      const ux = (bx - ax) / L, uy = (by - ay) / L, m = Math.ceil(L * 12);
+      const ux = (bx - ax) / L, uy = (by - ay) / L, m = Math.ceil(L * 14);
+      let ex = ux * sx, ey = -uy * sy; const en = Math.hypot(ex, ey); ex /= en; ey /= en;   // direction à l'écran
+      const nx = -ey, ny = ex;
       for (let i = 0; i <= m; i++) {
-        const l = L * i / m, r = emis(0, t - (ell + l), false), A = 0.38 * r.v;
-        const px = X(ax + ux * l - uy * A), py = Y(ay + uy * l + ux * A);
+        const l = L * i / m, r = emis(0, t - (ell + l), false);
+        const bx0 = X(ax + ux * l), by0 = Y(ay + uy * l), px = bx0 + nx * Apx * r.v, py = by0 + ny * Apx * r.v;
         if (r.k !== cle) {
           vider(); xs = prec ? [prec[0]] : []; ys = prec ? [prec[1]] : [];
-          if (cle !== null) fronts.push([X(ax + ux * l), Y(ay + uy * l), ux, uy]);
+          if (cle !== null) fronts.push([bx0, by0, nx, ny]);
           cle = r.k;
         }
         xs.push(px); ys.push(py); prec = [px, py];
@@ -846,47 +899,55 @@ function haut4(o) {
     }
     vider();
   };
-  const fronts = [];
   rayon([[0, yS], [d1, a / 2], [d1 + D, yM]]);
   rayon([[0, yS], [d1, -a / 2], [d1 + D, yM]]);
   ctx.save(); ctx.strokeStyle = NEON_SOMBRE ? "#ffffff" : "#263238"; ctx.lineWidth = 2;   // début de chaque train sur les rayons
-  for (const [px, py, ux, uy] of fronts) { const h = 1.3 * sc; ctx.beginPath(); ctx.moveTo(px + uy * h, py + ux * h); ctx.lineTo(px - uy * h, py - ux * h); ctx.stroke(); }
+  for (const [px, py, nx, ny] of fronts) { const h = 1.4 * Apx + 3; ctx.beginPath(); ctx.moveTo(px + nx * h, py + ny * h); ctx.lineTo(px - nx * h, py - ny * h); ctx.stroke(); }
   ctx.restore();
   // source et point M
   pointNeonLocal(ctx, X(0), Y(yS), "#ffb300", 6);
   texte(ctx, "S", X(0) - 10, Y(yS) + 4, { align: "right", gras: true });
   const k1 = Math.floor((t - g.L1) / N), k2 = Math.floor((t - g.L2) / N), meme = k1 === k2;
-  pointNeonLocal(ctx, xe - 1, Y(yM), meme ? "#2e7d32" : "#757575", 6);
-  texte(ctx, "M", xe + 22, Y(yM) + 4, { gras: true });
-  texte(ctx, meme ? "même train: interférence" : "trains différents", xe + 40, Y(yM) + 4, { couleur: meme ? "#2e7d32" : "#757575", taille: 11 });
-  // échelles λ et ℓc
-  const xb0 = 16, yb = o.h - 14;
-  cote(ctx, xb0, xb0 + sc, yb - 22, "λ", "#555");
-  cote(ctx, xb0, xb0 + N * sc, yb, "ℓc = " + N + " λ", "#b71c1c");
+  pointNeonLocal(ctx, xe - 2, Y(yM), meme ? "#2e7d32" : "#757575", 6);
+  texte(ctx, "M", xe + le + 8, Y(yM) + 4, { gras: true });
+  texte(ctx, meme ? "même train:" : "trains", xe + le + 24, Y(yM) - 3, { couleur: meme ? "#2e7d32" : "#757575", taille: 11 });
+  texte(ctx, meme ? "interférence" : "différents", xe + le + 24, Y(yM) + 10, { couleur: meme ? "#2e7d32" : "#757575", taille: 11 });
+  // échelles: λ et ℓc horizontaux, rapport des échelles
+  const yb = o.h - 12;
+  cote(ctx, gx, gx + sx, yb - 22, "λ", "#555");
+  cote(ctx, gx, gx + Math.min(N, d1 + D) * sx, yb, "ℓc = " + N + " λ", "#b71c1c");
+  texte(ctx, "échelle horizontale dilatée ×" + fmt(sx / sy, 1) + " (surfaces d'onde en ellipses)", o.w - 12, 38, { align: "right", couleur: "#777", taille: 11 });
 }
 function bas4(o) {
-  const ctx = o.ctx, N = etat.N;
-  const R = repere(ctx, { x: 62, y: 28, w: o.w - 100, h: o.h - 70 }, -HS, HS, 0, 2.3,
-    { xlabel: "hauteur y du point d'observation sur l'écran (en λ)", ylabel: "I / (I₁ + I₂)", titre: "Éclairement sur l'écran: les franges se brouillent là où |δ| dépasse ℓc" });
-  const m = 1600, xs = [], ys = [], e1 = [], e2 = [], ds = [];
-  for (let i = 0; i <= m; i++) {
-    const y = -HS + 2 * HS * i / m, d = young(y).d, V = Vy(d);
-    xs.push(y); ds.push(d); ys.push(1 + V * Math.cos(2 * Math.PI * d)); e1.push(1 + V); e2.push(1 - V);
+  const ctx = o.ctx, N = etat.N, F = figureEcran();
+  const lam = Math.round(F.lref);
+  const R = repere(ctx, { x: 62, y: 28, w: o.w - 100, h: o.h - 70 }, -HS, HS, -0.5, 2.3,
+    { xlabel: "hauteur y du point d'observation sur l'écran (en λ = " + lam + " nm)", ylabel: "I / (I₁ + I₂)", titre: "Éclairement sur l'écran: les franges se brouillent là où |δ| dépasse ℓc" });
+  // bande de teinte
+  for (let i = 0; i < F.m; i++) { ctx.fillStyle = F.col[i]; ctx.fillRect(R.X(F.ys[i]), R.Y(-0.1), R.X(F.ys[i + 1]) - R.X(F.ys[i]) + 0.7, R.Y(-0.45) - R.Y(-0.1)); }
+  texte(ctx, "teinte", R.cadre.x + 4, R.Y(-0.1) - 4, { couleur: "#777", taille: 10.5 });
+  const e1 = F.env.map((v) => 1 + v), e2 = F.env.map((v) => 1 - v);
+  courbe(ctx, R, F.ys, e1, C_ENV, 1.3, [5, 4]); courbe(ctx, R, F.ys, e2, C_ENV, 1.3, [5, 4]);
+  const items = [];
+  if (etat.rvb && !F.mono) {
+    [["R", F.R, "#e53935"], ["V", F.G, "#43a047"], ["B", F.B, "#1e88e5"]].forEach(([nom, v, c], j) => {
+      if (!F.canaux[j]) return; courbe(ctx, R, F.ys, v, c, 1.1); items.push([nom === "R" ? "rouge (600-700 nm)" : nom === "V" ? "vert (500-600 nm)" : "bleu (400-500 nm)", c]);
+    });
   }
-  courbe(ctx, R, xs, e1, C_ENV, 1.4, [5, 4]); courbe(ctx, R, xs, e2, C_ENV, 1.4, [5, 4]);
-  courbe(ctx, R, xs, ys, C_COH, 1.8);
-  for (let i = 1; i <= m; i++) {
-    for (const s of [-1, 1]) {
-      if ((ds[i - 1] - s * N) * (ds[i] - s * N) <= 0) {
-        vline(ctx, R, xs[i], "#b71c1c", [3, 4]);
-        texte(ctx, (s > 0 ? "δ = ℓc" : "δ = −ℓc"), R.X(xs[i]) + 4, R.cadre.y + 14, { couleur: "#b71c1c", gras: true });
-      }
+  const cT = "#263238";
+  courbe(ctx, R, F.ys, F.I, cT, 2);
+  legende(ctx, R.cadre.x + 6, R.cadre.y + 6, [["éclairement total", cT], ["contraste (enveloppe)", C_ENV, [5, 4]], ...items]);
+  for (let i = 1; i <= F.m; i++) {
+    const d0 = young(F.ys[i - 1]).d, d1v = young(F.ys[i]).d;
+    for (const s of [-1, 1]) if ((d0 - s * N) * (d1v - s * N) <= 0) {
+      vline(ctx, R, F.ys[i], "#b71c1c", [3, 4]);
+      texte(ctx, s > 0 ? "δ = ℓc" : "δ = −ℓc", R.X(F.ys[i]) + 4, R.cadre.y + 14, { couleur: "#b71c1c", gras: true });
     }
   }
-  const d = young(etat.yM).d;
+  const j = Math.round((etat.yM + HS) / (2 * HS) * F.m);
   vline(ctx, R, etat.yM, "#6a1b9a", [6, 4]);
-  ctx.save(); ctx.fillStyle = nc("#6a1b9a"); ctx.beginPath(); ctx.arc(R.X(etat.yM), R.Y(1 + Vy(d) * Math.cos(2 * Math.PI * d)), 5, 0, 2 * Math.PI); ctx.fill(); ctx.restore();
-  texte(ctx, "M", R.X(etat.yM) + 6, R.cadre.y + R.cadre.h - 8, { couleur: "#6a1b9a", gras: true });
+  ctx.save(); ctx.fillStyle = nc("#6a1b9a"); ctx.beginPath(); ctx.arc(R.X(etat.yM), R.Y(F.I[j]), 5, 0, 2 * Math.PI); ctx.fill(); ctx.restore();
+  texte(ctx, "M", R.X(etat.yM) + 6, R.Y(0.05), { couleur: "#6a1b9a", gras: true });
 }
 
 // ---------------------------------------------------------------- interface
@@ -930,9 +991,10 @@ bouton(b3, "δ = 0", () => cD.set(0)); bouton(b3, "δ = ℓc/2", () => cD.set(et
 const s4 = section(panneau, "Trous d'Young");
 const mk4 = (cle, label, min, max, pas, dec) => curseur(s4, { label, min, max, val: etat[cle], pas, dec, onchange: (v) => { etat[cle] = v; maj(); } });
 const cYM = mk4("yM", "hauteur y<sub>M</sub> du point M (en λ)", -18, 18, 0.05, 2);
-mk4("a", "écart a entre les trous (en λ)", 4, 24, 0.5, 1);
+mk4("a", "écart a entre les trous (en λ)", 4, 40, 0.5, 1);
 mk4("D", "distance D trous-écran (en λ)", 15, 60, 1, 0);
 mk4("yS", "décalage de la source hors de l'axe (en λ)", -6, 6, 0.1, 1);
+cases(s4, null, [["composantes R, V, B", true]], (i, b) => { etat.rvb = b; maj(); });
 const b4 = boutons(s4);
 bouton(b4, "M au centre", () => cYM.set(0));
 bouton(b4, "M où δ = ℓc/2", () => cYM.set(chercherY(etat.N / 2)));
@@ -952,7 +1014,7 @@ const NOTES = [
   "Dans l'espace, à t₀ fixé, un train occupe la longueur <b>ℓ<sub>c</sub> = c τ<sub>c</sub></b> (longueur de cohérence temporelle); en un point P, il dure τ<sub>c</sub>. Comme s(x, t) = f(t − x/c), l'enregistrement en P reproduit la photographie lue de droite à gauche. ℓ<sub>c</sub> compte N = ℓ<sub>c</sub>/λ = τ<sub>c</sub>/T longueurs d'onde: de l'ordre de 10⁵ pour un laser de TP, 10³ à 10⁴ pour une lampe spectrale, quelques unités pour la lumière blanche.",
   "Un train de durée finie n'est pas monochromatique: sa transformée de Fourier est un sinus cardinal centré sur ν₀, de largeur <b>Δν ≈ 1/τ<sub>c</sub></b>. Plus le train est court, plus la raie est large. Avec λ = c/ν: Δλ/λ = Δν/ν, d'où <b>ℓ<sub>c</sub> ≈ λ²/Δλ</b>. Pour une suite de trains de phases aléatoires, le spectre fluctue d'un tirage à l'autre mais garde en moyenne la même forme: la largeur est fixée par la durée d'un train.",
   "Le Michelson superpose l'onde et sa copie retardée de δ/c. Seules les portions d'un <b>même train</b> (bandes vertes) interfèrent de façon stable; deux trains différents ont un déphasage aléatoire et leur terme d'interférence s'annule en moyenne. La fraction de recouvrement d'un train avec lui-même vaut 1 − |δ|/ℓ<sub>c</sub>: c'est le contraste. Les franges disparaissent pour <b>|δ| ≳ ℓ<sub>c</sub></b>: on mesure ainsi la longueur de cohérence (pour un Michelson en lame d'air, δ = 2e).",
-  "La source ponctuelle S émet des trains de longueur ℓ<sub>c</sub>; chaque train se partage entre les deux trous et suit les deux rayons SF₁M et SF₂M (surfaces d'onde en pointillés: (SP) = cte, tracées tous les λ). En M, les deux vibrations proviennent du même train tant que la différence de marche δ = (SF₂M) − (SF₁M) est petite devant ℓ<sub>c</sub>: le déphasage 2πδ/λ est alors constant et les franges sont contrastées. Quand |δ| dépasse ℓ<sub>c</sub>, un train ne se superpose plus à lui-même: les deux vibrations sont issues de trains différents, de déphasage aléatoire, et l'éclairement vaut I₁ + I₂. Avec δ ≈ a y/D, les franges ne sont visibles que pour |y| < ℓ<sub>c</sub> D/a: on en compte environ 2ℓ<sub>c</sub>/λ. Décaler la source translate la figure (frange centrale là où δ = 0).",
+  "La source ponctuelle S émet des trains de longueur ℓ<sub>c</sub>; chaque train se partage entre les deux trous et suit les deux rayons SF₁M et SF₂M (surfaces d'onde en pointillés: (SP) = cte, tracées tous les λ). En M, les deux vibrations proviennent du même train tant que la différence de marche δ = (SF₂M) − (SF₁M) est petite devant ℓ<sub>c</sub>: le déphasage 2πδ/λ est alors constant et les franges sont contrastées. Quand |δ| dépasse ℓ<sub>c</sub>, un train ne se superpose plus à lui-même: les deux vibrations sont issues de trains différents, de déphasage aléatoire, et l'éclairement vaut I₁ + I₂. Avec δ ≈ a y/D, les franges ne sont visibles que pour |y| < ℓ<sub>c</sub> D/a: on en compte environ 2ℓ<sub>c</sub>/λ. Décaler la source translate la figure (frange centrale là où δ = 0). L'écran est coloré d'après le spectre réel de la source: raie unique pour le laser et le sodium (franges contrastées partout, ℓ<sub>c</sub> étant immense), bande de 20 nm pour la LED, tout le visible pour la lumière blanche: chaque couleur donne ses propres franges, d'interfrange proportionnel à λ, qui ne coïncident qu'au voisinage de δ = 0. On voit la frange centrale blanche, puis les <b>teintes de Newton</b>, puis le blanc d'ordre supérieur dès que |δ| dépasse quelques λ.",
 ];
 function maj() {
   const v = etat.volet;
@@ -962,7 +1024,7 @@ function maj() {
   let hh = infoSource();
   if (v === 4) {
     const d = young(etat.yM).d, S = SOURCES[etat.src];
-    hh += `<br>En M: δ = ${fmt(d, 2)} λ, δ/ℓ<sub>c</sub> = ${fmt(d / etat.N, 2)}, contraste local V = ${fmt(Vy(d), 2)}; interfrange i ≈ λD/a = ${fmt(etat.D / etat.a, 2)} λ`;
+    hh += `<br>En M: δ = ${fmt(d, 2)} λ, δ/ℓ<sub>c</sub> = ${fmt(d / etat.N, 2)}, contraste local V = ${fmt(figureEcran().env[Math.round((etat.yM + HS) / (2 * HS) * figureEcran().m)], 2)}; interfrange i ≈ λD/a = ${fmt(etat.D / etat.a, 2)} λ`;
     if (S) { const lc = C0 * S.tc; hh += `<br>Montage réel (a = 1 mm, D = 1 m): i = ${longueur(S.lam * 1e3)}, franges brouillées pour |y| > ℓ<sub>c</sub> D/a ≈ ${longueur(lc * 1e3)}` + (lc * 1e3 > 0.05 ? " (en pratique, toute la figure est contrastée: c'est la diffraction par les trous qui la limite)" : "") + "."; }
   }
   if (v === 3) {
