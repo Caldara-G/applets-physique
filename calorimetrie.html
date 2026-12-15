@@ -1,0 +1,664 @@
+<!doctype html>
+<html lang="fr" data-domaine="chimie">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Calorimétrie — MP* Malherbe</title>
+<style>
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body {
+  font-family: system-ui, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  font-size: 13px; color: #222; background: #eef0f3;
+}
+#app { display: flex; height: 100vh; }
+#principal { position: relative; flex: 1; display: flex; flex-direction: column; min-width: 0;
+  padding: 8px; gap: 8px; }
+.ligne-zones { display: flex; gap: 8px; min-height: 0; }
+.zone { position: relative; flex: 1; min-height: 0; min-width: 0; background: #fff;
+  border: 1px solid #d5d9df; border-radius: 6px; overflow: hidden; }
+.zone canvas { position: absolute; left: 0; top: 0; touch-action: none; }
+#panneau { width: 340px; flex: none; overflow-y: auto; background: #fff;
+  border-left: 1px solid #d5d9df; padding: 10px 14px 20px; }
+#panneau h1 { font-size: 16px; margin: 4px 0 2px; }
+.retour { font-size: 12px; color: #4a6fa5; text-decoration: none; }
+.retour:hover { text-decoration: underline; }
+.section { margin: 8px 0; padding-bottom: 8px; border-bottom: 1px solid #eceef1; }
+.section:last-child { border-bottom: none; }
+.titre { font-weight: 600; margin-bottom: 4px; color: #333; }
+.choix { display: flex; align-items: center; gap: 6px; padding: 1px 0; cursor: pointer;
+  user-select: none; }
+.choix input { margin: 0 2px 0 0; }
+.choix.off { color: #aaa; cursor: default; }
+.curseur { margin: 7px 0; }
+.curseur .tete { display: flex; justify-content: space-between; align-items: center;
+  gap: 6px; }
+.curseur .valeur { display: flex; align-items: center; gap: 2px; flex: none; }
+.saisie { width: 66px; text-align: right; font: inherit; padding: 1px 4px;
+  border: 1px solid #c9cdd3; border-radius: 3px; }
+.pm { width: 20px; height: 20px; padding: 0; border: 1px solid #c9cdd3;
+  background: #f5f6f8; border-radius: 3px; cursor: pointer; line-height: 1; }
+.pm:hover { background: #e6e9ee; }
+input[type=range] { width: 100%; margin: 3px 0 0; accent-color: #3b6fb6; }
+.boutons { display: flex; gap: 6px; flex-wrap: wrap; margin: 8px 0; }
+button.b { padding: 5px 10px; border: 1px solid #b8bec8; background: #f3f4f6;
+  border-radius: 4px; cursor: pointer; font: inherit; }
+button.b:hover { background: #e4e7ec; }
+button.b.actif { background: #dce7f7; border-color: #7f9fcf; }
+.info { background: #f6f8fa; border: 1px solid #e1e4e8; border-radius: 4px;
+  padding: 6px 8px; line-height: 1.5; }
+.note { font-size: 11.5px; color: #666; font-style: italic; line-height: 1.4; }
+.dialogue { position: fixed; inset: 0; background: rgba(0,0,0,0.3); display: none;
+  align-items: center; justify-content: center; z-index: 10; }
+.dialogue .boite { background: #fff; border-radius: 8px; padding: 16px 20px;
+  min-width: 340px; box-shadow: 0 6px 30px rgba(0,0,0,0.25); }
+.dialogue table td { padding: 3px 6px; }
+.dialogue input[type=text] { width: 80px; font: inherit; padding: 2px 4px; }
+.erreur { color: #c62828; }
+@media (max-width: 900px) {
+  #app { flex-direction: column; height: auto; }
+  #principal { height: 75vh; }
+  #panneau { width: 100%; border-left: none; border-top: 1px solid #d5d9df; }
+}
+.haut { display: flex; justify-content: space-between; align-items: center; }
+.etiquette { font-size: 11.5px; font-weight: 600; color: #fff; background: #3b5f96;
+  border-radius: 10px; padding: 2px 9px; letter-spacing: 0.02em; }
+.filigrane { position: absolute; right: 16px; bottom: 14px; z-index: 5; pointer-events: none;
+  font-size: 13px; font-weight: 700; color: #3b5f96; background: rgba(255,255,255,0.82);
+  border: 1px solid rgba(59,95,150,0.35); border-radius: 12px; padding: 3px 11px; }
+.etape-titre { font-weight: 700; color: #3b5f96; margin: 4px 0; }
+.etape-texte { line-height: 1.5; min-height: 5.5em; }
+</style>
+
+<link rel="stylesheet" href="domaines.css">
+</head>
+<body>
+<div id="app">
+  <div id="principal" style="flex-direction: row">
+    <div class="zone" id="z_calo" data-mt-nom="Calorimètre" style="flex: 0.65"></div>
+    <div class="zone" id="z_T" data-mt-nom="Relevé de température" style="flex: 1.35"></div>
+  </div>
+  <div id="panneau"></div>
+</div>
+<script src="neon.js"></script>
+<script>
+"use strict";
+// ---------------------------------------------------------------- DOM
+function el(tag, attrs, parent) {
+  const e = document.createElement(tag);
+  if (attrs) {
+    for (const k in attrs) {
+      const v = attrs[k];
+      if (k === "text") e.textContent = v;
+      else if (k === "html") e.innerHTML = v;
+      else if (k === "class") e.className = v;
+      else if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
+      else e.setAttribute(k, v);
+    }
+  }
+  if (parent) parent.appendChild(e);
+  return e;
+}
+
+/** Nombre écrit avec une virgule décimale. */
+function fmt(v, d) {
+  if (v === Infinity) return "∞";
+  if (v === -Infinity) return "−∞";
+  if (!isFinite(v)) return "—";
+  let s = v.toFixed(d);
+  if (/^-0(\.0*)?$/.test(s)) s = s.slice(1);
+  return s.replace(".", ",").replace("-", "−");
+}
+
+function section(parent, titre) {
+  const s = el("div", { class: "section" }, parent);
+  if (titre) el("div", { class: "titre", html: titre }, s);
+  return s;
+}
+
+/** Curseur avec boutons −/+, saisie au clavier et molette.
+    o = {label, min, max, val, pas, dec, onchange} */
+function curseur(parent, o) {
+  const ligne = el("div", { class: "curseur" }, parent);
+  const tete = el("div", { class: "tete" }, ligne);
+  el("span", { html: o.label }, tete);
+  const zone = el("span", { class: "valeur" }, tete);
+  const moins = el("button", { class: "pm", text: "−", title: "diminuer" }, zone);
+  const saisie = el("input", { type: "text", class: "saisie" }, zone);
+  const plus = el("button", { class: "pm", text: "+", title: "augmenter" }, zone);
+  const r = el("input", { type: "range", min: o.min, max: o.max, step: "any" }, ligne);
+  const dec = o.dec !== undefined ? o.dec
+    : Math.max(0, -Math.floor(Math.log10(o.pas) + 1e-9));
+  let v = o.val;
+  function borne(x) {
+    x = Math.min(Math.max(x, o.min), o.max);
+    return +(o.min + Math.round((x - o.min) / o.pas) * o.pas).toFixed(10);
+  }
+  function afficher() { r.value = v; saisie.value = fmt(v, dec); }
+  function regler(x, silencieux) {
+    x = borne(x);
+    const change = Math.abs(x - v) > 1e-12;
+    v = x;
+    afficher();
+    if (change && !silencieux && o.onchange) o.onchange(v);
+  }
+  r.addEventListener("input", () => regler(parseFloat(r.value)));
+  saisie.addEventListener("change", () => {
+    const x = parseFloat(saisie.value.replace(",", ".").replace("−", "-"));
+    if (isFinite(x)) regler(x); else afficher();
+  });
+  saisie.addEventListener("keydown", (e) => { if (e.key === "Enter") saisie.blur(); });
+  moins.addEventListener("click", () => regler(v - o.pas));
+  plus.addEventListener("click", () => regler(v + o.pas));
+  r.addEventListener("keydown", (e) => {
+    const sauts = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1,
+                    PageUp: 10, PageDown: -10 };
+    if (e.key in sauts) { e.preventDefault(); regler(v + sauts[e.key] * o.pas); }
+  });
+  ligne.addEventListener("wheel", (e) => {
+    e.preventDefault();
+    regler(v + (e.deltaY < 0 ? 1 : -1) * o.pas * (e.shiftKey ? 10 : 1));
+  }, { passive: false });
+  afficher();
+  return {
+    get: () => v,
+    set: (x, silencieux) => regler(x, silencieux),
+    ligne,
+    montrer: (b) => { ligne.style.display = b ? "" : "none"; },
+  };
+}
+
+/** Groupe de boutons radio. onchange(valeur, indice). */
+function radios(parent, titre, options, actif, onchange) {
+  const s = section(parent, titre);
+  const nom = "r" + Math.random().toString(36).slice(2);
+  const items = options.map((opt, i) => {
+    const lab = el("label", { class: "choix" }, s);
+    const inp = el("input", { type: "radio", name: nom }, lab);
+    el("span", { html: opt }, lab);
+    if (i === actif) inp.checked = true;
+    inp.addEventListener("change", () => {
+      if (inp.checked && onchange) onchange(opt, i);
+    });
+    return { inp, lab };
+  });
+  return {
+    indice: () => items.findIndex((o) => o.inp.checked),
+    valeur: () => options[items.findIndex((o) => o.inp.checked)],
+    set: (i, silencieux) => {
+      items[i].inp.checked = true;
+      if (!silencieux && onchange) onchange(options[i], i);
+    },
+    desactiver: (i, b) => {
+      items[i].inp.disabled = b;
+      items[i].lab.classList.toggle("off", b);
+    },
+    section: s,
+  };
+}
+
+/** Cases à cocher. options = [[libellé, coché], ...]. onchange(indice, état). */
+function cases(parent, titre, options, onchange) {
+  const s = section(parent, titre);
+  const items = options.map(([texte, coche], i) => {
+    const lab = el("label", { class: "choix" }, s);
+    const inp = el("input", { type: "checkbox" }, lab);
+    inp.checked = coche;
+    el("span", { html: texte }, lab);
+    inp.addEventListener("change", () => onchange && onchange(i, inp.checked));
+    return inp;
+  });
+  return {
+    get: (i) => items[i].checked,
+    set: (i, b, silencieux) => {
+      items[i].checked = b;
+      if (!silencieux && onchange) onchange(i, b);
+    },
+    section: s,
+  };
+}
+
+function boutons(parent) { return el("div", { class: "boutons" }, parent); }
+function bouton(parent, texte, onclick) {
+  return el("button", { class: "b", html: texte, onclick }, parent);
+}
+
+/** En-tête du panneau de commandes. */
+function entete(panneau, titre) {
+  const haut = el("div", { class: "haut" }, panneau);
+  el("a", { class: "retour", href: "cours.html", text: "← Cours" }, haut);
+  el("span", { class: "etiquette", text: "MP* Malherbe" }, haut);
+  // filigrane visible en permanence sur la zone de simulation
+  const principal = document.getElementById("principal");
+  if (principal) el("div", { class: "filigrane", text: "MP* Malherbe" }, principal);
+  el("h1", { html: titre }, panneau);
+}
+
+// ---------------------------------------------------------------- canvas
+/** Canvas qui remplit son conteneur et se redessine quand il change de taille. */
+function canevas(conteneur, dessiner) {
+  const cv = el("canvas", null, conteneur);
+  const ctx = cv.getContext("2d");
+  const obj = { cv, ctx, w: 1, h: 1, dessiner };
+  function taille() {
+    const r = conteneur.getBoundingClientRect();
+    const dpr = window.devicePixelRatio || 1;
+    obj.w = Math.max(10, Math.floor(r.width));
+    obj.h = Math.max(10, Math.floor(r.height));
+    cv.width = Math.round(obj.w * dpr);
+    cv.height = Math.round(obj.h * dpr);
+    cv.style.width = obj.w + "px";
+    cv.style.height = obj.h + "px";
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    if (obj.dessiner) obj.dessiner(obj);
+  }
+  obj.effacer = (fond) => {
+    if (fond && fond !== "#fff") { ctx.fillStyle = nc(fond); ctx.fillRect(0, 0, obj.w, obj.h); }
+    else fondNuit(obj);
+  };
+  neonInscrire(obj);
+  new ResizeObserver(taille).observe(conteneur);
+  taille();
+  return obj;
+}
+
+/** Graduations « rondes » entre a et b (environ n intervalles). */
+function graduations(a, b, n) {
+  const brut = Math.abs(b - a) / Math.max(n, 1);
+  const mag = Math.pow(10, Math.floor(Math.log10(brut)));
+  const r = brut / mag;
+  const pas = (r < 1.5 ? 1 : r < 3 ? 2 : r < 7 ? 5 : 10) * mag;
+  const dec = Math.max(0, -Math.floor(Math.log10(pas) + 1e-9));
+  const vals = [];
+  const lo = Math.min(a, b), hi = Math.max(a, b);
+  for (let v = Math.ceil(lo / pas - 1e-9) * pas; v <= hi + pas * 1e-9; v += pas) {
+    vals.push(Math.abs(v) < pas * 1e-9 ? 0 : v);
+  }
+  return { vals, dec, pas };
+}
+
+/** Dessine un repère gradué dans le cadre {x, y, w, h} et renvoie les
+    fonctions de passage X(u), Y(v) (et inverses). */
+function repere(ctx, cadre, xmin, xmax, ymin, ymax, o) {
+  o = o || {};
+  const { x, y, w, h } = cadre;
+  const R = {
+    cadre, xmin, xmax, ymin, ymax,
+    X: (u) => x + (u - xmin) / (xmax - xmin) * w,
+    Y: (v) => y + h - (v - ymin) / (ymax - ymin) * h,
+    invX: (px) => xmin + (px - x) / w * (xmax - xmin),
+    invY: (py) => ymin + (y + h - py) / h * (ymax - ymin),
+  };
+  ctx.save();
+  ctx.fillStyle = o.fond ? nc(o.fond) : (NEON_SOMBRE ? "rgba(4,8,26,0.55)" : "#fff");
+  ctx.fillRect(x, y, w, h);
+  const gx = graduations(xmin, xmax, o.nx || Math.max(2, w / 85));
+  const gy = graduations(ymin, ymax, o.ny || Math.max(2, h / 45));
+  ctx.lineWidth = 1;
+  if (o.grille !== false) {
+    ctx.strokeStyle = nc("#e6e8eb");
+    ctx.beginPath();
+    for (const v of gx.vals) { const p = Math.round(R.X(v)) + 0.5; ctx.moveTo(p, y); ctx.lineTo(p, y + h); }
+    for (const v of gy.vals) { const p = Math.round(R.Y(v)) + 0.5; ctx.moveTo(x, p); ctx.lineTo(x + w, p); }
+    ctx.stroke();
+  }
+  if (o.zero && ymin < 0 && ymax > 0) {
+    ctx.strokeStyle = nc("#999");
+    ctx.beginPath(); ctx.moveTo(x, R.Y(0)); ctx.lineTo(x + w, R.Y(0)); ctx.stroke();
+  }
+  ctx.strokeStyle = nc("#666");
+  ctx.strokeRect(x + 0.5, y + 0.5, w, h);
+  ctx.fillStyle = nc("#333");
+  ctx.font = "11px system-ui, sans-serif";
+  if (o.etiquettesX !== false) {
+    ctx.textAlign = "center"; ctx.textBaseline = "top";
+    for (const v of gx.vals) ctx.fillText(fmt(v, gx.dec), R.X(v), y + h + 3);
+  }
+  if (o.etiquettesY !== false) {
+    ctx.textAlign = "right"; ctx.textBaseline = "middle";
+    for (const v of gy.vals) ctx.fillText(fmt(v, gy.dec), x - 4, R.Y(v));
+  }
+  ctx.font = "12px system-ui, sans-serif";
+  if (o.xlabel) {
+    ctx.textAlign = "center"; ctx.textBaseline = "top";
+    ctx.fillText(o.xlabel, x + w / 2, y + h + 18);
+  }
+  if (o.ylabel) {
+    ctx.save();
+    ctx.translate(x - (o.decY || 38), y + h / 2);
+    ctx.rotate(-Math.PI / 2);
+    ctx.textAlign = "center"; ctx.textBaseline = "bottom";
+    ctx.fillText(o.ylabel, 0, 0);
+    ctx.restore();
+  }
+  if (o.titre) {
+    ctx.font = "bold 12.5px system-ui, sans-serif";
+    ctx.textAlign = "center"; ctx.textBaseline = "bottom";
+    ctx.fillText(o.titre, x + w / 2, y - 5);
+  }
+  ctx.restore();
+  return R;
+}
+
+/** Restreint le dessin au cadre du repère. */
+function clipper(ctx, R) {
+  const c = R.cadre;
+  ctx.beginPath();
+  ctx.rect(c.x, c.y, c.w, c.h);
+  ctx.clip();
+}
+
+/** Courbe y(x); les valeurs non finies interrompent le tracé. */
+/** Courbe y(x); les valeurs non finies interrompent le tracé (néon en thème sombre). */
+function courbe(ctx, R, xs, ys, couleur, lw, tirets) {
+  const chemin = new Path2D();
+  let leve = true;
+  for (let i = 0; i < xs.length; i++) {
+    const yv = ys[i];
+    if (!isFinite(yv) || !isFinite(xs[i])) { leve = true; continue; }
+    const px = R.X(xs[i]), py = Math.max(-1e5, Math.min(1e5, R.Y(yv)));
+    if (leve) { chemin.moveTo(px, py); leve = false; } else chemin.lineTo(px, py);
+  }
+  ctx.save();
+  clipper(ctx, R);
+  if (tirets) ctx.setLineDash(tirets);
+  const n = rgbNeon(couleur);
+  if (n) traitNeon(ctx, chemin, n[0], lw || 1.5, n[1] * (tirets ? 0.75 : 1));
+  else { ctx.strokeStyle = nc(couleur); ctx.lineWidth = lw || 1.5; ctx.lineJoin = "round"; ctx.stroke(chemin); }
+  ctx.restore();
+}
+
+/** Flèche entre deux points (coordonnées écran). */
+/** Flèche entre deux points (coordonnées écran); lumineuse en thème sombre. */
+function fleche(ctx, x0, y0, x1, y1, couleur, lw, tete) {
+  const n = rgbNeon(couleur);
+  if (n) { flecheNeon(ctx, x0, y0, x1, y1, n[0], lw || 2, tete || 10, n[1]); return; }
+  const dx = x1 - x0, dy = y1 - y0, L = Math.hypot(dx, dy);
+  ctx.save();
+  ctx.strokeStyle = nc(couleur); ctx.fillStyle = nc(couleur);
+  ctx.lineWidth = lw || 2; ctx.lineCap = "round";
+  if (L < 0.5) { ctx.restore(); return; }
+  const t = Math.min(tete || 10, 0.45 * L);
+  const ux = dx / L, uy = dy / L;
+  ctx.beginPath();
+  ctx.moveTo(x0, y0);
+  ctx.lineTo(x1 - ux * t * 0.8, y1 - uy * t * 0.8);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(x1, y1);
+  ctx.lineTo(x1 - ux * t - uy * t * 0.45, y1 - uy * t + ux * t * 0.45);
+  ctx.lineTo(x1 - ux * t + uy * t * 0.45, y1 - uy * t - ux * t * 0.45);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+}
+
+/** Légende: items = [[texte, couleur, tirets|"point"|"bande"], ...]. */
+function legende(ctx, x, y, items, o) {
+  o = o || {};
+  ctx.save();
+  ctx.font = (o.taille || 11.5) + "px system-ui, sans-serif";
+  const larg = Math.max(...items.map((it) => ctx.measureText(it[0]).width)) + 36;
+  const h = items.length * 17 + 8;
+  if (o.droite) x -= larg;
+  ctx.fillStyle = nc("rgba(255,255,255,0.88)");
+  ctx.strokeStyle = nc("#ccc");
+  ctx.fillRect(x, y, larg, h);
+  ctx.strokeRect(x + 0.5, y + 0.5, larg, h);
+  items.forEach(([texte, couleur, style], i) => {
+    const yy = y + 12 + 17 * i;
+    ctx.strokeStyle = nc(couleur); ctx.fillStyle = nc(couleur);
+    ctx.lineWidth = 2;
+    if (style === "point") {
+      ctx.beginPath(); ctx.arc(x + 17, yy, 4, 0, 2 * Math.PI); ctx.fill();
+    } else if (style === "bande") {
+      ctx.globalAlpha = 0.35; ctx.fillRect(x + 6, yy - 5, 22, 10); ctx.globalAlpha = 1;
+    } else {
+      ctx.setLineDash(style || []);
+      ctx.beginPath(); ctx.moveTo(x + 6, yy); ctx.lineTo(x + 28, yy); ctx.stroke();
+      ctx.setLineDash([]);
+    }
+    ctx.fillStyle = nc("#222");
+    ctx.textBaseline = "middle";
+    ctx.fillText(texte, x + 33, yy);
+  });
+  ctx.restore();
+}
+
+function texte(ctx, s, x, y, o) {
+  o = o || {};
+  ctx.save();
+  ctx.font = (o.gras ? "bold " : "") + (o.taille || 12) + "px system-ui, sans-serif";
+  ctx.fillStyle = nc(o.couleur || "#222");
+  ctx.textAlign = o.align || "left";
+  ctx.textBaseline = o.base || "alphabetic";
+  ctx.fillText(s, x, y);
+  ctx.restore();
+}
+
+// ---------------------------------------------------------------- animation
+/** Boucle d'animation: pas(dt en s) appelée à chaque image. */
+function boucle(pas) {
+  let t0 = null;
+  function image(t) {
+    const dt = t0 === null ? 0 : Math.min(0.1, (t - t0) / 1000);
+    t0 = t;
+    pas(dt);
+    requestAnimationFrame(image);
+  }
+  requestAnimationFrame(image);
+}
+
+
+// ---------------------------------------------------------------- outils communs (applets 2026-12)
+function point(ctx, P, n, coul, dx, dy, r) {
+  const q = rgbNeon(coul);
+  if (q) pointNeon(ctx, P[0], P[1], (r || 4) * 3, q[0], 0.9);
+  ctx.save(); ctx.fillStyle = nc(coul); ctx.beginPath(); ctx.arc(P[0], P[1], r || 4, 0, 2 * Math.PI); ctx.fill(); ctx.restore();
+  if (n) texte(ctx, n, P[0] + (dx || 6), P[1] + (dy || -6), { couleur: coul, gras: true });
+}
+/** Symbole de courant: sortant (⊙) si s > 0, entrant (⊗) sinon. */
+function symboleCourant(ctx, x, y, r, s, coul) {
+  ctx.save(); ctx.strokeStyle = nc(coul); ctx.fillStyle = nc(coul); ctx.lineWidth = Math.max(1, r / 4);
+  ctx.beginPath(); ctx.arc(x, y, r, 0, 2 * Math.PI); ctx.stroke();
+  if (s > 0) { ctx.beginPath(); ctx.arc(x, y, r * 0.28, 0, 2 * Math.PI); ctx.fill(); }
+  else { const k = r * 0.62; ctx.beginPath(); ctx.moveTo(x - k, y - k); ctx.lineTo(x + k, y + k); ctx.moveTo(x + k, y - k); ctx.lineTo(x - k, y + k); ctx.stroke(); }
+  ctx.restore();
+}
+/** Raisonnement pas à pas: liste d'étapes {t, x}, boutons Précédent / Suivant / Tout enchaîner. */
+function Etapes(parent, liste, surChange) {
+  const s = section(parent, "Raisonnement pas à pas");
+  const titre = el("div", { class: "etape-titre" }, s);
+  const txt = el("div", { class: "info etape-texte" }, s);
+  const b = boutons(s);
+  const E = { i: 0, auto: false, t: 0 };
+  const bp = bouton(b, "◀ Précédent", () => aller(E.i - 1));
+  const bs = bouton(b, "Suivant ▶", () => aller(E.i + 1));
+  const ba = bouton(b, "Tout enchaîner", () => { E.auto = !E.auto; if (E.auto && E.i >= liste.length - 1) aller(0); E.t = 0; maj(); });
+  function maj() {
+    titre.innerHTML = `Étape ${E.i + 1}/${liste.length}: ${liste[E.i].t}`;
+    txt.innerHTML = liste[E.i].x;
+    bp.disabled = E.i === 0; bs.disabled = E.i === liste.length - 1;
+    ba.innerHTML = E.auto ? "❚❚ Arrêter" : "Tout enchaîner"; ba.classList.toggle("actif", E.auto);
+  }
+  function aller(i) { E.i = Math.max(0, Math.min(liste.length - 1, i)); E.t = 0; maj(); if (surChange) surChange(E.i); }
+  E.avancer = (dt) => { if (!E.auto) return; E.t += dt; if (E.t > (liste[E.i].d || 7)) { if (E.i < liste.length - 1) aller(E.i + 1); else { E.auto = false; maj(); } } };
+  E.aller = aller;
+  maj();
+  return E;
+}
+
+// ====================================================================== applet
+/* Calorimétrie (TP virtuel).
+   Calorimètre de valeur en eau μ inconnue (tirée au hasard), fuites thermiques vers le laboratoire (loi de Newton,
+   constante de temps τ_f), agitation: le mélange s'homogénéise en quelques secondes; thermomètre au 0,1 °C.
+   Trois manipulations: valeur en eau par la méthode des mélanges, mesure des fuites, enthalpie de réaction de
+   neutralisation H3O+ + HO− → 2 H2O (ΔrH° ≈ −56 kJ/mol) ou de dissolution. Correction graphique des fuites
+   par extrapolation des droites avant et après l'introduction. */
+const CEAU = 4.18;    // J/(g·K)
+const MANIPS = ["Valeur en eau (méthode des mélanges)", "Enthalpie de neutralisation (acide fort + base forte)", "Dissolution du nitrate d'ammonium"];
+const etat = { manip: 0, m1: 200, T1: 18, m2: 200, T2: 60, c: 1, V: 100, md: 10, Tlab: 20, tauf: 1500,
+  mu: 0, verse: false, tv: 0, t: 0, vit: 20, lecture: true, corr: false, pret: false, graine: 1 };
+let mesures = [];
+function nouveauCalorimetre() { etat.mu = 15 + Math.round(Math.random() * 30); etat.tauf = 3000 + Math.round(Math.random() * 3000); }
+// ---------------------------------------------------------------- modèle: énergie du système (référence 0 °C)
+let S = null;
+function initManip() {
+  etat.verse = false; etat.t = 0; mesures = [];
+  const m1 = etat.manip === 0 ? etat.m1 : etat.manip === 1 ? etat.V : etat.m1;
+  S = { T: etat.T1, C: (m1 + etat.mu) * CEAU, Tm: etat.T1, apport: 0 };
+}
+/** Évolution: mélange progressif (constante 6 s), fuites (τ_f), apport de chaleur de réaction. */
+function pas(dt) {
+  const h = 0.5, n = Math.ceil(dt / h);
+  for (let k = 0; k < n; k++) {
+    const t = etat.t;
+    let dQ = -S.C * (S.T - etat.Tlab) / etat.tauf * h;          // fuites
+    if (etat.verse && S.apport > 0) { const q = Math.min(S.apport, S.apportTotal * h / 6); dQ += q * Math.sign(S.signe); S.apport -= q; }
+    S.T += dQ / S.C;
+    etat.t += h;
+    if (Math.floor(etat.t / 10) > Math.floor(t / 10)) mesures.push([etat.t, Math.round((S.T + 0.03 * gauss()) * 10) / 10]);   // un relevé toutes les 10 s
+  }
+}
+function gauss() { const u = Math.max(Math.random(), 1e-12), v = Math.random(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); }
+function verser() {
+  if (etat.verse) return;
+  etat.verse = true; etat.tv = etat.t;
+  if (etat.manip === 0) {       // eau chaude: l'énergie apportée est m2 c (T2 − T)
+    const Cb = etat.m2 * CEAU, Ti = S.T, C = S.C + Cb, Tf = (S.C * Ti + Cb * etat.T2) / C;
+    S.C = C; S.T = Ti; S.apportTotal = S.apport = (Tf - Ti) * C; S.signe = Math.sign(Tf - Ti) || 1; S.apport = Math.abs(S.apport); S.apportTotal = S.apport;
+    // le liquide ajouté entre à T2: bilan exact assuré par l'apport progressif
+  } else if (etat.manip === 1) {    // V mL de base à c mol/L (même température que l'acide), n = cV
+    const n = etat.c * etat.V * 1e-3, Q = 56.0e3 * n;
+    S.C += etat.V * CEAU; S.apportTotal = S.apport = Q; S.signe = 1;
+  } else {                        // NH4NO3: ΔsolH ≈ +25,7 kJ/mol, M = 80 g/mol
+    const n = etat.md / 80.04, Q = 25.7e3 * n;
+    S.C += etat.md * 1.7; S.apportTotal = S.apport = Q; S.signe = -1;
+  }
+  majInfo();
+}
+
+// ---------------------------------------------------------------- dessin
+function dessinerCalo(o) {
+  if (!etat.pret) return;
+  const ctx = o.ctx; o.effacer();
+  const W = o.w, H = o.h, cx = W / 2, top = H * 0.22, bot = H * 0.85, w = Math.min(W * 0.55, 170);
+  // vase Dewar
+  ctx.save(); ctx.strokeStyle = nc("#90a4ae"); ctx.lineWidth = 8; ctx.beginPath(); ctx.moveTo(cx - w / 2, top); ctx.lineTo(cx - w / 2, bot); ctx.lineTo(cx + w / 2, bot); ctx.lineTo(cx + w / 2, top); ctx.stroke();
+  ctx.lineWidth = 2; ctx.strokeStyle = nc("#cfd8dc"); ctx.beginPath(); ctx.moveTo(cx - w / 2 + 9, top); ctx.lineTo(cx - w / 2 + 9, bot - 9); ctx.lineTo(cx + w / 2 - 9, bot - 9); ctx.lineTo(cx + w / 2 - 9, top); ctx.stroke(); ctx.restore();
+  const vol = (S.C / CEAU - etat.mu), haut = Math.min(0.85, vol / 450) * (bot - top);
+  const u = Math.max(0, Math.min(1, (S.T - 5) / 60));
+  ctx.save(); ctx.fillStyle = `rgba(${Math.round(60 + 190 * u)},${Math.round(130 - 40 * u)},${Math.round(230 - 180 * u)},0.55)`; ctx.fillRect(cx - w / 2 + 11, bot - 11 - haut, w - 22, haut); ctx.restore();
+  // couvercle, agitateur, thermomètre
+  ctx.save(); ctx.fillStyle = nc("#78909c"); ctx.fillRect(cx - w / 2 - 6, top - 14, w + 12, 12); ctx.restore();
+  const ag = Math.sin(etat.t * 3) * 8;
+  ctx.save(); ctx.strokeStyle = nc("#555"); ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(cx - 25, top - 50); ctx.lineTo(cx - 25, bot - 40); ctx.moveTo(cx - 25 - 14, bot - 40 + ag * 0.3); ctx.lineTo(cx - 25 + 14, bot - 40 - ag * 0.3); ctx.stroke(); ctx.restore();
+  ctx.save(); ctx.fillStyle = nc("#eceff1"); ctx.strokeStyle = nc("#555"); ctx.fillRect(cx + 20, top - 70, 10, bot - top + 30); ctx.strokeRect(cx + 20, top - 70, 10, bot - top + 30);
+  ctx.fillStyle = "#c62828"; ctx.beginPath(); ctx.arc(cx + 25, bot - 32, 9, 0, 7); ctx.fill(); ctx.restore();
+  // afficheur
+  ctx.save(); ctx.fillStyle = "#0b1a0b"; ctx.fillRect(cx - 70, 14, 140, 44); ctx.fillStyle = "#39ff14"; ctx.font = "bold 28px 'DejaVu Sans Mono', monospace"; ctx.textAlign = "center";
+  ctx.fillText((mesures.length ? mesures[mesures.length - 1][1] : S.T).toFixed(1).replace(".", ",") + " °C", cx, 46); ctx.restore();
+  texte(ctx, "t = " + Math.round(etat.t) + " s", cx, H - 12, { align: "center", gras: true });
+  if (!etat.verse) texte(ctx, ["eau chaude prête", "base prête", "solide prêt"][etat.manip], cx, top - 26, { align: "center", couleur: "#e67e22", gras: true });
+}
+function droite(pts) { const n = pts.length, mx = pts.reduce((s, p) => s + p[0], 0) / n, my = pts.reduce((s, p) => s + p[1], 0) / n; let a = 0, b = 0; for (const p of pts) { a += (p[0] - mx) * (p[1] - my); b += (p[0] - mx) ** 2; } const k = b ? a / b : 0; return (x) => my + k * (x - mx); }
+function correction() {
+  if (!etat.verse) return null;
+  const av = mesures.filter((p) => p[0] < etat.tv - 1), ap = mesures.filter((p) => p[0] > etat.tv + 60);
+  if (av.length < 3 || ap.length < 4) return null;
+  const d1 = droite(av), d2 = droite(ap);
+  return { d1, d2, Ti: d1(etat.tv), Tf: d2(etat.tv) };
+}
+function dessinerT(o) {
+  if (!etat.pret) return;
+  const ctx = o.ctx; o.effacer();
+  const tmax = Math.max(600, etat.t + 30);
+  const ys = mesures.map((p) => p[1]).concat([S.T]), ya = Math.min(...ys) - 1.5, yb = Math.max(...ys) + 1.5;
+  const R = repere(ctx, { x: 62, y: 28, w: o.w - 84, h: o.h - 70 }, 0, tmax, ya, yb,
+    { xlabel: "t (s)", ylabel: "T (°C)", titre: "Relevé de la température (une mesure toutes les 10 s)" });
+  if (etat.verse) { courbe(ctx, R, [etat.tv, etat.tv], [ya, yb], "#e67e22", 1.4, [5, 4]); texte(ctx, "introduction", R.X(etat.tv) + 4, R.cadre.y + 14, { couleur: "#e67e22", gras: true }); }
+  mesures.forEach((p) => point(ctx, [R.X(p[0]), R.Y(p[1])], "", "#1565c0", 0, 0, 2.6));
+  const c = etat.corr && correction();
+  if (c) {
+    courbe(ctx, R, [0, etat.tv + 120], [c.d1(0), c.d1(etat.tv + 120)], "#2e7d32", 1.6, [6, 4]);
+    courbe(ctx, R, [etat.tv - 120, tmax], [c.d2(etat.tv - 120), c.d2(tmax)], "#c62828", 1.6, [6, 4]);
+    point(ctx, [R.X(etat.tv), R.Y(c.Ti)], "T_i", "#2e7d32", 6, 14, 4); point(ctx, [R.X(etat.tv), R.Y(c.Tf)], "T_f", "#c62828", 6, -8, 4);
+  }
+}
+
+// ---------------------------------------------------------------- interface
+const panneau = document.getElementById("panneau");
+entete(panneau, "Calorimétrie");
+nouveauCalorimetre();
+initManip();
+const cvC = canevas(document.getElementById("z_calo"), dessinerCalo);
+const cvT = canevas(document.getElementById("z_T"), dessinerT);
+radios(panneau, "Manipulation", MANIPS, 0, (_, i) => { etat.manip = i; initManip(); majPanneau(); });
+const sP = section(panneau, "Conditions initiales");
+const mk = (cle, label, min, max, pas, dec) => curseur(sP, { label, min, max, val: etat[cle], pas, dec, onchange: (v) => { etat[cle] = v; initManip(); majInfo(); } });
+const c1 = mk("m1", "masse d'eau dans le calorimètre m₁ (g)", 50, 400, 5, 0), c2 = mk("T1", "température initiale T₁ (°C)", 5, 30, 0.5, 1);
+const c3 = mk("m2", "masse d'eau chaude ajoutée m₂ (g)", 50, 400, 5, 0), c4 = mk("T2", "température de l'eau chaude T₂ (°C)", 30, 80, 0.5, 1);
+const c5 = mk("V", "volume de chaque solution V (mL)", 50, 200, 5, 0), c6 = mk("c", "concentration de l'acide et de la base (mol/L)", 0.2, 2, 0.1, 1);
+const c7 = mk("md", "masse de nitrate d'ammonium (g)", 2, 30, 1, 0);
+mk("Tlab", "température du laboratoire (°C)", 15, 25, 0.5, 1);
+const sA = section(panneau, "Expérience");
+const ba = boutons(sA);
+const bV = bouton(ba, "Verser / introduire", () => { verser(); });
+bouton(ba, "↺ Recommencer", () => { initManip(); majInfo(); });
+bouton(ba, "Nouveau calorimètre", () => { nouveauCalorimetre(); initManip(); majInfo(); });
+curseur(sA, { label: "accélération du temps", min: 1, max: 60, val: etat.vit, pas: 1, dec: 0, onchange: (v) => { etat.vit = v; } });
+cases(sA, null, [["correction graphique des fuites (extrapolations)", false]], (i, b) => { etat.corr = b; majInfo(); });
+const info = el("div", { class: "info" }, section(panneau, "Exploitation"));
+const sol = el("details", { class: "info" }, section(panneau, "Valeurs cachées"));
+el("summary", { text: "Afficher la valeur en eau et les fuites du calorimètre" }, sol);
+const solTxt = el("div", null, sol);
+el("p", { class: "note", html: "Valeur en eau μ: masse d'eau qui aurait la même capacité thermique que le vase, l'agitateur et le thermomètre (C<sub>calo</sub> = μ c<sub>eau</sub>). Transformation monobare et quasi adiabatique: ΔH = 0 pour l'ensemble {calorimètre + contenu}, ou ΔH = Q<sub>fuites</sub> si l'on tient compte des fuites. Les fuites sont estimées par les dérives de température avant et après l'introduction; on extrapole les deux droites à l'instant de l'introduction pour obtenir T<sub>i</sub> et T<sub>f</sub> corrigées." }, panneau);
+function majPanneau() {
+  const m = etat.manip;
+  c1.montrer(m !== 1); c2.montrer(true); c3.montrer(m === 0); c4.montrer(m === 0); c5.montrer(m === 1); c6.montrer(m === 1); c7.montrer(m === 2);
+  majInfo();
+}
+function majInfo() {
+  const c = correction(), dern = mesures.length ? mesures[mesures.length - 1][1] : S.T;
+  let h = etat.verse ? `Introduction à t = ${Math.round(etat.tv)} s` : "Laisser le calorimètre se stabiliser quelques minutes, puis verser.";
+  if (etat.verse) {
+    const Ti = c ? c.Ti : mesures.filter((p) => p[0] < etat.tv).slice(-1)[0]?.[1] ?? etat.T1;
+    const Tf = c ? c.Tf : Math.max(...mesures.filter((p) => p[0] > etat.tv).map((p) => (etat.manip === 2 ? -p[1] : p[1])).concat([-1e9])) * (etat.manip === 2 ? -1 : 1);
+    h += `<br>T<sub>i</sub> = ${fmt(Ti, 2)} °C, T<sub>f</sub> = ${fmt(Tf, 2)} °C ${c ? "(extrapolées)" : "(lectures brutes)"}`;
+    if (etat.manip === 0) {
+      const mu = etat.m2 * (etat.T2 - Tf) / (Tf - Ti) - etat.m1;
+      h += `<br>μ = m₂(T₂ − T<sub>f</sub>)/(T<sub>f</sub> − T<sub>i</sub>) − m₁ = <b>${fmt(mu, 3)} g</b>`;
+    } else if (etat.manip === 1) {
+      const n = etat.c * etat.V * 1e-3, mu = muMesure(), DH = -(2 * etat.V + mu) * CEAU * (Tf - Ti) / n / 1000;
+      h += `<br>Avec μ = ${fmt(mu, 3)} g (mesurée): Δ<sub>r</sub>H = −(2V·ρ + μ)c(T<sub>f</sub> − T<sub>i</sub>)/n = <b>${fmt(DH, 3)} kJ/mol</b>`;
+    } else {
+      const n = etat.md / 80.04, mu = muMesure(), DH = -(etat.m1 + mu) * CEAU * (Tf - Ti) / n / 1000;
+      h += `<br>Avec μ = ${fmt(mu, 3)} g: Δ<sub>sol</sub>H ≈ −(m₁ + μ)c(T<sub>f</sub> − T<sub>i</sub>)/n = <b>${fmt(DH, 3)} kJ/mol</b>`;
+    }
+  }
+  info.innerHTML = h;
+  solTxt.innerHTML = `μ = ${etat.mu} g; fuites: constante de temps τ = ${etat.tauf} s (dT/dt = −(T − T<sub>lab</sub>)/τ). Valeurs tabulées: Δ<sub>r</sub>H°(neutralisation) ≈ −56 kJ/mol; Δ<sub>sol</sub>H°(NH₄NO₃) ≈ +25,7 kJ/mol.`;
+  bV.disabled = etat.verse;
+}
+let muSauve = null;
+function muMesure() { return muSauve !== null ? muSauve : etat.mu; }
+const bMu = boutons(info.parentNode);
+bouton(bMu, "Retenir μ mesurée pour les autres manipulations", () => {
+  const c = correction(); if (etat.manip !== 0 || !c) return;
+  muSauve = etat.m2 * (etat.T2 - c.Tf) / (c.Tf - c.Ti) - etat.m1; majInfo();
+});
+etat.pret = true;
+neonSurChangement(() => { dessinerCalo(cvC); dessinerT(cvT); });
+majPanneau();
+let acc = 0;
+boucle((dt) => {
+  if (!etat.lecture) return;
+  pas(dt * etat.vit);
+  acc += dt; if (acc > 0.3) { acc = 0; majInfo(); }
+  dessinerCalo(cvC); dessinerT(cvT);
+});
+
+</script>
+<script src="mobile.js"></script>
+</body>
+</html>

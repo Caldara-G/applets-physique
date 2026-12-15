@@ -58,6 +58,8 @@ footer { margin-top: 32px; font-size: 12px; color: #777; line-height: 1.5; }
       <span>Signal échantillonné, spectre et images, critère de Shannon, fréquence apparente, reconstruction.</span></a>
     <a class="carte" href="filtrage_numerique.html"><b>Filtrage numérique</b>
       <span>Relation de récurrence appliquée à un signal bruité: moyenne glissante, passe-bas et passe-haut du premier ordre (Euler explicite ou implicite, instabilité si T<sub>e</sub> > 2τ), dérivateur et amplification du bruit; réponse en fréquence comparée au filtre analogique, code Python de la récurrence.</span></a>
+    <a class="carte" href="conversion_an.html"><b>Conversion analogique-numérique</b>
+      <span>CAN sur N bits: pas de quantification q = 2V<sub>ref</sub>/2<sup>N</sup>, erreur d'arrondi et écart-type q/√12, saturation, codes binaires; restitution par un CNA (bloqueur) et filtre de lissage.</span></a>
     <a class="carte" href="filtres.html"><b>Filtrage d'un signal périodique</b>
       <span>Diagramme de Bode, harmoniques de l'entrée, sortie en régime permanent; intégrateur, dérivateur, passe-bande.</span></a>
   </div>
@@ -114,6 +116,8 @@ footer { margin-top: 32px; font-size: 12px; color: #777; line-height: 1.5; }
   </div>
   <h3 data-domaine="em" id="em5"><span class="num">EM5</span> Le champ magnétostatique</h3>
   <div class="grille" data-domaine="em">
+    <a class="carte" href="theoreme_ampere.html"><b>Théorème d'Ampère<em class="badge">pas à pas</em></b>
+      <span>Fil de section non nulle, tube, câble coaxial, solénoïde infini: symétries, invariances, choix du contour, courant enlacé et champ B(r).</span></a>
     <a class="carte" href="champ_magnetique.html"><b>Carte de champ magnétique</b>
       <span>Fils rectilignes ou spires coaxiales: lignes de champ, Helmholtz, solénoïde, sonde.</span></a>
     <a class="carte" href="particule_chargee.html"><b>Particule chargée dans E et B</b>
@@ -128,6 +132,10 @@ footer { margin-top: 32px; font-size: 12px; color: #777; line-height: 1.5; }
   <div class="grille" data-domaine="em">
     <a class="carte" href="induction_lenz.html"><b>Induction et loi de Lenz<em class="badge">pas à pas</em></b>
       <span>Aimant qui approche ou s'éloigne d'une spire, rail de Laplace: variation du flux, orientation, f.é.m., courant induit, champ induit et force qui s'opposent à la cause.</span></a>
+    <a class="carte" href="maxwell.html"><b>Équations de Maxwell</b>
+      <span>Conservation de la charge (bilan sur une boîte), courant de déplacement dans un condensateur qui se charge, couplage E–B et propagation d'une onde à c.</span></a>
+    <a class="carte" href="poynting.html"><b>Vecteur de Poynting et bilans d'énergie</b>
+      <span>Conducteur ohmique (l'énergie Joule entre par la surface latérale), condensateur en charge, onde plane; bilan local ∂u/∂t + div Π = −j·E, ordres de grandeur de flux.</span></a>
   </div>
   <h3 data-domaine="em" id="em8"><span class="num">EM8</span> Propagation des ondes électromagnétiques: fondements</h3>
   <div class="grille" data-domaine="em">
@@ -156,6 +164,8 @@ footer { margin-top: 32px; font-size: 12px; color: #777; line-height: 1.5; }
       <span>Onde dans un conducteur ohmique: équation de diffusion, k = (1 − i)/δ, onde amortie sur l'épaisseur de peau δ, influence de ω, limite du conducteur parfait.</span></a>
     <a class="carte" href="reflexion_conducteur.html"><b>Réflexion sur un conducteur parfait<em class="badge">pas à pas</em></b>
       <span>Condition aux limites, onde réfléchie, onde stationnaire (nœuds de E, ventres de B), courant surfacique, vecteur de Poynting de moyenne nulle.</span></a>
+    <a class="carte" href="cavite.html"><b>Cavité unidimensionnelle</b>
+      <span>Modes propres entre deux conducteurs parfaits: quantification L = nλ/2, superposition de modes, peigne des fréquences propres, résonances en régime forcé.</span></a>
     <a class="carte" href="rayonnement_dipolaire.html"><b>Rayonnement dipolaire<em class="badge">pas à pas</em></b>
       <span>Dipôle oscillant, hypothèses a ≪ λ ≪ r, carte du champ rayonné, structure d'onde plane locale, indicatrice en sin²θ, puissance en ω⁴ et bleu du ciel.</span></a>
     <a class="carte" href="charge_elastiquement_liee.html"><b>Charge élastiquement liée</b>
@@ -188,6 +198,8 @@ footer { margin-top: 32px; font-size: 12px; color: #777; line-height: 1.5; }
   </div>
   <h3 data-domaine="thermo" id="d"><span class="num">D</span> Diffusion thermique</h3>
   <div class="grille" data-domaine="thermo">
+    <a class="carte" href="transferts_thermiques.html"><b>Modes de transfert thermique</b>
+      <span>Conduction, convection, rayonnement lors du refroidissement d'une tasse (loi de Newton, h<sub>r</sub> = 4εσT³); caméra thermique et rôle de l'émissivité.</span></a>
     <a class="carte" href="diffusion_thermique.html"><b>Diffusion thermique<em class="badge">pas à pas</em></b>
       <span>Bilan sur une tranche, loi de Fourier, équation de la chaleur, étalement en √(Dt) et temps L²/D, régime permanent et résistance thermique.</span></a>
     <a class="carte" href="diffusion.html"><b>Diffusion thermique 1D</b>
@@ -208,6 +220,8 @@ footer { margin-top: 32px; font-size: 12px; color: #777; line-height: 1.5; }
   <div class="grille" data-domaine="optique">
     <a class="carte" href="modele_scalaire.html"><b>Chemin optique et surfaces d'onde<em class="badge">pas à pas</em></b>
       <span>Vibration lumineuse et onde sphérique, chemin optique (AB) = ∫ n dl, surfaces d'onde (SM) = cte et retard dû à une lame, théorème de Malus, lentille: onde sphérique issue du foyer → onde plane, points conjugués et stigmatisme.</span></a>
+    <a class="carte" href="recepteurs.html"><b>Récepteurs de lumière</b>
+      <span>L'intensité comme moyenne de s² sur le temps de réponse: battements, additivité pour des ondes incohérentes; capteur photographique (bruit, saturation, contraste mesuré).</span></a>
   </div>
   <h3 data-domaine="optique" id="o3"><span class="num">O3</span> Interférences lumineuses à deux ondes</h3>
   <div class="grille" data-domaine="optique">
@@ -250,10 +264,14 @@ footer { margin-top: 32px; font-size: 12px; color: #777; line-height: 1.5; }
   <h2 data-domaine="stat" id="stat">Physique statistique</h2>
   <h3 data-domaine="stat" id="ts"><span class="num">TS</span> Éléments de thermodynamique statistique</h3>
   <div class="grille" data-domaine="stat">
+    <a class="carte" href="atmosphere_boltzmann.html"><b>Atmosphère isotherme et facteur de Boltzmann</b>
+      <span>Particules dans la pesanteur au contact d'un thermostat: répartition en exp(−mgz/kT), mélange de deux gaz; pression atmosphérique et hauteur H = RT/(Mg).</span></a>
     <a class="carte" href="fluctuations.html"><b>Fluctuations et taille du système</b>
       <span>N particules à deux niveaux au contact d'un thermostat: tirages, histogramme de l'énergie, fluctuations relatives en 1/√N.</span></a>
     <a class="carte" href="systeme_deux_niveaux.html"><b>Système à deux niveaux<em class="badge">pas à pas</em></b>
       <span>Particules qui changent de niveau au contact d'un thermostat, facteur de Boltzmann, populations à basse et haute température, énergie moyenne, capacité thermique (anomalie de Schottky).</span></a>
+    <a class="carte" href="puits_thermique.html"><b>Particules dans un puits: énergie moyenne</b>
+      <span>Populations des niveaux n²E₁ à la température T, énergie moyenne de E₁ à kT/2 (équipartition), capacité thermique, tirage de N particules.</span></a>
     <a class="carte" href="equipartition.html"><b>Équipartition de l'énergie<em class="badge">pas à pas</em></b>
       <span>Termes quadratiques et kT/2, gaz monoatomique et diatomique, degrés de liberté gelés, solide et loi de Dulong et Petit.</span></a>
   </div>
@@ -263,6 +281,8 @@ footer { margin-top: 32px; font-size: 12px; color: #777; line-height: 1.5; }
   <div class="grille" data-domaine="chimie">
     <a class="carte" href="grandeurs_standard.html"><b>Grandeurs standard de réaction</b>
       <span>Loi de Hess: Δ<sub>r</sub>H° et Δ<sub>r</sub>S° à partir des tables, cycle par les corps simples, signe de Δ<sub>r</sub>S° et Δ<sub>r</sub>n<sub>gaz</sub>; approximation d'Ellingham: Δ<sub>r</sub>G°(T), température d'inversion, K°(T); température de flamme par un chemin fictif.</span></a>
+    <a class="carte" href="calorimetrie.html"><b>Calorimétrie</b>
+      <span>TP virtuel: valeur en eau par la méthode des mélanges, fuites thermiques et correction graphique, enthalpie de neutralisation et de dissolution.</span></a>
   </div>
   <h3 data-domaine="chimie" id="tch2"><span class="num">TCh2</span> Évolution d'un système. Équilibre chimique</h3>
   <div class="grille" data-domaine="chimie">

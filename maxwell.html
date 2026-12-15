@@ -1,0 +1,740 @@
+<!doctype html>
+<html lang="fr" data-domaine="em">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Équations de Maxwell — MP* Malherbe</title>
+<style>
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body {
+  font-family: system-ui, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  font-size: 13px; color: #222; background: #eef0f3;
+}
+#app { display: flex; height: 100vh; }
+#principal { position: relative; flex: 1; display: flex; flex-direction: column; min-width: 0;
+  padding: 8px; gap: 8px; }
+.ligne-zones { display: flex; gap: 8px; min-height: 0; }
+.zone { position: relative; flex: 1; min-height: 0; min-width: 0; background: #fff;
+  border: 1px solid #d5d9df; border-radius: 6px; overflow: hidden; }
+.zone canvas { position: absolute; left: 0; top: 0; touch-action: none; }
+#panneau { width: 340px; flex: none; overflow-y: auto; background: #fff;
+  border-left: 1px solid #d5d9df; padding: 10px 14px 20px; }
+#panneau h1 { font-size: 16px; margin: 4px 0 2px; }
+.retour { font-size: 12px; color: #4a6fa5; text-decoration: none; }
+.retour:hover { text-decoration: underline; }
+.section { margin: 8px 0; padding-bottom: 8px; border-bottom: 1px solid #eceef1; }
+.section:last-child { border-bottom: none; }
+.titre { font-weight: 600; margin-bottom: 4px; color: #333; }
+.choix { display: flex; align-items: center; gap: 6px; padding: 1px 0; cursor: pointer;
+  user-select: none; }
+.choix input { margin: 0 2px 0 0; }
+.choix.off { color: #aaa; cursor: default; }
+.curseur { margin: 7px 0; }
+.curseur .tete { display: flex; justify-content: space-between; align-items: center;
+  gap: 6px; }
+.curseur .valeur { display: flex; align-items: center; gap: 2px; flex: none; }
+.saisie { width: 66px; text-align: right; font: inherit; padding: 1px 4px;
+  border: 1px solid #c9cdd3; border-radius: 3px; }
+.pm { width: 20px; height: 20px; padding: 0; border: 1px solid #c9cdd3;
+  background: #f5f6f8; border-radius: 3px; cursor: pointer; line-height: 1; }
+.pm:hover { background: #e6e9ee; }
+input[type=range] { width: 100%; margin: 3px 0 0; accent-color: #3b6fb6; }
+.boutons { display: flex; gap: 6px; flex-wrap: wrap; margin: 8px 0; }
+button.b { padding: 5px 10px; border: 1px solid #b8bec8; background: #f3f4f6;
+  border-radius: 4px; cursor: pointer; font: inherit; }
+button.b:hover { background: #e4e7ec; }
+button.b.actif { background: #dce7f7; border-color: #7f9fcf; }
+.info { background: #f6f8fa; border: 1px solid #e1e4e8; border-radius: 4px;
+  padding: 6px 8px; line-height: 1.5; }
+.note { font-size: 11.5px; color: #666; font-style: italic; line-height: 1.4; }
+.dialogue { position: fixed; inset: 0; background: rgba(0,0,0,0.3); display: none;
+  align-items: center; justify-content: center; z-index: 10; }
+.dialogue .boite { background: #fff; border-radius: 8px; padding: 16px 20px;
+  min-width: 340px; box-shadow: 0 6px 30px rgba(0,0,0,0.25); }
+.dialogue table td { padding: 3px 6px; }
+.dialogue input[type=text] { width: 80px; font: inherit; padding: 2px 4px; }
+.erreur { color: #c62828; }
+@media (max-width: 900px) {
+  #app { flex-direction: column; height: auto; }
+  #principal { height: 75vh; }
+  #panneau { width: 100%; border-left: none; border-top: 1px solid #d5d9df; }
+}
+.haut { display: flex; justify-content: space-between; align-items: center; }
+.etiquette { font-size: 11.5px; font-weight: 600; color: #fff; background: #3b5f96;
+  border-radius: 10px; padding: 2px 9px; letter-spacing: 0.02em; }
+.filigrane { position: absolute; right: 16px; bottom: 14px; z-index: 5; pointer-events: none;
+  font-size: 13px; font-weight: 700; color: #3b5f96; background: rgba(255,255,255,0.82);
+  border: 1px solid rgba(59,95,150,0.35); border-radius: 12px; padding: 3px 11px; }
+.etape-titre { font-weight: 700; color: #3b5f96; margin: 4px 0; }
+.etape-texte { line-height: 1.5; min-height: 5.5em; }
+.eqs { font-size: 13px; line-height: 1.7; }
+.eqs div { padding: 1px 6px; border-radius: 4px; }
+.eqs div.vif { background: #fff3c4; font-weight: 600; }
+</style>
+
+<link rel="stylesheet" href="domaines.css">
+</head>
+<body>
+<div id="app">
+  <div id="principal">
+    <div class="zone" id="z_anim" data-mt-nom="Animation" style="flex: 1.25"></div>
+    <div class="zone" id="z_graphe" data-mt-nom="Grandeurs" style="flex: 1"></div>
+  </div>
+  <div id="panneau"></div>
+</div>
+<script src="neon.js"></script>
+<script>
+"use strict";
+// ---------------------------------------------------------------- DOM
+function el(tag, attrs, parent) {
+  const e = document.createElement(tag);
+  if (attrs) {
+    for (const k in attrs) {
+      const v = attrs[k];
+      if (k === "text") e.textContent = v;
+      else if (k === "html") e.innerHTML = v;
+      else if (k === "class") e.className = v;
+      else if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
+      else e.setAttribute(k, v);
+    }
+  }
+  if (parent) parent.appendChild(e);
+  return e;
+}
+
+/** Nombre écrit avec une virgule décimale. */
+function fmt(v, d) {
+  if (v === Infinity) return "∞";
+  if (v === -Infinity) return "−∞";
+  if (!isFinite(v)) return "—";
+  let s = v.toFixed(d);
+  if (/^-0(\.0*)?$/.test(s)) s = s.slice(1);
+  return s.replace(".", ",").replace("-", "−");
+}
+
+function section(parent, titre) {
+  const s = el("div", { class: "section" }, parent);
+  if (titre) el("div", { class: "titre", html: titre }, s);
+  return s;
+}
+
+/** Curseur avec boutons −/+, saisie au clavier et molette.
+    o = {label, min, max, val, pas, dec, onchange} */
+function curseur(parent, o) {
+  const ligne = el("div", { class: "curseur" }, parent);
+  const tete = el("div", { class: "tete" }, ligne);
+  el("span", { html: o.label }, tete);
+  const zone = el("span", { class: "valeur" }, tete);
+  const moins = el("button", { class: "pm", text: "−", title: "diminuer" }, zone);
+  const saisie = el("input", { type: "text", class: "saisie" }, zone);
+  const plus = el("button", { class: "pm", text: "+", title: "augmenter" }, zone);
+  const r = el("input", { type: "range", min: o.min, max: o.max, step: "any" }, ligne);
+  const dec = o.dec !== undefined ? o.dec
+    : Math.max(0, -Math.floor(Math.log10(o.pas) + 1e-9));
+  let v = o.val;
+  function borne(x) {
+    x = Math.min(Math.max(x, o.min), o.max);
+    return +(o.min + Math.round((x - o.min) / o.pas) * o.pas).toFixed(10);
+  }
+  function afficher() { r.value = v; saisie.value = fmt(v, dec); }
+  function regler(x, silencieux) {
+    x = borne(x);
+    const change = Math.abs(x - v) > 1e-12;
+    v = x;
+    afficher();
+    if (change && !silencieux && o.onchange) o.onchange(v);
+  }
+  r.addEventListener("input", () => regler(parseFloat(r.value)));
+  saisie.addEventListener("change", () => {
+    const x = parseFloat(saisie.value.replace(",", ".").replace("−", "-"));
+    if (isFinite(x)) regler(x); else afficher();
+  });
+  saisie.addEventListener("keydown", (e) => { if (e.key === "Enter") saisie.blur(); });
+  moins.addEventListener("click", () => regler(v - o.pas));
+  plus.addEventListener("click", () => regler(v + o.pas));
+  r.addEventListener("keydown", (e) => {
+    const sauts = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1,
+                    PageUp: 10, PageDown: -10 };
+    if (e.key in sauts) { e.preventDefault(); regler(v + sauts[e.key] * o.pas); }
+  });
+  ligne.addEventListener("wheel", (e) => {
+    e.preventDefault();
+    regler(v + (e.deltaY < 0 ? 1 : -1) * o.pas * (e.shiftKey ? 10 : 1));
+  }, { passive: false });
+  afficher();
+  return {
+    get: () => v,
+    set: (x, silencieux) => regler(x, silencieux),
+    ligne,
+    montrer: (b) => { ligne.style.display = b ? "" : "none"; },
+  };
+}
+
+/** Groupe de boutons radio. onchange(valeur, indice). */
+function radios(parent, titre, options, actif, onchange) {
+  const s = section(parent, titre);
+  const nom = "r" + Math.random().toString(36).slice(2);
+  const items = options.map((opt, i) => {
+    const lab = el("label", { class: "choix" }, s);
+    const inp = el("input", { type: "radio", name: nom }, lab);
+    el("span", { html: opt }, lab);
+    if (i === actif) inp.checked = true;
+    inp.addEventListener("change", () => {
+      if (inp.checked && onchange) onchange(opt, i);
+    });
+    return { inp, lab };
+  });
+  return {
+    indice: () => items.findIndex((o) => o.inp.checked),
+    valeur: () => options[items.findIndex((o) => o.inp.checked)],
+    set: (i, silencieux) => {
+      items[i].inp.checked = true;
+      if (!silencieux && onchange) onchange(options[i], i);
+    },
+    desactiver: (i, b) => {
+      items[i].inp.disabled = b;
+      items[i].lab.classList.toggle("off", b);
+    },
+    section: s,
+  };
+}
+
+/** Cases à cocher. options = [[libellé, coché], ...]. onchange(indice, état). */
+function cases(parent, titre, options, onchange) {
+  const s = section(parent, titre);
+  const items = options.map(([texte, coche], i) => {
+    const lab = el("label", { class: "choix" }, s);
+    const inp = el("input", { type: "checkbox" }, lab);
+    inp.checked = coche;
+    el("span", { html: texte }, lab);
+    inp.addEventListener("change", () => onchange && onchange(i, inp.checked));
+    return inp;
+  });
+  return {
+    get: (i) => items[i].checked,
+    set: (i, b, silencieux) => {
+      items[i].checked = b;
+      if (!silencieux && onchange) onchange(i, b);
+    },
+    section: s,
+  };
+}
+
+function boutons(parent) { return el("div", { class: "boutons" }, parent); }
+function bouton(parent, texte, onclick) {
+  return el("button", { class: "b", html: texte, onclick }, parent);
+}
+
+/** En-tête du panneau de commandes. */
+function entete(panneau, titre) {
+  const haut = el("div", { class: "haut" }, panneau);
+  el("a", { class: "retour", href: "cours.html", text: "← Cours" }, haut);
+  el("span", { class: "etiquette", text: "MP* Malherbe" }, haut);
+  // filigrane visible en permanence sur la zone de simulation
+  const principal = document.getElementById("principal");
+  if (principal) el("div", { class: "filigrane", text: "MP* Malherbe" }, principal);
+  el("h1", { html: titre }, panneau);
+}
+
+// ---------------------------------------------------------------- canvas
+/** Canvas qui remplit son conteneur et se redessine quand il change de taille. */
+function canevas(conteneur, dessiner) {
+  const cv = el("canvas", null, conteneur);
+  const ctx = cv.getContext("2d");
+  const obj = { cv, ctx, w: 1, h: 1, dessiner };
+  function taille() {
+    const r = conteneur.getBoundingClientRect();
+    const dpr = window.devicePixelRatio || 1;
+    obj.w = Math.max(10, Math.floor(r.width));
+    obj.h = Math.max(10, Math.floor(r.height));
+    cv.width = Math.round(obj.w * dpr);
+    cv.height = Math.round(obj.h * dpr);
+    cv.style.width = obj.w + "px";
+    cv.style.height = obj.h + "px";
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    if (obj.dessiner) obj.dessiner(obj);
+  }
+  obj.effacer = (fond) => {
+    if (fond && fond !== "#fff") { ctx.fillStyle = nc(fond); ctx.fillRect(0, 0, obj.w, obj.h); }
+    else fondNuit(obj);
+  };
+  neonInscrire(obj);
+  new ResizeObserver(taille).observe(conteneur);
+  taille();
+  return obj;
+}
+
+/** Graduations « rondes » entre a et b (environ n intervalles). */
+function graduations(a, b, n) {
+  const brut = Math.abs(b - a) / Math.max(n, 1);
+  const mag = Math.pow(10, Math.floor(Math.log10(brut)));
+  const r = brut / mag;
+  const pas = (r < 1.5 ? 1 : r < 3 ? 2 : r < 7 ? 5 : 10) * mag;
+  const dec = Math.max(0, -Math.floor(Math.log10(pas) + 1e-9));
+  const vals = [];
+  const lo = Math.min(a, b), hi = Math.max(a, b);
+  for (let v = Math.ceil(lo / pas - 1e-9) * pas; v <= hi + pas * 1e-9; v += pas) {
+    vals.push(Math.abs(v) < pas * 1e-9 ? 0 : v);
+  }
+  return { vals, dec, pas };
+}
+
+/** Dessine un repère gradué dans le cadre {x, y, w, h} et renvoie les
+    fonctions de passage X(u), Y(v) (et inverses). */
+function repere(ctx, cadre, xmin, xmax, ymin, ymax, o) {
+  o = o || {};
+  const { x, y, w, h } = cadre;
+  const R = {
+    cadre, xmin, xmax, ymin, ymax,
+    X: (u) => x + (u - xmin) / (xmax - xmin) * w,
+    Y: (v) => y + h - (v - ymin) / (ymax - ymin) * h,
+    invX: (px) => xmin + (px - x) / w * (xmax - xmin),
+    invY: (py) => ymin + (y + h - py) / h * (ymax - ymin),
+  };
+  ctx.save();
+  ctx.fillStyle = o.fond ? nc(o.fond) : (NEON_SOMBRE ? "rgba(4,8,26,0.55)" : "#fff");
+  ctx.fillRect(x, y, w, h);
+  const gx = graduations(xmin, xmax, o.nx || Math.max(2, w / 85));
+  const gy = graduations(ymin, ymax, o.ny || Math.max(2, h / 45));
+  ctx.lineWidth = 1;
+  if (o.grille !== false) {
+    ctx.strokeStyle = nc("#e6e8eb");
+    ctx.beginPath();
+    for (const v of gx.vals) { const p = Math.round(R.X(v)) + 0.5; ctx.moveTo(p, y); ctx.lineTo(p, y + h); }
+    for (const v of gy.vals) { const p = Math.round(R.Y(v)) + 0.5; ctx.moveTo(x, p); ctx.lineTo(x + w, p); }
+    ctx.stroke();
+  }
+  if (o.zero && ymin < 0 && ymax > 0) {
+    ctx.strokeStyle = nc("#999");
+    ctx.beginPath(); ctx.moveTo(x, R.Y(0)); ctx.lineTo(x + w, R.Y(0)); ctx.stroke();
+  }
+  ctx.strokeStyle = nc("#666");
+  ctx.strokeRect(x + 0.5, y + 0.5, w, h);
+  ctx.fillStyle = nc("#333");
+  ctx.font = "11px system-ui, sans-serif";
+  if (o.etiquettesX !== false) {
+    ctx.textAlign = "center"; ctx.textBaseline = "top";
+    for (const v of gx.vals) ctx.fillText(fmt(v, gx.dec), R.X(v), y + h + 3);
+  }
+  if (o.etiquettesY !== false) {
+    ctx.textAlign = "right"; ctx.textBaseline = "middle";
+    for (const v of gy.vals) ctx.fillText(fmt(v, gy.dec), x - 4, R.Y(v));
+  }
+  ctx.font = "12px system-ui, sans-serif";
+  if (o.xlabel) {
+    ctx.textAlign = "center"; ctx.textBaseline = "top";
+    ctx.fillText(o.xlabel, x + w / 2, y + h + 18);
+  }
+  if (o.ylabel) {
+    ctx.save();
+    ctx.translate(x - (o.decY || 38), y + h / 2);
+    ctx.rotate(-Math.PI / 2);
+    ctx.textAlign = "center"; ctx.textBaseline = "bottom";
+    ctx.fillText(o.ylabel, 0, 0);
+    ctx.restore();
+  }
+  if (o.titre) {
+    ctx.font = "bold 12.5px system-ui, sans-serif";
+    ctx.textAlign = "center"; ctx.textBaseline = "bottom";
+    ctx.fillText(o.titre, x + w / 2, y - 5);
+  }
+  ctx.restore();
+  return R;
+}
+
+/** Restreint le dessin au cadre du repère. */
+function clipper(ctx, R) {
+  const c = R.cadre;
+  ctx.beginPath();
+  ctx.rect(c.x, c.y, c.w, c.h);
+  ctx.clip();
+}
+
+/** Courbe y(x); les valeurs non finies interrompent le tracé. */
+/** Courbe y(x); les valeurs non finies interrompent le tracé (néon en thème sombre). */
+function courbe(ctx, R, xs, ys, couleur, lw, tirets) {
+  const chemin = new Path2D();
+  let leve = true;
+  for (let i = 0; i < xs.length; i++) {
+    const yv = ys[i];
+    if (!isFinite(yv) || !isFinite(xs[i])) { leve = true; continue; }
+    const px = R.X(xs[i]), py = Math.max(-1e5, Math.min(1e5, R.Y(yv)));
+    if (leve) { chemin.moveTo(px, py); leve = false; } else chemin.lineTo(px, py);
+  }
+  ctx.save();
+  clipper(ctx, R);
+  if (tirets) ctx.setLineDash(tirets);
+  const n = rgbNeon(couleur);
+  if (n) traitNeon(ctx, chemin, n[0], lw || 1.5, n[1] * (tirets ? 0.75 : 1));
+  else { ctx.strokeStyle = nc(couleur); ctx.lineWidth = lw || 1.5; ctx.lineJoin = "round"; ctx.stroke(chemin); }
+  ctx.restore();
+}
+
+/** Flèche entre deux points (coordonnées écran). */
+/** Flèche entre deux points (coordonnées écran); lumineuse en thème sombre. */
+function fleche(ctx, x0, y0, x1, y1, couleur, lw, tete) {
+  const n = rgbNeon(couleur);
+  if (n) { flecheNeon(ctx, x0, y0, x1, y1, n[0], lw || 2, tete || 10, n[1]); return; }
+  const dx = x1 - x0, dy = y1 - y0, L = Math.hypot(dx, dy);
+  ctx.save();
+  ctx.strokeStyle = nc(couleur); ctx.fillStyle = nc(couleur);
+  ctx.lineWidth = lw || 2; ctx.lineCap = "round";
+  if (L < 0.5) { ctx.restore(); return; }
+  const t = Math.min(tete || 10, 0.45 * L);
+  const ux = dx / L, uy = dy / L;
+  ctx.beginPath();
+  ctx.moveTo(x0, y0);
+  ctx.lineTo(x1 - ux * t * 0.8, y1 - uy * t * 0.8);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(x1, y1);
+  ctx.lineTo(x1 - ux * t - uy * t * 0.45, y1 - uy * t + ux * t * 0.45);
+  ctx.lineTo(x1 - ux * t + uy * t * 0.45, y1 - uy * t - ux * t * 0.45);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+}
+
+/** Légende: items = [[texte, couleur, tirets|"point"|"bande"], ...]. */
+function legende(ctx, x, y, items, o) {
+  o = o || {};
+  ctx.save();
+  ctx.font = (o.taille || 11.5) + "px system-ui, sans-serif";
+  const larg = Math.max(...items.map((it) => ctx.measureText(it[0]).width)) + 36;
+  const h = items.length * 17 + 8;
+  if (o.droite) x -= larg;
+  ctx.fillStyle = nc("rgba(255,255,255,0.88)");
+  ctx.strokeStyle = nc("#ccc");
+  ctx.fillRect(x, y, larg, h);
+  ctx.strokeRect(x + 0.5, y + 0.5, larg, h);
+  items.forEach(([texte, couleur, style], i) => {
+    const yy = y + 12 + 17 * i;
+    ctx.strokeStyle = nc(couleur); ctx.fillStyle = nc(couleur);
+    ctx.lineWidth = 2;
+    if (style === "point") {
+      ctx.beginPath(); ctx.arc(x + 17, yy, 4, 0, 2 * Math.PI); ctx.fill();
+    } else if (style === "bande") {
+      ctx.globalAlpha = 0.35; ctx.fillRect(x + 6, yy - 5, 22, 10); ctx.globalAlpha = 1;
+    } else {
+      ctx.setLineDash(style || []);
+      ctx.beginPath(); ctx.moveTo(x + 6, yy); ctx.lineTo(x + 28, yy); ctx.stroke();
+      ctx.setLineDash([]);
+    }
+    ctx.fillStyle = nc("#222");
+    ctx.textBaseline = "middle";
+    ctx.fillText(texte, x + 33, yy);
+  });
+  ctx.restore();
+}
+
+function texte(ctx, s, x, y, o) {
+  o = o || {};
+  ctx.save();
+  ctx.font = (o.gras ? "bold " : "") + (o.taille || 12) + "px system-ui, sans-serif";
+  ctx.fillStyle = nc(o.couleur || "#222");
+  ctx.textAlign = o.align || "left";
+  ctx.textBaseline = o.base || "alphabetic";
+  ctx.fillText(s, x, y);
+  ctx.restore();
+}
+
+// ---------------------------------------------------------------- animation
+/** Boucle d'animation: pas(dt en s) appelée à chaque image. */
+function boucle(pas) {
+  let t0 = null;
+  function image(t) {
+    const dt = t0 === null ? 0 : Math.min(0.1, (t - t0) / 1000);
+    t0 = t;
+    pas(dt);
+    requestAnimationFrame(image);
+  }
+  requestAnimationFrame(image);
+}
+
+
+// ---------------------------------------------------------------- outils communs (applets 2026-12)
+function point(ctx, P, n, coul, dx, dy, r) {
+  const q = rgbNeon(coul);
+  if (q) pointNeon(ctx, P[0], P[1], (r || 4) * 3, q[0], 0.9);
+  ctx.save(); ctx.fillStyle = nc(coul); ctx.beginPath(); ctx.arc(P[0], P[1], r || 4, 0, 2 * Math.PI); ctx.fill(); ctx.restore();
+  if (n) texte(ctx, n, P[0] + (dx || 6), P[1] + (dy || -6), { couleur: coul, gras: true });
+}
+/** Symbole de courant: sortant (⊙) si s > 0, entrant (⊗) sinon. */
+function symboleCourant(ctx, x, y, r, s, coul) {
+  ctx.save(); ctx.strokeStyle = nc(coul); ctx.fillStyle = nc(coul); ctx.lineWidth = Math.max(1, r / 4);
+  ctx.beginPath(); ctx.arc(x, y, r, 0, 2 * Math.PI); ctx.stroke();
+  if (s > 0) { ctx.beginPath(); ctx.arc(x, y, r * 0.28, 0, 2 * Math.PI); ctx.fill(); }
+  else { const k = r * 0.62; ctx.beginPath(); ctx.moveTo(x - k, y - k); ctx.lineTo(x + k, y + k); ctx.moveTo(x + k, y - k); ctx.lineTo(x - k, y + k); ctx.stroke(); }
+  ctx.restore();
+}
+/** Raisonnement pas à pas: liste d'étapes {t, x}, boutons Précédent / Suivant / Tout enchaîner. */
+function Etapes(parent, liste, surChange) {
+  const s = section(parent, "Raisonnement pas à pas");
+  const titre = el("div", { class: "etape-titre" }, s);
+  const txt = el("div", { class: "info etape-texte" }, s);
+  const b = boutons(s);
+  const E = { i: 0, auto: false, t: 0 };
+  const bp = bouton(b, "◀ Précédent", () => aller(E.i - 1));
+  const bs = bouton(b, "Suivant ▶", () => aller(E.i + 1));
+  const ba = bouton(b, "Tout enchaîner", () => { E.auto = !E.auto; if (E.auto && E.i >= liste.length - 1) aller(0); E.t = 0; maj(); });
+  function maj() {
+    titre.innerHTML = `Étape ${E.i + 1}/${liste.length}: ${liste[E.i].t}`;
+    txt.innerHTML = liste[E.i].x;
+    bp.disabled = E.i === 0; bs.disabled = E.i === liste.length - 1;
+    ba.innerHTML = E.auto ? "❚❚ Arrêter" : "Tout enchaîner"; ba.classList.toggle("actif", E.auto);
+  }
+  function aller(i) { E.i = Math.max(0, Math.min(liste.length - 1, i)); E.t = 0; maj(); if (surChange) surChange(E.i); }
+  E.avancer = (dt) => { if (!E.auto) return; E.t += dt; if (E.t > (liste[E.i].d || 7)) { if (E.i < liste.length - 1) aller(E.i + 1); else { E.auto = false; maj(); } } };
+  E.aller = aller;
+  maj();
+  return E;
+}
+
+// ====================================================================== applet
+/* Équations de Maxwell. Trois situations:
+   1) conservation de la charge (1D): ∂ρ/∂t + ∂j/∂x = 0, bilan de charge sur une boîte [x1, x2];
+   2) condensateur en charge: le courant de déplacement ε0 ∂E/∂t prolonge le courant de conduction
+      (théorème d'Ampère généralisé, indépendance vis-à-vis de la surface choisie);
+   3) couplage E–B et propagation (schéma de Yee 1D): Maxwell-Faraday et Maxwell-Ampère dans le vide. */
+const MODES = ["Conservation de la charge", "Condensateur en charge: courant de déplacement", "Couplage E–B: propagation"];
+const etat = { mode: 0, t: 0, lecture: true, vit: 1, pret: false,
+  v: 0.6, D: 0.05, x1: 0.45, x2: 0.65,                 // conservation
+  surf: 0, tau: 2,                                      // condensateur
+  src: 0, f: 1 };                                       // propagation
+const C_RHO = "#c62828", C_J = "#1565c0", C_E = "#c62828", C_B = "#1565c0", C_V = "#2e7d32", C_O = "#e67e22";
+
+// ---------------------------------------------------------------- 1) conservation de la charge (volumes finis)
+const NX = 400;
+let rho = new Float64Array(NX), hist = [];
+function initCharge() {
+  for (let i = 0; i < NX; i++) { const x = i / NX; rho[i] = Math.exp(-(((x - 0.2) / 0.05) ** 2)); }
+  hist = []; etat.t = 0;
+}
+function courant(r) {          // j aux interfaces i+1/2: advection (amont) + diffusion
+  const j = new Float64Array(NX + 1), dx = 1 / NX;
+  for (let i = 1; i < NX; i++) j[i] = etat.v * (etat.v > 0 ? r[i - 1] : r[i]) - etat.D * (r[i] - r[i - 1]) / dx;
+  return j;
+}
+function pasCharge(dt) {
+  const dx = 1 / NX, n = Math.ceil(dt / Math.min(0.4 * dx / Math.abs(etat.v || 1e-9), 0.2 * dx * dx / (etat.D || 1e-9), dt));
+  const h = dt / n;
+  for (let k = 0; k < n; k++) { const j = courant(rho); for (let i = 0; i < NX; i++) rho[i] -= h * (j[i + 1] - j[i]) / dx; }
+  etat.t += dt;
+  const Q = chargeBoite(), j = courant(rho), i1 = Math.round(etat.x1 * NX), i2 = Math.round(etat.x2 * NX);
+  hist.push([etat.t, Q, j[i1] - j[i2]]);
+  if (hist.length > 600) hist.shift();
+}
+function chargeBoite() { let s = 0; const i1 = Math.round(etat.x1 * NX), i2 = Math.round(etat.x2 * NX); for (let i = i1; i < i2; i++) s += rho[i] / NX; return s; }
+
+// ---------------------------------------------------------------- 2) condensateur (RC)
+const iC = (t) => Math.exp(-t / etat.tau), qC = (t) => 1 - Math.exp(-t / etat.tau);    // unités réduites: i0 = E/R, q∞ = CE
+
+// ---------------------------------------------------------------- 3) Yee 1D (c = 1)
+const NY = 700;
+let Ey = new Float64Array(NY), Bz = new Float64Array(NY);
+function initYee() { Ey.fill(0); Bz.fill(0); etat.t = 0; }
+function pasYee(dt) {
+  const dx = 1 / 140, h = 0.5 * dx, n = Math.round(dt / h);
+  for (let k = 0; k < n; k++) {
+    for (let i = 0; i < NY - 1; i++) Bz[i] -= h / dx * (Ey[i + 1] - Ey[i]);              // ∂B/∂t = −∂E/∂x
+    for (let i = 1; i < NY; i++) Ey[i] -= h / dx * (Bz[i] - Bz[i - 1]);                  // ∂E/∂t = −c² ∂B/∂x
+    etat.t += h;
+    const t = etat.t;
+    Ey[20] += etat.src === 0 ? 0.5 * Math.exp(-(((t - 0.6) / 0.15) ** 2)) * 0.2 : 0.06 * Math.sin(2 * Math.PI * etat.f * t);
+    Ey[NY - 1] = Ey[NY - 2];
+  }
+}
+
+// ---------------------------------------------------------------- dessin
+function dessinerAnim(o) {
+  if (!etat.pret) return;
+  const ctx = o.ctx; o.effacer();
+  if (etat.mode === 0) animCharge(o, ctx);
+  else if (etat.mode === 1) animCondensateur(o, ctx);
+  else animYee(o, ctx);
+}
+function animCharge(o, ctx) {
+  const R = repere(ctx, { x: 56, y: 30, w: o.w - 80, h: o.h - 74 }, 0, 1, -0.05, 1.15,
+    { xlabel: "x", ylabel: "ρ (u.a.)", titre: "Densité de charge ρ(x, t) et densité de courant j(x, t)" });
+  // boîte
+  ctx.save(); ctx.fillStyle = nc(C_V); ctx.globalAlpha = 0.12; ctx.fillRect(R.X(etat.x1), R.cadre.y, R.X(etat.x2) - R.X(etat.x1), R.cadre.h); ctx.restore();
+  courbe(ctx, R, [etat.x1, etat.x1], [-0.05, 1.15], C_V, 1.5, [5, 4]); courbe(ctx, R, [etat.x2, etat.x2], [-0.05, 1.15], C_V, 1.5, [5, 4]);
+  texte(ctx, "boîte [x₁, x₂]", R.X((etat.x1 + etat.x2) / 2), R.cadre.y + 16, { couleur: C_V, gras: true, align: "center" });
+  const xs = Array.from({ length: NX }, (_, i) => (i + 0.5) / NX);
+  courbe(ctx, R, xs, Array.from(rho), C_RHO, 2.6);
+  const j = courant(rho), jm = Math.max(0.05, ...Array.from(j).map(Math.abs));
+  courbe(ctx, R, Array.from({ length: NX + 1 }, (_, i) => i / NX), Array.from(j).map((v) => 0.5 * v / jm), C_J, 1.6, [6, 3]);
+  // flèches de courant aux bords de la boîte
+  for (const xb of [etat.x1, etat.x2]) {
+    const v = j[Math.round(xb * NX)] / jm, y = R.Y(0.95);
+    if (Math.abs(v) > 0.02) fleche(ctx, R.X(xb) - 30 * v, y, R.X(xb) + 30 * v, y, C_J, 2.6, 9);
+  }
+  legende(ctx, R.cadre.x + R.cadre.w - 6, R.cadre.y + 26, [["ρ(x, t)", C_RHO], ["j(x, t) (échelle arbitraire)", C_J, [6, 3]]], { droite: true });
+}
+function animCondensateur(o, ctx) {
+  const W = o.w, H = o.h, t = etat.t, i = iC(t), q = qC(t);
+  texte(ctx, "Circuit RC: le condensateur se charge", 14, 22, { gras: true, couleur: "#3b5f96" });
+  const xg = W * 0.12, xd = W * 0.62, yh = H * 0.25, yb = H * 0.8, xc = xd, gap = 40, Ph = H * 0.24;
+  ctx.save(); ctx.strokeStyle = nc("#555"); ctx.lineWidth = 2.5;
+  const ym = (yh + yb) / 2;
+  ctx.beginPath(); ctx.moveTo(xg, yb); ctx.lineTo(xg, yh); ctx.lineTo(xc - gap / 2 - 70, yh); ctx.lineTo(xc - gap / 2 - 70, ym); ctx.lineTo(xc - gap / 2, ym);
+  ctx.moveTo(xc + gap / 2, ym); ctx.lineTo(xc + gap / 2 + 50, ym); ctx.lineTo(xc + gap / 2 + 50, yb); ctx.lineTo(xg, yb); ctx.stroke(); ctx.restore();
+  // générateur et résistance
+  ctx.save(); ctx.fillStyle = nc("#fff"); ctx.strokeStyle = nc("#555"); ctx.lineWidth = 2;
+  ctx.fillRect(xg - 14, (yh + yb) / 2 - 20, 28, 40); ctx.strokeRect(xg - 14, (yh + yb) / 2 - 20, 28, 40);
+  ctx.fillRect((xg + xc) / 2 - 40, yh - 10, 80, 20); ctx.strokeRect((xg + xc) / 2 - 40, yh - 10, 80, 20); ctx.restore();
+  texte(ctx, "E", xg - 5, (yh + yb) / 2 + 5, { gras: true }); texte(ctx, "R", (xg + xc) / 2 - 4, yh - 16, { gras: true });
+  // armatures
+  const yc = (yh + yb) / 2;
+  for (const [dx, sg] of [[-gap / 2, 1], [gap / 2, -1]]) {
+    ctx.save(); ctx.strokeStyle = nc(sg > 0 ? C_E : C_B); ctx.lineWidth = 5; ctx.beginPath(); ctx.moveTo(xc + dx, yc - Ph / 2); ctx.lineTo(xc + dx, yc + Ph / 2); ctx.stroke(); ctx.restore();
+    const nq = Math.round(q * 7);
+    for (let k = 0; k < nq; k++) texte(ctx, sg > 0 ? "+" : "−", xc + dx + (sg > 0 ? -12 : 6), yc - Ph / 2 + 10 + k * Ph / 7, { couleur: sg > 0 ? C_E : C_B, gras: true, taille: 14 });
+  }
+  // champ E entre les armatures
+  const nE = Math.round(q * 6);
+  for (let k = 0; k < nE; k++) { const y = yc - Ph / 2 + (k + 0.5) * Ph / 6; fleche(ctx, xc - gap / 2 + 4, y, xc + gap / 2 - 4, y, C_E, 1.6, 6); }
+  // électrons/courant: flèches sur le fil
+  const L = 10 + 30 * i;
+  fleche(ctx, xg, yb - (yb - yh) * 0.3, xg, yb - (yb - yh) * 0.3 - L, C_O, 3, 10);
+  texte(ctx, "i = " + fmt(i, 2) + " i₀", xg + 10, yb - (yb - yh) * 0.35, { couleur: C_O, gras: true });
+  // contour d'Ampère autour du fil, près de l'armature gauche
+  const xa = xc - gap / 2 - 35, ya = yc;
+  ctx.save(); ctx.strokeStyle = nc(C_V); ctx.lineWidth = 2.4; ctx.setLineDash([6, 4]);
+  ctx.beginPath(); ctx.ellipse(xa, ya, 9, 30, 0, 0, 2 * Math.PI); ctx.stroke(); ctx.restore();
+  texte(ctx, "contour C", xa - 75, ya - 40, { couleur: C_V, gras: true });
+  // surfaces S1 (plane) ou S2 (sac entre les armatures)
+  ctx.save(); ctx.fillStyle = nc(C_V); ctx.globalAlpha = 0.22;
+  if (etat.surf === 0) { ctx.beginPath(); ctx.ellipse(xa, ya, 9, 30, 0, 0, 2 * Math.PI); ctx.fill(); }
+  else {
+    ctx.beginPath(); ctx.moveTo(xa, ya - 30);
+    ctx.bezierCurveTo(xc - 10, ya - Ph / 2 - 35, xc + 6, ya - Ph / 2, xc + 6, ya);
+    ctx.bezierCurveTo(xc + 6, ya + Ph / 2, xc - 10, ya + Ph / 2 + 35, xa, ya + 30); ctx.closePath(); ctx.fill();
+    ctx.globalAlpha = 0.9; ctx.strokeStyle = nc(C_V); ctx.lineWidth = 1.2; ctx.stroke();
+  }
+  ctx.restore();
+  const lab = etat.surf === 0 ? "S₁ (plane): traversée par le fil, I = i" : "S₂ (en sac): passe entre les armatures, aucun courant de conduction";
+  texte(ctx, lab, W * 0.05, H - 14, { couleur: C_V, gras: true });
+  // bilan à droite
+  const xr = W * 0.7;
+  const lignes = etat.surf === 0
+    ? ["À travers S₁:", "courant de conduction: i", "courant de déplacement: 0", "∮B·dl = μ₀ i"]
+    : ["À travers S₂:", "courant de conduction: 0", "courant de déplacement: ε₀ dΦ_E/dt = i", "∮B·dl = μ₀ i (même valeur!)"];
+  lignes.forEach((s, k) => texte(ctx, s, xr, H * 0.32 + k * 22, { gras: k === 0 || k === 3, couleur: k === 3 ? C_V : "#222", taille: 13 }));
+  texte(ctx, "Sans le terme de déplacement, ∮B·dl dépendrait", xr, H * 0.32 + 5 * 22, { couleur: "#666", taille: 12 });
+  texte(ctx, "de la surface choisie: contradiction.", xr, H * 0.32 + 6 * 22, { couleur: "#666", taille: 12 });
+}
+function animYee(o, ctx) {
+  const R = repere(ctx, { x: 56, y: 30, w: o.w - 80, h: o.h - 74 }, 0, NY / 140, -1.1, 1.1,
+    { xlabel: "x (unités: c × durée)", ylabel: "E_y et cB_z (u.a.)", titre: "Onde émise par une source: E crée B, B crée E" });
+  const xs = Array.from({ length: NY }, (_, i) => i / 140), m = Math.max(0.15, ...Array.from(Ey).map(Math.abs));
+  courbe(ctx, R, xs, Array.from(Ey).map((v) => v / m), C_E, 2.4);
+  courbe(ctx, R, xs.map((x) => x + 0.5 / 140), Array.from(Bz).map((v) => v / m), C_B, 2, [6, 3]);
+  // front d'onde
+  const xf = etat.t - (etat.src === 0 ? 0.6 : 0) + 20 / 140;
+  if (xf > 0 && xf < NY / 140) { courbe(ctx, R, [xf, xf], [-1.1, 1.1], C_V, 1.2, [3, 4]); texte(ctx, "front: x = ct", R.X(xf) + 4, R.cadre.y + 16, { couleur: C_V, gras: true }); }
+  legende(ctx, R.cadre.x + R.cadre.w - 6, R.cadre.y + R.cadre.h - 52, [["E_y", C_E], ["c B_z", C_B, [6, 3]]], { droite: true });
+}
+function dessinerGraphe(o) {
+  if (!etat.pret) return;
+  const ctx = o.ctx; o.effacer();
+  if (etat.mode === 0) {
+    if (hist.length < 2) return;
+    const ta = hist[0][0], tb = Math.max(hist[hist.length - 1][0], ta + 1e-3);
+    // dQ/dt numérique
+    const ts = [], dq = [], fl = [];
+    for (let k = 1; k < hist.length; k++) { ts.push(hist[k][0]); dq.push((hist[k][1] - hist[k - 1][1]) / (hist[k][0] - hist[k - 1][0])); fl.push(hist[k][2]); }
+    const m = Math.max(0.05, ...dq.map(Math.abs), ...fl.map(Math.abs)) * 1.15;
+    const R = repere(ctx, { x: 62, y: 28, w: o.w - 84, h: o.h - 72 }, ta, tb, -m, m,
+      { xlabel: "t", ylabel: "débit de charge", titre: "Bilan sur la boîte: dQ/dt = j(x₁) − j(x₂)" });
+    courbe(ctx, R, ts, fl, C_J, 4); courbe(ctx, R, ts, dq, C_RHO, 1.8, [6, 3]);
+    legende(ctx, R.cadre.x + 6, R.cadre.y + 6, [["j(x₁) − j(x₂): courant entrant", C_J], ["dQ/dt: variation de la charge", C_RHO, [6, 3]]]);
+  } else if (etat.mode === 1) {
+    const T = etat.tau * 5, n = 200, ts = [], is = [], qs = [];
+    for (let k = 0; k <= n; k++) { const t = T * k / n; ts.push(t); is.push(iC(t)); qs.push(qC(t)); }
+    const R = repere(ctx, { x: 62, y: 28, w: o.w - 84, h: o.h - 72 }, 0, T, 0, 1.15,
+      { xlabel: "t (s)", ylabel: "u.a.", titre: "Courant de conduction et courant de déplacement" });
+    courbe(ctx, R, ts, qs, "#7b2d8e", 2); courbe(ctx, R, ts, is, C_O, 4);
+    courbe(ctx, R, ts, is, C_V, 1.8, [6, 4]);
+    const tt = Math.min(etat.t, T); courbe(ctx, R, [tt, tt], [0, 1.15], "#666", 1, [3, 3]);
+    legende(ctx, R.cadre.x + R.cadre.w - 6, R.cadre.y + 30, [["i (conduction, dans le fil)", C_O], ["ε₀ S dE/dt (déplacement, entre les armatures)", C_V, [6, 4]], ["charge q/CE", "#7b2d8e"]], { droite: true });
+  } else {
+    // énergie électromagnétique et vérification de la vitesse
+    const xs = [], u = [];
+    for (let i = 0; i < NY; i += 2) { xs.push(i / 140); u.push(0.5 * (Ey[i] * Ey[i] + Bz[i] * Bz[i])); }
+    const m = Math.max(1e-6, ...u) * 1.15;
+    const R = repere(ctx, { x: 62, y: 28, w: o.w - 84, h: o.h - 72 }, 0, NY / 140, 0, m,
+      { xlabel: "x", ylabel: "u (u.a.)", titre: "Énergie volumique u = ε₀E²/2 + B²/(2μ₀): elle se propage à c" });
+    courbe(ctx, R, xs, u, C_O, 2.2);
+  }
+}
+
+// ---------------------------------------------------------------- interface
+const panneau = document.getElementById("panneau");
+entete(panneau, "Équations de Maxwell");
+const cvA = canevas(document.getElementById("z_anim"), dessinerAnim);
+const cvG = canevas(document.getElementById("z_graphe"), dessinerGraphe);
+radios(panneau, "Situation", MODES, 0, (_, i) => { etat.mode = i; recommencer(); });
+const sT = section(panneau, "Animation");
+const bt = boutons(sT);
+const bL = bouton(bt, "❚❚ Pause", () => { etat.lecture = !etat.lecture; bL.innerHTML = etat.lecture ? "❚❚ Pause" : "▶ Lecture"; });
+bouton(bt, "↺ Recommencer", () => recommencer());
+curseur(sT, { label: "vitesse de l'animation", min: 0.2, max: 3, val: 1, pas: 0.1, dec: 1, onchange: (v) => { etat.vit = v; } });
+const sC = section(panneau, "Paramètres");
+const c1 = curseur(sC, { label: "vitesse d'entraînement des charges v", min: -1, max: 1, val: etat.v, pas: 0.05, dec: 2, onchange: (v) => { etat.v = v; } });
+const c2 = curseur(sC, { label: "coefficient de diffusion D", min: 0, max: 0.2, val: etat.D, pas: 0.005, dec: 3, onchange: (v) => { etat.D = v; } });
+const c3 = curseur(sC, { label: "bord gauche de la boîte x₁", min: 0.05, max: 0.9, val: etat.x1, pas: 0.01, dec: 2, onchange: (v) => { etat.x1 = Math.min(v, etat.x2 - 0.05); hist = []; } });
+const c4 = curseur(sC, { label: "bord droit de la boîte x₂", min: 0.1, max: 0.95, val: etat.x2, pas: 0.01, dec: 2, onchange: (v) => { etat.x2 = Math.max(v, etat.x1 + 0.05); hist = []; } });
+const c5 = curseur(sC, { label: "constante de temps RC (s)", min: 0.5, max: 5, val: etat.tau, pas: 0.1, dec: 1, onchange: (v) => { etat.tau = v; } });
+const r6 = radios(sC, null, ["Surface S₁ plane (traversée par le fil)", "Surface S₂ en sac (entre les armatures)"], 0, (_, i) => { etat.surf = i; });
+const r7 = radios(sC, null, ["Source: impulsion", "Source: sinusoïdale"], 0, (_, i) => { etat.src = i; recommencer(); });
+const c8 = curseur(sC, { label: "fréquence de la source (u.a.)", min: 0.3, max: 3, val: etat.f, pas: 0.1, dec: 1, onchange: (v) => { etat.f = v; } });
+const sEq = section(panneau, "Les équations de Maxwell");
+const eqs = el("div", { class: "eqs" }, sEq);
+const EQ = [
+  ["cons", "Conservation de la charge: ∂ρ/∂t + div j = 0"],
+  ["MG", "Maxwell-Gauss: div E = ρ/ε₀ ⟷ ∯E·dS = Q<sub>int</sub>/ε₀"],
+  ["MT", "Maxwell-Thomson: div B = 0 ⟷ ∯B·dS = 0"],
+  ["MF", "Maxwell-Faraday: rot E = −∂B/∂t ⟷ ∮E·dl = −dΦ<sub>B</sub>/dt"],
+  ["MA", "Maxwell-Ampère: rot B = μ₀ j + μ₀ε₀ ∂E/∂t ⟷ ∮B·dl = μ₀(I + ε₀ dΦ<sub>E</sub>/dt)"],
+];
+const lignesEq = EQ.map(([k, h]) => el("div", { html: h }, eqs));
+const info = el("div", { class: "info" }, section(panneau, "Commentaire"));
+const NOTES = [
+  "La charge ne se crée ni ne se détruit: la variation de la charge contenue dans la boîte est égale au courant qui entre moins celui qui sort. En prenant une boîte infiniment fine: ∂ρ/∂t + ∂j/∂x = 0 (à une dimension). Cette équation est contenue dans les équations de Maxwell: div(rot B) = 0 avec Maxwell-Ampère et Maxwell-Gauss la redonne.",
+  "Le théorème d'Ampère de la magnétostatique (∮B·dl = μ₀I) ne peut pas s'appliquer tel quel: le courant à travers S₁ vaut i, à travers S₂ il est nul. Maxwell ajoute le courant de déplacement ε₀ ∂E/∂t: entre les armatures, E = q/(ε₀S) et ε₀S dE/dt = dq/dt = i. Le courant total est le même à travers toutes les surfaces qui s'appuient sur le contour.",
+  "Une variation de E crée un champ B (Maxwell-Ampère, terme de déplacement), une variation de B crée un champ E (Maxwell-Faraday): ce couplage auto-entretenu se propage à c = 1/√(μ₀ε₀). C'est l'origine des ondes électromagnétiques; on en déduit l'équation de d'Alembert. Pour une onde progressive dans le sens +x: E<sub>y</sub> = cB<sub>z</sub>.",
+];
+function recommencer() {
+  etat.t = 0;
+  if (etat.mode === 0) initCharge();
+  if (etat.mode === 2) initYee();
+  maj();
+}
+function maj() {
+  const m = etat.mode;
+  [c1, c2, c3, c4].forEach((c) => c.montrer(m === 0)); c5.montrer(m === 1);
+  r6.section.style.display = m === 1 ? "" : "none"; r7.section.style.display = m === 2 ? "" : "none"; c8.montrer(m === 2 && etat.src === 1);
+  const vifs = [["cons", "MA", "MG"], ["MA"], ["MF", "MA"]][m];
+  lignesEq.forEach((d, k) => d.classList.toggle("vif", vifs.includes(EQ[k][0])));
+  info.innerHTML = NOTES[m];
+}
+etat.pret = true;
+neonSurChangement(() => { dessinerAnim(cvA); dessinerGraphe(cvG); });
+initCharge(); maj();
+boucle((dt) => {
+  if (etat.lecture) {
+    const d = dt * etat.vit;
+    if (etat.mode === 0) { pasCharge(d * 0.4); if (etat.t * Math.abs(etat.v) > 0.95) initCharge(); }
+    else if (etat.mode === 1) { etat.t += d; if (etat.t > etat.tau * 5.5) etat.t = 0; }
+    else { pasYee(d * 1.2); if (etat.src === 0 && etat.t > NY / 140 + 1.5) initYee(); }
+  }
+  if (etat.mode === 2) c8.montrer(etat.src === 1);
+  dessinerAnim(cvA); dessinerGraphe(cvG);
+});
+
+</script>
+<script src="mobile.js"></script>
+</body>
+</html>

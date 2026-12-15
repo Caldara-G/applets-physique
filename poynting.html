@@ -1,0 +1,683 @@
+<!doctype html>
+<html lang="fr" data-domaine="em">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vecteur de Poynting et bilans d'énergie — MP* Malherbe</title>
+<style>
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body {
+  font-family: system-ui, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  font-size: 13px; color: #222; background: #eef0f3;
+}
+#app { display: flex; height: 100vh; }
+#principal { position: relative; flex: 1; display: flex; flex-direction: column; min-width: 0;
+  padding: 8px; gap: 8px; }
+.ligne-zones { display: flex; gap: 8px; min-height: 0; }
+.zone { position: relative; flex: 1; min-height: 0; min-width: 0; background: #fff;
+  border: 1px solid #d5d9df; border-radius: 6px; overflow: hidden; }
+.zone canvas { position: absolute; left: 0; top: 0; touch-action: none; }
+#panneau { width: 340px; flex: none; overflow-y: auto; background: #fff;
+  border-left: 1px solid #d5d9df; padding: 10px 14px 20px; }
+#panneau h1 { font-size: 16px; margin: 4px 0 2px; }
+.retour { font-size: 12px; color: #4a6fa5; text-decoration: none; }
+.retour:hover { text-decoration: underline; }
+.section { margin: 8px 0; padding-bottom: 8px; border-bottom: 1px solid #eceef1; }
+.section:last-child { border-bottom: none; }
+.titre { font-weight: 600; margin-bottom: 4px; color: #333; }
+.choix { display: flex; align-items: center; gap: 6px; padding: 1px 0; cursor: pointer;
+  user-select: none; }
+.choix input { margin: 0 2px 0 0; }
+.choix.off { color: #aaa; cursor: default; }
+.curseur { margin: 7px 0; }
+.curseur .tete { display: flex; justify-content: space-between; align-items: center;
+  gap: 6px; }
+.curseur .valeur { display: flex; align-items: center; gap: 2px; flex: none; }
+.saisie { width: 66px; text-align: right; font: inherit; padding: 1px 4px;
+  border: 1px solid #c9cdd3; border-radius: 3px; }
+.pm { width: 20px; height: 20px; padding: 0; border: 1px solid #c9cdd3;
+  background: #f5f6f8; border-radius: 3px; cursor: pointer; line-height: 1; }
+.pm:hover { background: #e6e9ee; }
+input[type=range] { width: 100%; margin: 3px 0 0; accent-color: #3b6fb6; }
+.boutons { display: flex; gap: 6px; flex-wrap: wrap; margin: 8px 0; }
+button.b { padding: 5px 10px; border: 1px solid #b8bec8; background: #f3f4f6;
+  border-radius: 4px; cursor: pointer; font: inherit; }
+button.b:hover { background: #e4e7ec; }
+button.b.actif { background: #dce7f7; border-color: #7f9fcf; }
+.info { background: #f6f8fa; border: 1px solid #e1e4e8; border-radius: 4px;
+  padding: 6px 8px; line-height: 1.5; }
+.note { font-size: 11.5px; color: #666; font-style: italic; line-height: 1.4; }
+.dialogue { position: fixed; inset: 0; background: rgba(0,0,0,0.3); display: none;
+  align-items: center; justify-content: center; z-index: 10; }
+.dialogue .boite { background: #fff; border-radius: 8px; padding: 16px 20px;
+  min-width: 340px; box-shadow: 0 6px 30px rgba(0,0,0,0.25); }
+.dialogue table td { padding: 3px 6px; }
+.dialogue input[type=text] { width: 80px; font: inherit; padding: 2px 4px; }
+.erreur { color: #c62828; }
+@media (max-width: 900px) {
+  #app { flex-direction: column; height: auto; }
+  #principal { height: 75vh; }
+  #panneau { width: 100%; border-left: none; border-top: 1px solid #d5d9df; }
+}
+.haut { display: flex; justify-content: space-between; align-items: center; }
+.etiquette { font-size: 11.5px; font-weight: 600; color: #fff; background: #3b5f96;
+  border-radius: 10px; padding: 2px 9px; letter-spacing: 0.02em; }
+.filigrane { position: absolute; right: 16px; bottom: 14px; z-index: 5; pointer-events: none;
+  font-size: 13px; font-weight: 700; color: #3b5f96; background: rgba(255,255,255,0.82);
+  border: 1px solid rgba(59,95,150,0.35); border-radius: 12px; padding: 3px 11px; }
+.etape-titre { font-weight: 700; color: #3b5f96; margin: 4px 0; }
+.etape-texte { line-height: 1.5; min-height: 5.5em; }
+</style>
+
+<link rel="stylesheet" href="domaines.css">
+</head>
+<body>
+<div id="app">
+  <div id="principal">
+    <div class="zone" id="z_anim" data-mt-nom="Champs et vecteur de Poynting" style="flex: 1.3"></div>
+    <div class="zone" id="z_graphe" data-mt-nom="Bilan de puissance" style="flex: 1"></div>
+  </div>
+  <div id="panneau"></div>
+</div>
+<script src="neon.js"></script>
+<script>
+"use strict";
+// ---------------------------------------------------------------- DOM
+function el(tag, attrs, parent) {
+  const e = document.createElement(tag);
+  if (attrs) {
+    for (const k in attrs) {
+      const v = attrs[k];
+      if (k === "text") e.textContent = v;
+      else if (k === "html") e.innerHTML = v;
+      else if (k === "class") e.className = v;
+      else if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
+      else e.setAttribute(k, v);
+    }
+  }
+  if (parent) parent.appendChild(e);
+  return e;
+}
+
+/** Nombre écrit avec une virgule décimale. */
+function fmt(v, d) {
+  if (v === Infinity) return "∞";
+  if (v === -Infinity) return "−∞";
+  if (!isFinite(v)) return "—";
+  let s = v.toFixed(d);
+  if (/^-0(\.0*)?$/.test(s)) s = s.slice(1);
+  return s.replace(".", ",").replace("-", "−");
+}
+
+function section(parent, titre) {
+  const s = el("div", { class: "section" }, parent);
+  if (titre) el("div", { class: "titre", html: titre }, s);
+  return s;
+}
+
+/** Curseur avec boutons −/+, saisie au clavier et molette.
+    o = {label, min, max, val, pas, dec, onchange} */
+function curseur(parent, o) {
+  const ligne = el("div", { class: "curseur" }, parent);
+  const tete = el("div", { class: "tete" }, ligne);
+  el("span", { html: o.label }, tete);
+  const zone = el("span", { class: "valeur" }, tete);
+  const moins = el("button", { class: "pm", text: "−", title: "diminuer" }, zone);
+  const saisie = el("input", { type: "text", class: "saisie" }, zone);
+  const plus = el("button", { class: "pm", text: "+", title: "augmenter" }, zone);
+  const r = el("input", { type: "range", min: o.min, max: o.max, step: "any" }, ligne);
+  const dec = o.dec !== undefined ? o.dec
+    : Math.max(0, -Math.floor(Math.log10(o.pas) + 1e-9));
+  let v = o.val;
+  function borne(x) {
+    x = Math.min(Math.max(x, o.min), o.max);
+    return +(o.min + Math.round((x - o.min) / o.pas) * o.pas).toFixed(10);
+  }
+  function afficher() { r.value = v; saisie.value = fmt(v, dec); }
+  function regler(x, silencieux) {
+    x = borne(x);
+    const change = Math.abs(x - v) > 1e-12;
+    v = x;
+    afficher();
+    if (change && !silencieux && o.onchange) o.onchange(v);
+  }
+  r.addEventListener("input", () => regler(parseFloat(r.value)));
+  saisie.addEventListener("change", () => {
+    const x = parseFloat(saisie.value.replace(",", ".").replace("−", "-"));
+    if (isFinite(x)) regler(x); else afficher();
+  });
+  saisie.addEventListener("keydown", (e) => { if (e.key === "Enter") saisie.blur(); });
+  moins.addEventListener("click", () => regler(v - o.pas));
+  plus.addEventListener("click", () => regler(v + o.pas));
+  r.addEventListener("keydown", (e) => {
+    const sauts = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1,
+                    PageUp: 10, PageDown: -10 };
+    if (e.key in sauts) { e.preventDefault(); regler(v + sauts[e.key] * o.pas); }
+  });
+  ligne.addEventListener("wheel", (e) => {
+    e.preventDefault();
+    regler(v + (e.deltaY < 0 ? 1 : -1) * o.pas * (e.shiftKey ? 10 : 1));
+  }, { passive: false });
+  afficher();
+  return {
+    get: () => v,
+    set: (x, silencieux) => regler(x, silencieux),
+    ligne,
+    montrer: (b) => { ligne.style.display = b ? "" : "none"; },
+  };
+}
+
+/** Groupe de boutons radio. onchange(valeur, indice). */
+function radios(parent, titre, options, actif, onchange) {
+  const s = section(parent, titre);
+  const nom = "r" + Math.random().toString(36).slice(2);
+  const items = options.map((opt, i) => {
+    const lab = el("label", { class: "choix" }, s);
+    const inp = el("input", { type: "radio", name: nom }, lab);
+    el("span", { html: opt }, lab);
+    if (i === actif) inp.checked = true;
+    inp.addEventListener("change", () => {
+      if (inp.checked && onchange) onchange(opt, i);
+    });
+    return { inp, lab };
+  });
+  return {
+    indice: () => items.findIndex((o) => o.inp.checked),
+    valeur: () => options[items.findIndex((o) => o.inp.checked)],
+    set: (i, silencieux) => {
+      items[i].inp.checked = true;
+      if (!silencieux && onchange) onchange(options[i], i);
+    },
+    desactiver: (i, b) => {
+      items[i].inp.disabled = b;
+      items[i].lab.classList.toggle("off", b);
+    },
+    section: s,
+  };
+}
+
+/** Cases à cocher. options = [[libellé, coché], ...]. onchange(indice, état). */
+function cases(parent, titre, options, onchange) {
+  const s = section(parent, titre);
+  const items = options.map(([texte, coche], i) => {
+    const lab = el("label", { class: "choix" }, s);
+    const inp = el("input", { type: "checkbox" }, lab);
+    inp.checked = coche;
+    el("span", { html: texte }, lab);
+    inp.addEventListener("change", () => onchange && onchange(i, inp.checked));
+    return inp;
+  });
+  return {
+    get: (i) => items[i].checked,
+    set: (i, b, silencieux) => {
+      items[i].checked = b;
+      if (!silencieux && onchange) onchange(i, b);
+    },
+    section: s,
+  };
+}
+
+function boutons(parent) { return el("div", { class: "boutons" }, parent); }
+function bouton(parent, texte, onclick) {
+  return el("button", { class: "b", html: texte, onclick }, parent);
+}
+
+/** En-tête du panneau de commandes. */
+function entete(panneau, titre) {
+  const haut = el("div", { class: "haut" }, panneau);
+  el("a", { class: "retour", href: "cours.html", text: "← Cours" }, haut);
+  el("span", { class: "etiquette", text: "MP* Malherbe" }, haut);
+  // filigrane visible en permanence sur la zone de simulation
+  const principal = document.getElementById("principal");
+  if (principal) el("div", { class: "filigrane", text: "MP* Malherbe" }, principal);
+  el("h1", { html: titre }, panneau);
+}
+
+// ---------------------------------------------------------------- canvas
+/** Canvas qui remplit son conteneur et se redessine quand il change de taille. */
+function canevas(conteneur, dessiner) {
+  const cv = el("canvas", null, conteneur);
+  const ctx = cv.getContext("2d");
+  const obj = { cv, ctx, w: 1, h: 1, dessiner };
+  function taille() {
+    const r = conteneur.getBoundingClientRect();
+    const dpr = window.devicePixelRatio || 1;
+    obj.w = Math.max(10, Math.floor(r.width));
+    obj.h = Math.max(10, Math.floor(r.height));
+    cv.width = Math.round(obj.w * dpr);
+    cv.height = Math.round(obj.h * dpr);
+    cv.style.width = obj.w + "px";
+    cv.style.height = obj.h + "px";
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    if (obj.dessiner) obj.dessiner(obj);
+  }
+  obj.effacer = (fond) => {
+    if (fond && fond !== "#fff") { ctx.fillStyle = nc(fond); ctx.fillRect(0, 0, obj.w, obj.h); }
+    else fondNuit(obj);
+  };
+  neonInscrire(obj);
+  new ResizeObserver(taille).observe(conteneur);
+  taille();
+  return obj;
+}
+
+/** Graduations « rondes » entre a et b (environ n intervalles). */
+function graduations(a, b, n) {
+  const brut = Math.abs(b - a) / Math.max(n, 1);
+  const mag = Math.pow(10, Math.floor(Math.log10(brut)));
+  const r = brut / mag;
+  const pas = (r < 1.5 ? 1 : r < 3 ? 2 : r < 7 ? 5 : 10) * mag;
+  const dec = Math.max(0, -Math.floor(Math.log10(pas) + 1e-9));
+  const vals = [];
+  const lo = Math.min(a, b), hi = Math.max(a, b);
+  for (let v = Math.ceil(lo / pas - 1e-9) * pas; v <= hi + pas * 1e-9; v += pas) {
+    vals.push(Math.abs(v) < pas * 1e-9 ? 0 : v);
+  }
+  return { vals, dec, pas };
+}
+
+/** Dessine un repère gradué dans le cadre {x, y, w, h} et renvoie les
+    fonctions de passage X(u), Y(v) (et inverses). */
+function repere(ctx, cadre, xmin, xmax, ymin, ymax, o) {
+  o = o || {};
+  const { x, y, w, h } = cadre;
+  const R = {
+    cadre, xmin, xmax, ymin, ymax,
+    X: (u) => x + (u - xmin) / (xmax - xmin) * w,
+    Y: (v) => y + h - (v - ymin) / (ymax - ymin) * h,
+    invX: (px) => xmin + (px - x) / w * (xmax - xmin),
+    invY: (py) => ymin + (y + h - py) / h * (ymax - ymin),
+  };
+  ctx.save();
+  ctx.fillStyle = o.fond ? nc(o.fond) : (NEON_SOMBRE ? "rgba(4,8,26,0.55)" : "#fff");
+  ctx.fillRect(x, y, w, h);
+  const gx = graduations(xmin, xmax, o.nx || Math.max(2, w / 85));
+  const gy = graduations(ymin, ymax, o.ny || Math.max(2, h / 45));
+  ctx.lineWidth = 1;
+  if (o.grille !== false) {
+    ctx.strokeStyle = nc("#e6e8eb");
+    ctx.beginPath();
+    for (const v of gx.vals) { const p = Math.round(R.X(v)) + 0.5; ctx.moveTo(p, y); ctx.lineTo(p, y + h); }
+    for (const v of gy.vals) { const p = Math.round(R.Y(v)) + 0.5; ctx.moveTo(x, p); ctx.lineTo(x + w, p); }
+    ctx.stroke();
+  }
+  if (o.zero && ymin < 0 && ymax > 0) {
+    ctx.strokeStyle = nc("#999");
+    ctx.beginPath(); ctx.moveTo(x, R.Y(0)); ctx.lineTo(x + w, R.Y(0)); ctx.stroke();
+  }
+  ctx.strokeStyle = nc("#666");
+  ctx.strokeRect(x + 0.5, y + 0.5, w, h);
+  ctx.fillStyle = nc("#333");
+  ctx.font = "11px system-ui, sans-serif";
+  if (o.etiquettesX !== false) {
+    ctx.textAlign = "center"; ctx.textBaseline = "top";
+    for (const v of gx.vals) ctx.fillText(fmt(v, gx.dec), R.X(v), y + h + 3);
+  }
+  if (o.etiquettesY !== false) {
+    ctx.textAlign = "right"; ctx.textBaseline = "middle";
+    for (const v of gy.vals) ctx.fillText(fmt(v, gy.dec), x - 4, R.Y(v));
+  }
+  ctx.font = "12px system-ui, sans-serif";
+  if (o.xlabel) {
+    ctx.textAlign = "center"; ctx.textBaseline = "top";
+    ctx.fillText(o.xlabel, x + w / 2, y + h + 18);
+  }
+  if (o.ylabel) {
+    ctx.save();
+    ctx.translate(x - (o.decY || 38), y + h / 2);
+    ctx.rotate(-Math.PI / 2);
+    ctx.textAlign = "center"; ctx.textBaseline = "bottom";
+    ctx.fillText(o.ylabel, 0, 0);
+    ctx.restore();
+  }
+  if (o.titre) {
+    ctx.font = "bold 12.5px system-ui, sans-serif";
+    ctx.textAlign = "center"; ctx.textBaseline = "bottom";
+    ctx.fillText(o.titre, x + w / 2, y - 5);
+  }
+  ctx.restore();
+  return R;
+}
+
+/** Restreint le dessin au cadre du repère. */
+function clipper(ctx, R) {
+  const c = R.cadre;
+  ctx.beginPath();
+  ctx.rect(c.x, c.y, c.w, c.h);
+  ctx.clip();
+}
+
+/** Courbe y(x); les valeurs non finies interrompent le tracé. */
+/** Courbe y(x); les valeurs non finies interrompent le tracé (néon en thème sombre). */
+function courbe(ctx, R, xs, ys, couleur, lw, tirets) {
+  const chemin = new Path2D();
+  let leve = true;
+  for (let i = 0; i < xs.length; i++) {
+    const yv = ys[i];
+    if (!isFinite(yv) || !isFinite(xs[i])) { leve = true; continue; }
+    const px = R.X(xs[i]), py = Math.max(-1e5, Math.min(1e5, R.Y(yv)));
+    if (leve) { chemin.moveTo(px, py); leve = false; } else chemin.lineTo(px, py);
+  }
+  ctx.save();
+  clipper(ctx, R);
+  if (tirets) ctx.setLineDash(tirets);
+  const n = rgbNeon(couleur);
+  if (n) traitNeon(ctx, chemin, n[0], lw || 1.5, n[1] * (tirets ? 0.75 : 1));
+  else { ctx.strokeStyle = nc(couleur); ctx.lineWidth = lw || 1.5; ctx.lineJoin = "round"; ctx.stroke(chemin); }
+  ctx.restore();
+}
+
+/** Flèche entre deux points (coordonnées écran). */
+/** Flèche entre deux points (coordonnées écran); lumineuse en thème sombre. */
+function fleche(ctx, x0, y0, x1, y1, couleur, lw, tete) {
+  const n = rgbNeon(couleur);
+  if (n) { flecheNeon(ctx, x0, y0, x1, y1, n[0], lw || 2, tete || 10, n[1]); return; }
+  const dx = x1 - x0, dy = y1 - y0, L = Math.hypot(dx, dy);
+  ctx.save();
+  ctx.strokeStyle = nc(couleur); ctx.fillStyle = nc(couleur);
+  ctx.lineWidth = lw || 2; ctx.lineCap = "round";
+  if (L < 0.5) { ctx.restore(); return; }
+  const t = Math.min(tete || 10, 0.45 * L);
+  const ux = dx / L, uy = dy / L;
+  ctx.beginPath();
+  ctx.moveTo(x0, y0);
+  ctx.lineTo(x1 - ux * t * 0.8, y1 - uy * t * 0.8);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(x1, y1);
+  ctx.lineTo(x1 - ux * t - uy * t * 0.45, y1 - uy * t + ux * t * 0.45);
+  ctx.lineTo(x1 - ux * t + uy * t * 0.45, y1 - uy * t - ux * t * 0.45);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+}
+
+/** Légende: items = [[texte, couleur, tirets|"point"|"bande"], ...]. */
+function legende(ctx, x, y, items, o) {
+  o = o || {};
+  ctx.save();
+  ctx.font = (o.taille || 11.5) + "px system-ui, sans-serif";
+  const larg = Math.max(...items.map((it) => ctx.measureText(it[0]).width)) + 36;
+  const h = items.length * 17 + 8;
+  if (o.droite) x -= larg;
+  ctx.fillStyle = nc("rgba(255,255,255,0.88)");
+  ctx.strokeStyle = nc("#ccc");
+  ctx.fillRect(x, y, larg, h);
+  ctx.strokeRect(x + 0.5, y + 0.5, larg, h);
+  items.forEach(([texte, couleur, style], i) => {
+    const yy = y + 12 + 17 * i;
+    ctx.strokeStyle = nc(couleur); ctx.fillStyle = nc(couleur);
+    ctx.lineWidth = 2;
+    if (style === "point") {
+      ctx.beginPath(); ctx.arc(x + 17, yy, 4, 0, 2 * Math.PI); ctx.fill();
+    } else if (style === "bande") {
+      ctx.globalAlpha = 0.35; ctx.fillRect(x + 6, yy - 5, 22, 10); ctx.globalAlpha = 1;
+    } else {
+      ctx.setLineDash(style || []);
+      ctx.beginPath(); ctx.moveTo(x + 6, yy); ctx.lineTo(x + 28, yy); ctx.stroke();
+      ctx.setLineDash([]);
+    }
+    ctx.fillStyle = nc("#222");
+    ctx.textBaseline = "middle";
+    ctx.fillText(texte, x + 33, yy);
+  });
+  ctx.restore();
+}
+
+function texte(ctx, s, x, y, o) {
+  o = o || {};
+  ctx.save();
+  ctx.font = (o.gras ? "bold " : "") + (o.taille || 12) + "px system-ui, sans-serif";
+  ctx.fillStyle = nc(o.couleur || "#222");
+  ctx.textAlign = o.align || "left";
+  ctx.textBaseline = o.base || "alphabetic";
+  ctx.fillText(s, x, y);
+  ctx.restore();
+}
+
+// ---------------------------------------------------------------- animation
+/** Boucle d'animation: pas(dt en s) appelée à chaque image. */
+function boucle(pas) {
+  let t0 = null;
+  function image(t) {
+    const dt = t0 === null ? 0 : Math.min(0.1, (t - t0) / 1000);
+    t0 = t;
+    pas(dt);
+    requestAnimationFrame(image);
+  }
+  requestAnimationFrame(image);
+}
+
+
+// ---------------------------------------------------------------- outils communs (applets 2026-12)
+function point(ctx, P, n, coul, dx, dy, r) {
+  const q = rgbNeon(coul);
+  if (q) pointNeon(ctx, P[0], P[1], (r || 4) * 3, q[0], 0.9);
+  ctx.save(); ctx.fillStyle = nc(coul); ctx.beginPath(); ctx.arc(P[0], P[1], r || 4, 0, 2 * Math.PI); ctx.fill(); ctx.restore();
+  if (n) texte(ctx, n, P[0] + (dx || 6), P[1] + (dy || -6), { couleur: coul, gras: true });
+}
+/** Symbole de courant: sortant (⊙) si s > 0, entrant (⊗) sinon. */
+function symboleCourant(ctx, x, y, r, s, coul) {
+  ctx.save(); ctx.strokeStyle = nc(coul); ctx.fillStyle = nc(coul); ctx.lineWidth = Math.max(1, r / 4);
+  ctx.beginPath(); ctx.arc(x, y, r, 0, 2 * Math.PI); ctx.stroke();
+  if (s > 0) { ctx.beginPath(); ctx.arc(x, y, r * 0.28, 0, 2 * Math.PI); ctx.fill(); }
+  else { const k = r * 0.62; ctx.beginPath(); ctx.moveTo(x - k, y - k); ctx.lineTo(x + k, y + k); ctx.moveTo(x + k, y - k); ctx.lineTo(x - k, y + k); ctx.stroke(); }
+  ctx.restore();
+}
+/** Raisonnement pas à pas: liste d'étapes {t, x}, boutons Précédent / Suivant / Tout enchaîner. */
+function Etapes(parent, liste, surChange) {
+  const s = section(parent, "Raisonnement pas à pas");
+  const titre = el("div", { class: "etape-titre" }, s);
+  const txt = el("div", { class: "info etape-texte" }, s);
+  const b = boutons(s);
+  const E = { i: 0, auto: false, t: 0 };
+  const bp = bouton(b, "◀ Précédent", () => aller(E.i - 1));
+  const bs = bouton(b, "Suivant ▶", () => aller(E.i + 1));
+  const ba = bouton(b, "Tout enchaîner", () => { E.auto = !E.auto; if (E.auto && E.i >= liste.length - 1) aller(0); E.t = 0; maj(); });
+  function maj() {
+    titre.innerHTML = `Étape ${E.i + 1}/${liste.length}: ${liste[E.i].t}`;
+    txt.innerHTML = liste[E.i].x;
+    bp.disabled = E.i === 0; bs.disabled = E.i === liste.length - 1;
+    ba.innerHTML = E.auto ? "❚❚ Arrêter" : "Tout enchaîner"; ba.classList.toggle("actif", E.auto);
+  }
+  function aller(i) { E.i = Math.max(0, Math.min(liste.length - 1, i)); E.t = 0; maj(); if (surChange) surChange(E.i); }
+  E.avancer = (dt) => { if (!E.auto) return; E.t += dt; if (E.t > (liste[E.i].d || 7)) { if (E.i < liste.length - 1) aller(E.i + 1); else { E.auto = false; maj(); } } };
+  E.aller = aller;
+  maj();
+  return E;
+}
+
+// ====================================================================== applet
+/* Énergie du champ électromagnétique: u = ε0E²/2 + B²/(2μ0), Π = E ∧ B/μ0, bilan local
+   ∂u/∂t + div Π = −j·E. Trois exemples: conducteur ohmique cylindrique (l'énergie dissipée par effet Joule
+   entre par la surface latérale), condensateur plan en charge (l'énergie électrique stockée entre par le bord),
+   onde plane progressive (puissance transportée, ordres de grandeur). */
+const MU0 = 4 * Math.PI * 1e-7, EPS0 = 8.854e-12, C0 = 299792458;
+const MODES = ["Conducteur ohmique (effet Joule)", "Condensateur plan en charge", "Onde plane progressive"];
+const MATERIAUX = [["cuivre", 5.96e7], ["aluminium", 3.77e7], ["fer", 1.0e7], ["nichrome", 9.1e5]];
+const etat = { mode: 0, t: 0, lecture: true, pret: false,
+  I: 10, a: 1, L: 1, mat: 0,                 // fil: I (A), a (mm), L (m)
+  Rc: 5, e: 1, U0: 100, tau: 1,              // condensateur: rayon (cm), épaisseur (mm), tension finale (V), RC (s)
+  E0: 100 };                                 // onde: amplitude (V/m)
+const C_E = "#c62828", C_B = "#1565c0", C_P = "#e67e22", C_V = "#2e7d32";
+
+// ---------------------------------------------------------------- modèles
+function fil() {
+  const g = MATERIAUX[etat.mat][1], a = etat.a * 1e-3, S = Math.PI * a * a, j = etat.I / S, E = j / g;
+  const B = MU0 * etat.I / (2 * Math.PI * a), P = E * B / MU0;
+  const R = etat.L / (g * S);
+  return { g, a, S, j, E, B, P, R, PJ: R * etat.I * etat.I, flux: P * 2 * Math.PI * a * etat.L };
+}
+function cond(t) {
+  const R = etat.Rc * 1e-2, e = etat.e * 1e-3, S = Math.PI * R * R, C = EPS0 * S / e, U = etat.U0 * (1 - Math.exp(-t / etat.tau));
+  const dU = etat.U0 / etat.tau * Math.exp(-t / etat.tau), E = U / e, dE = dU / e;
+  const B = MU0 * EPS0 * R / 2 * dE, P = E * B / MU0;
+  return { R, e, S, C, U, E, B, P, W: 0.5 * C * U * U, dW: C * U * dU, flux: P * 2 * Math.PI * R * e };
+}
+
+// ---------------------------------------------------------------- dessin
+function cylindre(ctx, x0, x1, cy, rh, rv, coul) {   // cylindre horizontal vu en perspective
+  ctx.save(); ctx.strokeStyle = nc(coul); ctx.lineWidth = 1.8;
+  ctx.fillStyle = nc(coul); ctx.globalAlpha = 0.12; ctx.fillRect(x0, cy - rh, x1 - x0, 2 * rh); ctx.globalAlpha = 1;
+  ctx.beginPath(); ctx.moveTo(x0, cy - rh); ctx.lineTo(x1, cy - rh); ctx.moveTo(x0, cy + rh); ctx.lineTo(x1, cy + rh); ctx.stroke();
+  ctx.beginPath(); ctx.ellipse(x0, cy, rv, rh, 0, 0, 2 * Math.PI); ctx.stroke();
+  ctx.beginPath(); ctx.ellipse(x1, cy, rv, rh, 0, -Math.PI / 2, Math.PI / 2); ctx.stroke();
+  ctx.setLineDash([4, 4]); ctx.beginPath(); ctx.ellipse(x1, cy, rv, rh, 0, Math.PI / 2, 3 * Math.PI / 2); ctx.stroke();
+  ctx.restore();
+}
+function dessinerAnim(o) {
+  if (!etat.pret) return;
+  const ctx = o.ctx; o.effacer();
+  const W = o.w, H = o.h, ph = (etat.t * 1.2) % 1;
+  if (etat.mode === 0) {
+    const x0 = W * 0.12, x1 = W * 0.88, cy = H * 0.52, rh = H * 0.14, rv = rh * 0.35;
+    texte(ctx, "Conducteur cylindrique parcouru par un courant I (vue en perspective)", 14, 22, { gras: true, couleur: "#3b5f96" });
+    cylindre(ctx, x0, x1, cy, rh, rv, "#e67e22");
+    // E le long de l'axe (dans le conducteur et juste à l'extérieur, continuité de E tangentiel)
+    for (let k = 0; k < 5; k++) { const x = x0 + (x1 - x0) * (k + 0.2) / 5; fleche(ctx, x, cy, x + 60, cy, C_E, 2.4, 9); }
+    texte(ctx, "E = j/γ", x0 + 10, cy - 8, { couleur: C_E, gras: true });
+    // B orthoradial: ellipses autour du conducteur
+    for (let k = 0; k < 3; k++) {
+      const x = x0 + (x1 - x0) * (k + 0.5) / 3;
+      ctx.save(); ctx.strokeStyle = nc(C_B); ctx.lineWidth = 2; ctx.beginPath(); ctx.ellipse(x, cy, rv * 1.6, rh * 1.6, 0, 0, 2 * Math.PI); ctx.stroke(); ctx.restore();
+      fleche(ctx, x + rv * 1.6, cy + 6, x + rv * 1.6, cy - 6, C_B, 2, 9);
+    }
+    texte(ctx, "B (orthoradial)", x0 + (x1 - x0) * 0.5 + rv * 1.7 + 4, cy - rh * 1.6 + 4, { couleur: C_B, gras: true });
+    // Π radial entrant, animé
+    for (let k = 0; k < 9; k++) {
+      const x = x0 + 20 + (x1 - x0 - 40) * k / 8;
+      for (const s of [-1, 1]) {
+        const y0 = cy + s * (rh + 60), y1 = cy + s * rh, f = 0.25 + 0.75 * ((ph + k * 0.11) % 1);
+        fleche(ctx, x, y0, x, y0 + (y1 - y0) * f, C_P, 2.4, 9);
+      }
+    }
+    texte(ctx, "Π = E ∧ B / μ₀ : radial, dirigé vers l'axe", x0, cy - rh - 70, { couleur: C_P, gras: true });
+    texte(ctx, "l'énergie entre par la surface latérale et est dissipée par effet Joule", x0, H - 16, { couleur: "#666" });
+  } else if (etat.mode === 1) {
+    const c = cond(etat.t), cx = W * 0.45, cy = H * 0.52, Rp = Math.min(W * 0.3, H * 0.35), ep = 60;
+    texte(ctx, "Condensateur plan circulaire en charge (coupe par un plan contenant l'axe)", 14, 22, { gras: true, couleur: "#3b5f96" });
+    for (const [dy, coul] of [[-ep / 2, C_E], [ep / 2, C_B]]) {
+      ctx.save(); ctx.strokeStyle = nc(coul); ctx.lineWidth = 6; ctx.beginPath(); ctx.moveTo(cx - Rp, cy + dy); ctx.lineTo(cx + Rp, cy + dy); ctx.stroke(); ctx.restore();
+    }
+    const f = c.U / etat.U0;
+    for (let k = 0; k < 9; k++) { const x = cx - Rp + 2 * Rp * (k + 0.5) / 9; if (f > 0.05) fleche(ctx, x, cy - ep / 2 + 6, x, cy - ep / 2 + 6 + (ep - 12) * Math.min(1, f + 0.15), C_E, 1.2 + 2 * f, 7); }
+    texte(ctx, "E (croît)", cx + Rp - 40, cy - ep / 2 - 16, { couleur: C_E, gras: true });
+    // B: symboles ⊙ ⊗ de part et d'autre de l'axe, taille ∝ r dE/dt
+    const g = Math.exp(-etat.t / etat.tau);
+    for (let k = 1; k <= 4; k++) {
+      const r = Rp * k / 4.3, rr = 3 + 6 * g * k / 4;
+      if (g > 0.03) { symboleCourant(ctx, cx + r, cy, rr, -1, C_B); symboleCourant(ctx, cx - r, cy, rr, 1, C_B); }
+    }
+    texte(ctx, "B ∝ r dE/dt", cx - Rp - 100, cy - 10, { couleur: C_B, gras: true });
+    // Π entrant par le bord
+    for (const s of [-1, 1]) for (let k = 0; k < 3; k++) {
+      const y = cy - ep / 2 + ep * (k + 0.5) / 3, xa = cx + s * (Rp + 70), xb = cx + s * Rp, fr2 = 0.25 + 0.75 * ((ph + k * 0.3) % 1);
+      if (g > 0.03) fleche(ctx, xa, y, xa + (xb - xa) * fr2, y, C_P, 1.4 + 2 * g, 9);
+    }
+    texte(ctx, "Π entre par le bord du condensateur", cx - Rp, cy + ep / 2 + 34, { couleur: C_P, gras: true });
+    texte(ctx, "U = " + fmt(c.U, 3) + " V", cx - Rp, cy - ep / 2 - 16, { gras: true });
+  } else {
+    const x0 = 40, x1 = W - 40, cy = H * 0.5, A = H * 0.22, k = 2 * Math.PI / ((x1 - x0) / 2.5);
+    texte(ctx, "Onde plane progressive monochromatique polarisée rectilignement", 14, 22, { gras: true, couleur: "#3b5f96" });
+    ctx.save(); ctx.strokeStyle = nc("#888"); ctx.beginPath(); ctx.moveTo(x0, cy); ctx.lineTo(x1, cy); ctx.stroke(); ctx.restore();
+    const xs = [], ye = [], yb = [];
+    for (let x = x0; x <= x1; x += 3) { const v = Math.cos(k * (x - x0) - 2 * Math.PI * ph); xs.push(x); ye.push(cy - A * v); yb.push(v); }
+    ctx.save(); ctx.strokeStyle = nc(C_E); ctx.lineWidth = 2.4; ctx.beginPath(); xs.forEach((x, i) => i ? ctx.lineTo(x, ye[i]) : ctx.moveTo(x, ye[i])); ctx.stroke(); ctx.restore();
+    // B dessiné en perspective (axe oblique)
+    ctx.save(); ctx.strokeStyle = nc(C_B); ctx.lineWidth = 2.2; ctx.beginPath(); xs.forEach((x, i) => { const px = x + 0.45 * A * yb[i], py = cy + 0.3 * A * yb[i]; i ? ctx.lineTo(px, py) : ctx.moveTo(px, py); }); ctx.stroke(); ctx.restore();
+    for (let i = 0; i < xs.length; i += 10) {
+      fleche(ctx, xs[i], cy, xs[i], ye[i], C_E, 1, 4);
+      const v = yb[i]; fleche(ctx, xs[i], cy, xs[i] + 0.45 * A * v, cy + 0.3 * A * v, C_B, 1, 4);
+    }
+    for (let k2 = 0; k2 < 5; k2++) { const x = x0 + (x1 - x0) * ((k2 / 5 + ph * 0.2) % 1); fleche(ctx, x, cy + A + 30, x + 50, cy + A + 30, C_P, 3, 10); }
+    texte(ctx, "E", x0 + 4, cy - A - 6, { couleur: C_E, gras: true }); texte(ctx, "B", x0 + 0.45 * A + 6, cy + 0.3 * A + 14, { couleur: C_B, gras: true });
+    texte(ctx, "Π = E ∧ B / μ₀ : dans le sens de propagation, ⟨Π⟩ = ε₀cE₀²/2", x0, cy + A + 56, { couleur: C_P, gras: true });
+  }
+}
+function dessinerGraphe(o) {
+  if (!etat.pret) return;
+  const ctx = o.ctx; o.effacer();
+  if (etat.mode === 0) {
+    const f = fil(), m = Math.max(f.PJ, f.flux) * 1.3;
+    const R = repere(ctx, { x: 70, y: 30, w: o.w - 100, h: o.h - 74 }, 0, 3, 0, m, { ylabel: "puissance (W)", etiquettesX: false, titre: "Bilan de puissance: flux de Π entrant = puissance Joule" });
+    const barre = (x, v, coul, lab) => { ctx.save(); ctx.fillStyle = nc(coul); ctx.globalAlpha = 0.85; ctx.fillRect(R.X(x - 0.35), R.Y(v), R.X(x + 0.35) - R.X(x - 0.35), R.Y(0) - R.Y(v)); ctx.restore(); texte(ctx, lab, R.X(x), R.Y(0) + 16, { align: "center", gras: true }); texte(ctx, fmt(v, 3) + " W", R.X(x), R.Y(v) - 6, { align: "center", couleur: coul, gras: true }); };
+    barre(1, f.flux, C_P, "flux de Π (surface latérale)"); barre(2, f.PJ, C_E, "R I² (effet Joule)");
+  } else if (etat.mode === 1) {
+    const T = etat.tau * 5, n = 200, ts = [], dw = [], fl = [];
+    for (let k = 0; k <= n; k++) { const t = T * k / n, c = cond(t); ts.push(t); dw.push(c.dW * 1e6); fl.push(c.flux * 1e6); }
+    const m = Math.max(...dw) * 1.2 || 1;
+    const R = repere(ctx, { x: 70, y: 30, w: o.w - 100, h: o.h - 74 }, 0, T, 0, m, { xlabel: "t (s)", ylabel: "puissance (μW)", titre: "dW/dt (énergie stockée) et flux de Π entrant par le bord" });
+    courbe(ctx, R, ts, fl, C_P, 4); courbe(ctx, R, ts, dw, C_V, 1.8, [6, 4]);
+    const tt = Math.min(etat.t, T); courbe(ctx, R, [tt, tt], [0, m], "#666", 1, [3, 3]);
+    legende(ctx, R.cadre.x + R.cadre.w - 6, R.cadre.y + 6, [["flux de Π à travers la surface latérale", C_P], ["dW/dt, W = ½CU²", C_V, [6, 4]]], { droite: true });
+  } else {
+    // ordres de grandeur de flux énergétiques (échelle log)
+    const L = [["onde choisie", EPS0 * C0 * etat.E0 * etat.E0 / 2], ["lampe de bureau à 1 m", 2], ["téléphone à 10 cm", 1], ["soleil au sol", 1000], ["soleil hors atmosphère", 1361], ["laser 1 mW, 1 mm²", 1000], ["laser de découpe focalisé", 1e10]];
+    L.sort((a, b) => a[1] - b[1]);
+    const R = repere(ctx, { x: 190, y: 30, w: o.w - 220, h: o.h - 74 }, -1, 11, 0, L.length, { xlabel: "log₁₀(⟨Π⟩ en W·m⁻²)", etiquettesY: false, titre: "Ordres de grandeur de flux énergétiques moyens" });
+    L.forEach(([nom, v], i) => {
+      const y = i + 0.5, coul = nom === "onde choisie" ? C_P : "#1565c0";
+      ctx.save(); ctx.fillStyle = nc(coul); ctx.fillRect(R.X(-1), R.Y(y) - 7, R.X(Math.log10(v)) - R.X(-1), 14); ctx.restore();
+      texte(ctx, nom, R.cadre.x - 8, R.Y(y) + 4, { align: "right", gras: nom === "onde choisie" });
+    });
+  }
+}
+
+// ---------------------------------------------------------------- interface
+const panneau = document.getElementById("panneau");
+entete(panneau, "Vecteur de Poynting et bilans d'énergie");
+const cvA = canevas(document.getElementById("z_anim"), dessinerAnim);
+const cvG = canevas(document.getElementById("z_graphe"), dessinerGraphe);
+radios(panneau, "Situation", MODES, 0, (_, i) => { etat.mode = i; etat.t = 0; maj(); });
+const sP = section(panneau, "Paramètres");
+const lm = el("label", { class: "choix" }, sP); el("span", { text: "Matériau:" }, lm);
+const selM = el("select", null, lm); MATERIAUX.forEach(([n, g], i) => el("option", { value: i, text: n + " (γ = " + g.toExponential(2).replace(".", ",") + " S/m)" }, selM));
+selM.addEventListener("change", () => { etat.mat = +selM.value; maj(); });
+const ccs = [];
+const mk = (cle, label, min, max, pas, dec, m) => { const c = curseur(sP, { label, min, max, val: etat[cle], pas, dec, onchange: (v) => { etat[cle] = v; maj(); } }); c.mode = m; ccs.push(c); return c; };
+mk("I", "intensité I (A)", 0.1, 50, 0.1, 1, 0); mk("a", "rayon a du conducteur (mm)", 0.1, 5, 0.05, 2, 0); mk("L", "longueur L (m)", 0.1, 10, 0.1, 1, 0);
+mk("Rc", "rayon des armatures (cm)", 1, 20, 0.5, 1, 1); mk("e", "écartement e (mm)", 0.2, 5, 0.1, 1, 1); mk("U0", "tension finale U₀ (V)", 10, 1000, 10, 0, 1); mk("tau", "constante de temps RC (s)", 0.2, 5, 0.1, 1, 1);
+mk("E0", "amplitude E₀ de l'onde (V/m)", 1, 3000, 1, 0, 2);
+const info = el("div", { class: "info" }, section(panneau, "Résultats"));
+const sC = section(panneau, "Bilan local d'énergie");
+el("div", { class: "info", html: "u = ε₀E²/2 + B²/(2μ₀) (énergie volumique), Π = E ∧ B/μ₀ (vecteur de Poynting).<br><b>∂u/∂t + div Π = − j·E</b><br>Forme intégrale: la puissance qui entre à travers une surface fermée (flux de Π vers l'intérieur) augmente l'énergie électromagnétique contenue et fournit la puissance cédée aux porteurs de charge (∭ j·E dτ)." }, sC);
+const note = el("p", { class: "note" }, panneau);
+const NOTES = [
+  "Dans un conducteur ohmique en régime permanent, u ne varie pas: tout le flux entrant de Π est dissipé par effet Joule (j·E = j²/γ). L'énergie ne voyage pas « dans le fil » avec les électrons, mais dans le champ autour du fil.",
+  "Entre les armatures, E croît: u augmente. B est orthoradial (Maxwell-Ampère avec le courant de déplacement), Π est radial et dirigé vers l'axe: l'énergie entre par la surface latérale, exactement au rythme de d(½CU²)/dt (effets de bord négligés).",
+  "Pour une onde plane progressive, E = cB et Π = (E²/μ₀c) u: la moyenne temporelle ⟨Π⟩ = ε₀cE₀²/2 est l'intensité de l'onde. L'énergie volumique moyenne ⟨u⟩ = ε₀E₀²/2 se propage à la vitesse c: ⟨Π⟩ = c⟨u⟩.",
+];
+function maj() {
+  ccs.forEach((c) => c.montrer(c.mode === etat.mode)); lm.style.display = etat.mode === 0 ? "" : "none";
+  let h = "";
+  if (etat.mode === 0) {
+    const f = fil();
+    h = `j = ${f.j.toExponential(2).replace(".", ",")} A/m², E = j/γ = ${fmt(f.E * 1e3, 3)} mV/m<br>B à la surface = μ₀I/(2πa) = ${fmt(f.B * 1e3, 3)} mT<br>Π à la surface = EB/μ₀ = ${fmt(f.P, 3)} W/m²` +
+      `<br>Flux entrant par la surface latérale: Π·2πaL = <b>${fmt(f.flux, 4)} W</b><br>Résistance R = L/(γπa²) = ${fmt(f.R * 1e3, 3)} mΩ, RI² = <b>${fmt(f.PJ, 4)} W</b>`;
+  } else if (etat.mode === 1) {
+    const c = cond(etat.t);
+    h = `C = ε₀S/e = ${fmt(c.C * 1e12, 3)} pF<br>à t = ${fmt(etat.t, 2)} s: U = ${fmt(c.U, 3)} V, E = ${fmt(c.E / 1e3, 3)} kV/m<br>B au bord = ${fmt(c.B * 1e12, 3)} pT (très faible!)` +
+      `<br>Flux de Π entrant: ${fmt(c.flux * 1e6, 4)} μW, dW/dt = ${fmt(c.dW * 1e6, 4)} μW`;
+  } else {
+    const P = EPS0 * C0 * etat.E0 * etat.E0 / 2;
+    h = `B₀ = E₀/c = ${fmt(etat.E0 / C0 * 1e6, 3)} μT<br>⟨u⟩ = ε₀E₀²/2 = ${fmt(EPS0 * etat.E0 ** 2 / 2 * 1e9, 3)} nJ/m³<br><b>⟨Π⟩ = ε₀cE₀²/2 = ${fmt(P, 3)} W/m²</b>`;
+  }
+  info.innerHTML = h; note.innerHTML = NOTES[etat.mode];
+  dessinerAnim(cvA); dessinerGraphe(cvG);
+}
+etat.pret = true;
+neonSurChangement(() => maj());
+maj();
+let acc = 0;
+boucle((dt) => {
+  etat.t += dt * (etat.mode === 1 ? 0.6 : 1);
+  if (etat.mode === 1 && etat.t > etat.tau * 5.5) etat.t = 0;
+  acc += dt; if (acc > 0.25 && etat.mode === 1) { acc = 0; maj(); }
+  dessinerAnim(cvA); if (etat.mode === 1) dessinerGraphe(cvG);
+});
+
+</script>
+<script src="mobile.js"></script>
+</body>
+</html>

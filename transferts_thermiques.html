@@ -1,0 +1,715 @@
+<!doctype html>
+<html lang="fr" data-domaine="thermo">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Modes de transfert thermique et caméra thermique — MP* Malherbe</title>
+<style>
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body {
+  font-family: system-ui, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  font-size: 13px; color: #222; background: #eef0f3;
+}
+#app { display: flex; height: 100vh; }
+#principal { position: relative; flex: 1; display: flex; flex-direction: column; min-width: 0;
+  padding: 8px; gap: 8px; }
+.ligne-zones { display: flex; gap: 8px; min-height: 0; }
+.zone { position: relative; flex: 1; min-height: 0; min-width: 0; background: #fff;
+  border: 1px solid #d5d9df; border-radius: 6px; overflow: hidden; }
+.zone canvas { position: absolute; left: 0; top: 0; touch-action: none; }
+#panneau { width: 340px; flex: none; overflow-y: auto; background: #fff;
+  border-left: 1px solid #d5d9df; padding: 10px 14px 20px; }
+#panneau h1 { font-size: 16px; margin: 4px 0 2px; }
+.retour { font-size: 12px; color: #4a6fa5; text-decoration: none; }
+.retour:hover { text-decoration: underline; }
+.section { margin: 8px 0; padding-bottom: 8px; border-bottom: 1px solid #eceef1; }
+.section:last-child { border-bottom: none; }
+.titre { font-weight: 600; margin-bottom: 4px; color: #333; }
+.choix { display: flex; align-items: center; gap: 6px; padding: 1px 0; cursor: pointer;
+  user-select: none; }
+.choix input { margin: 0 2px 0 0; }
+.choix.off { color: #aaa; cursor: default; }
+.curseur { margin: 7px 0; }
+.curseur .tete { display: flex; justify-content: space-between; align-items: center;
+  gap: 6px; }
+.curseur .valeur { display: flex; align-items: center; gap: 2px; flex: none; }
+.saisie { width: 66px; text-align: right; font: inherit; padding: 1px 4px;
+  border: 1px solid #c9cdd3; border-radius: 3px; }
+.pm { width: 20px; height: 20px; padding: 0; border: 1px solid #c9cdd3;
+  background: #f5f6f8; border-radius: 3px; cursor: pointer; line-height: 1; }
+.pm:hover { background: #e6e9ee; }
+input[type=range] { width: 100%; margin: 3px 0 0; accent-color: #3b6fb6; }
+.boutons { display: flex; gap: 6px; flex-wrap: wrap; margin: 8px 0; }
+button.b { padding: 5px 10px; border: 1px solid #b8bec8; background: #f3f4f6;
+  border-radius: 4px; cursor: pointer; font: inherit; }
+button.b:hover { background: #e4e7ec; }
+button.b.actif { background: #dce7f7; border-color: #7f9fcf; }
+.info { background: #f6f8fa; border: 1px solid #e1e4e8; border-radius: 4px;
+  padding: 6px 8px; line-height: 1.5; }
+.note { font-size: 11.5px; color: #666; font-style: italic; line-height: 1.4; }
+.dialogue { position: fixed; inset: 0; background: rgba(0,0,0,0.3); display: none;
+  align-items: center; justify-content: center; z-index: 10; }
+.dialogue .boite { background: #fff; border-radius: 8px; padding: 16px 20px;
+  min-width: 340px; box-shadow: 0 6px 30px rgba(0,0,0,0.25); }
+.dialogue table td { padding: 3px 6px; }
+.dialogue input[type=text] { width: 80px; font: inherit; padding: 2px 4px; }
+.erreur { color: #c62828; }
+@media (max-width: 900px) {
+  #app { flex-direction: column; height: auto; }
+  #principal { height: 75vh; }
+  #panneau { width: 100%; border-left: none; border-top: 1px solid #d5d9df; }
+}
+.haut { display: flex; justify-content: space-between; align-items: center; }
+.etiquette { font-size: 11.5px; font-weight: 600; color: #fff; background: #3b5f96;
+  border-radius: 10px; padding: 2px 9px; letter-spacing: 0.02em; }
+.filigrane { position: absolute; right: 16px; bottom: 14px; z-index: 5; pointer-events: none;
+  font-size: 13px; font-weight: 700; color: #3b5f96; background: rgba(255,255,255,0.82);
+  border: 1px solid rgba(59,95,150,0.35); border-radius: 12px; padding: 3px 11px; }
+.etape-titre { font-weight: 700; color: #3b5f96; margin: 4px 0; }
+.etape-texte { line-height: 1.5; min-height: 5.5em; }
+</style>
+
+<link rel="stylesheet" href="domaines.css">
+</head>
+<body>
+<div id="app">
+  <div id="principal">
+    <div class="zone" id="z_haut" data-mt-nom="Scène" style="flex: 1.25"></div>
+    <div class="zone" id="z_bas" data-mt-nom="Puissances et refroidissement" style="flex: 1"></div>
+  </div>
+  <div id="panneau"></div>
+</div>
+<script src="neon.js"></script>
+<script>
+"use strict";
+// ---------------------------------------------------------------- DOM
+function el(tag, attrs, parent) {
+  const e = document.createElement(tag);
+  if (attrs) {
+    for (const k in attrs) {
+      const v = attrs[k];
+      if (k === "text") e.textContent = v;
+      else if (k === "html") e.innerHTML = v;
+      else if (k === "class") e.className = v;
+      else if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
+      else e.setAttribute(k, v);
+    }
+  }
+  if (parent) parent.appendChild(e);
+  return e;
+}
+
+/** Nombre écrit avec une virgule décimale. */
+function fmt(v, d) {
+  if (v === Infinity) return "∞";
+  if (v === -Infinity) return "−∞";
+  if (!isFinite(v)) return "—";
+  let s = v.toFixed(d);
+  if (/^-0(\.0*)?$/.test(s)) s = s.slice(1);
+  return s.replace(".", ",").replace("-", "−");
+}
+
+function section(parent, titre) {
+  const s = el("div", { class: "section" }, parent);
+  if (titre) el("div", { class: "titre", html: titre }, s);
+  return s;
+}
+
+/** Curseur avec boutons −/+, saisie au clavier et molette.
+    o = {label, min, max, val, pas, dec, onchange} */
+function curseur(parent, o) {
+  const ligne = el("div", { class: "curseur" }, parent);
+  const tete = el("div", { class: "tete" }, ligne);
+  el("span", { html: o.label }, tete);
+  const zone = el("span", { class: "valeur" }, tete);
+  const moins = el("button", { class: "pm", text: "−", title: "diminuer" }, zone);
+  const saisie = el("input", { type: "text", class: "saisie" }, zone);
+  const plus = el("button", { class: "pm", text: "+", title: "augmenter" }, zone);
+  const r = el("input", { type: "range", min: o.min, max: o.max, step: "any" }, ligne);
+  const dec = o.dec !== undefined ? o.dec
+    : Math.max(0, -Math.floor(Math.log10(o.pas) + 1e-9));
+  let v = o.val;
+  function borne(x) {
+    x = Math.min(Math.max(x, o.min), o.max);
+    return +(o.min + Math.round((x - o.min) / o.pas) * o.pas).toFixed(10);
+  }
+  function afficher() { r.value = v; saisie.value = fmt(v, dec); }
+  function regler(x, silencieux) {
+    x = borne(x);
+    const change = Math.abs(x - v) > 1e-12;
+    v = x;
+    afficher();
+    if (change && !silencieux && o.onchange) o.onchange(v);
+  }
+  r.addEventListener("input", () => regler(parseFloat(r.value)));
+  saisie.addEventListener("change", () => {
+    const x = parseFloat(saisie.value.replace(",", ".").replace("−", "-"));
+    if (isFinite(x)) regler(x); else afficher();
+  });
+  saisie.addEventListener("keydown", (e) => { if (e.key === "Enter") saisie.blur(); });
+  moins.addEventListener("click", () => regler(v - o.pas));
+  plus.addEventListener("click", () => regler(v + o.pas));
+  r.addEventListener("keydown", (e) => {
+    const sauts = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1,
+                    PageUp: 10, PageDown: -10 };
+    if (e.key in sauts) { e.preventDefault(); regler(v + sauts[e.key] * o.pas); }
+  });
+  ligne.addEventListener("wheel", (e) => {
+    e.preventDefault();
+    regler(v + (e.deltaY < 0 ? 1 : -1) * o.pas * (e.shiftKey ? 10 : 1));
+  }, { passive: false });
+  afficher();
+  return {
+    get: () => v,
+    set: (x, silencieux) => regler(x, silencieux),
+    ligne,
+    montrer: (b) => { ligne.style.display = b ? "" : "none"; },
+  };
+}
+
+/** Groupe de boutons radio. onchange(valeur, indice). */
+function radios(parent, titre, options, actif, onchange) {
+  const s = section(parent, titre);
+  const nom = "r" + Math.random().toString(36).slice(2);
+  const items = options.map((opt, i) => {
+    const lab = el("label", { class: "choix" }, s);
+    const inp = el("input", { type: "radio", name: nom }, lab);
+    el("span", { html: opt }, lab);
+    if (i === actif) inp.checked = true;
+    inp.addEventListener("change", () => {
+      if (inp.checked && onchange) onchange(opt, i);
+    });
+    return { inp, lab };
+  });
+  return {
+    indice: () => items.findIndex((o) => o.inp.checked),
+    valeur: () => options[items.findIndex((o) => o.inp.checked)],
+    set: (i, silencieux) => {
+      items[i].inp.checked = true;
+      if (!silencieux && onchange) onchange(options[i], i);
+    },
+    desactiver: (i, b) => {
+      items[i].inp.disabled = b;
+      items[i].lab.classList.toggle("off", b);
+    },
+    section: s,
+  };
+}
+
+/** Cases à cocher. options = [[libellé, coché], ...]. onchange(indice, état). */
+function cases(parent, titre, options, onchange) {
+  const s = section(parent, titre);
+  const items = options.map(([texte, coche], i) => {
+    const lab = el("label", { class: "choix" }, s);
+    const inp = el("input", { type: "checkbox" }, lab);
+    inp.checked = coche;
+    el("span", { html: texte }, lab);
+    inp.addEventListener("change", () => onchange && onchange(i, inp.checked));
+    return inp;
+  });
+  return {
+    get: (i) => items[i].checked,
+    set: (i, b, silencieux) => {
+      items[i].checked = b;
+      if (!silencieux && onchange) onchange(i, b);
+    },
+    section: s,
+  };
+}
+
+function boutons(parent) { return el("div", { class: "boutons" }, parent); }
+function bouton(parent, texte, onclick) {
+  return el("button", { class: "b", html: texte, onclick }, parent);
+}
+
+/** En-tête du panneau de commandes. */
+function entete(panneau, titre) {
+  const haut = el("div", { class: "haut" }, panneau);
+  el("a", { class: "retour", href: "cours.html", text: "← Cours" }, haut);
+  el("span", { class: "etiquette", text: "MP* Malherbe" }, haut);
+  // filigrane visible en permanence sur la zone de simulation
+  const principal = document.getElementById("principal");
+  if (principal) el("div", { class: "filigrane", text: "MP* Malherbe" }, principal);
+  el("h1", { html: titre }, panneau);
+}
+
+// ---------------------------------------------------------------- canvas
+/** Canvas qui remplit son conteneur et se redessine quand il change de taille. */
+function canevas(conteneur, dessiner) {
+  const cv = el("canvas", null, conteneur);
+  const ctx = cv.getContext("2d");
+  const obj = { cv, ctx, w: 1, h: 1, dessiner };
+  function taille() {
+    const r = conteneur.getBoundingClientRect();
+    const dpr = window.devicePixelRatio || 1;
+    obj.w = Math.max(10, Math.floor(r.width));
+    obj.h = Math.max(10, Math.floor(r.height));
+    cv.width = Math.round(obj.w * dpr);
+    cv.height = Math.round(obj.h * dpr);
+    cv.style.width = obj.w + "px";
+    cv.style.height = obj.h + "px";
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    if (obj.dessiner) obj.dessiner(obj);
+  }
+  obj.effacer = (fond) => {
+    if (fond && fond !== "#fff") { ctx.fillStyle = nc(fond); ctx.fillRect(0, 0, obj.w, obj.h); }
+    else fondNuit(obj);
+  };
+  neonInscrire(obj);
+  new ResizeObserver(taille).observe(conteneur);
+  taille();
+  return obj;
+}
+
+/** Graduations « rondes » entre a et b (environ n intervalles). */
+function graduations(a, b, n) {
+  const brut = Math.abs(b - a) / Math.max(n, 1);
+  const mag = Math.pow(10, Math.floor(Math.log10(brut)));
+  const r = brut / mag;
+  const pas = (r < 1.5 ? 1 : r < 3 ? 2 : r < 7 ? 5 : 10) * mag;
+  const dec = Math.max(0, -Math.floor(Math.log10(pas) + 1e-9));
+  const vals = [];
+  const lo = Math.min(a, b), hi = Math.max(a, b);
+  for (let v = Math.ceil(lo / pas - 1e-9) * pas; v <= hi + pas * 1e-9; v += pas) {
+    vals.push(Math.abs(v) < pas * 1e-9 ? 0 : v);
+  }
+  return { vals, dec, pas };
+}
+
+/** Dessine un repère gradué dans le cadre {x, y, w, h} et renvoie les
+    fonctions de passage X(u), Y(v) (et inverses). */
+function repere(ctx, cadre, xmin, xmax, ymin, ymax, o) {
+  o = o || {};
+  const { x, y, w, h } = cadre;
+  const R = {
+    cadre, xmin, xmax, ymin, ymax,
+    X: (u) => x + (u - xmin) / (xmax - xmin) * w,
+    Y: (v) => y + h - (v - ymin) / (ymax - ymin) * h,
+    invX: (px) => xmin + (px - x) / w * (xmax - xmin),
+    invY: (py) => ymin + (y + h - py) / h * (ymax - ymin),
+  };
+  ctx.save();
+  ctx.fillStyle = o.fond ? nc(o.fond) : (NEON_SOMBRE ? "rgba(4,8,26,0.55)" : "#fff");
+  ctx.fillRect(x, y, w, h);
+  const gx = graduations(xmin, xmax, o.nx || Math.max(2, w / 85));
+  const gy = graduations(ymin, ymax, o.ny || Math.max(2, h / 45));
+  ctx.lineWidth = 1;
+  if (o.grille !== false) {
+    ctx.strokeStyle = nc("#e6e8eb");
+    ctx.beginPath();
+    for (const v of gx.vals) { const p = Math.round(R.X(v)) + 0.5; ctx.moveTo(p, y); ctx.lineTo(p, y + h); }
+    for (const v of gy.vals) { const p = Math.round(R.Y(v)) + 0.5; ctx.moveTo(x, p); ctx.lineTo(x + w, p); }
+    ctx.stroke();
+  }
+  if (o.zero && ymin < 0 && ymax > 0) {
+    ctx.strokeStyle = nc("#999");
+    ctx.beginPath(); ctx.moveTo(x, R.Y(0)); ctx.lineTo(x + w, R.Y(0)); ctx.stroke();
+  }
+  ctx.strokeStyle = nc("#666");
+  ctx.strokeRect(x + 0.5, y + 0.5, w, h);
+  ctx.fillStyle = nc("#333");
+  ctx.font = "11px system-ui, sans-serif";
+  if (o.etiquettesX !== false) {
+    ctx.textAlign = "center"; ctx.textBaseline = "top";
+    for (const v of gx.vals) ctx.fillText(fmt(v, gx.dec), R.X(v), y + h + 3);
+  }
+  if (o.etiquettesY !== false) {
+    ctx.textAlign = "right"; ctx.textBaseline = "middle";
+    for (const v of gy.vals) ctx.fillText(fmt(v, gy.dec), x - 4, R.Y(v));
+  }
+  ctx.font = "12px system-ui, sans-serif";
+  if (o.xlabel) {
+    ctx.textAlign = "center"; ctx.textBaseline = "top";
+    ctx.fillText(o.xlabel, x + w / 2, y + h + 18);
+  }
+  if (o.ylabel) {
+    ctx.save();
+    ctx.translate(x - (o.decY || 38), y + h / 2);
+    ctx.rotate(-Math.PI / 2);
+    ctx.textAlign = "center"; ctx.textBaseline = "bottom";
+    ctx.fillText(o.ylabel, 0, 0);
+    ctx.restore();
+  }
+  if (o.titre) {
+    ctx.font = "bold 12.5px system-ui, sans-serif";
+    ctx.textAlign = "center"; ctx.textBaseline = "bottom";
+    ctx.fillText(o.titre, x + w / 2, y - 5);
+  }
+  ctx.restore();
+  return R;
+}
+
+/** Restreint le dessin au cadre du repère. */
+function clipper(ctx, R) {
+  const c = R.cadre;
+  ctx.beginPath();
+  ctx.rect(c.x, c.y, c.w, c.h);
+  ctx.clip();
+}
+
+/** Courbe y(x); les valeurs non finies interrompent le tracé. */
+/** Courbe y(x); les valeurs non finies interrompent le tracé (néon en thème sombre). */
+function courbe(ctx, R, xs, ys, couleur, lw, tirets) {
+  const chemin = new Path2D();
+  let leve = true;
+  for (let i = 0; i < xs.length; i++) {
+    const yv = ys[i];
+    if (!isFinite(yv) || !isFinite(xs[i])) { leve = true; continue; }
+    const px = R.X(xs[i]), py = Math.max(-1e5, Math.min(1e5, R.Y(yv)));
+    if (leve) { chemin.moveTo(px, py); leve = false; } else chemin.lineTo(px, py);
+  }
+  ctx.save();
+  clipper(ctx, R);
+  if (tirets) ctx.setLineDash(tirets);
+  const n = rgbNeon(couleur);
+  if (n) traitNeon(ctx, chemin, n[0], lw || 1.5, n[1] * (tirets ? 0.75 : 1));
+  else { ctx.strokeStyle = nc(couleur); ctx.lineWidth = lw || 1.5; ctx.lineJoin = "round"; ctx.stroke(chemin); }
+  ctx.restore();
+}
+
+/** Flèche entre deux points (coordonnées écran). */
+/** Flèche entre deux points (coordonnées écran); lumineuse en thème sombre. */
+function fleche(ctx, x0, y0, x1, y1, couleur, lw, tete) {
+  const n = rgbNeon(couleur);
+  if (n) { flecheNeon(ctx, x0, y0, x1, y1, n[0], lw || 2, tete || 10, n[1]); return; }
+  const dx = x1 - x0, dy = y1 - y0, L = Math.hypot(dx, dy);
+  ctx.save();
+  ctx.strokeStyle = nc(couleur); ctx.fillStyle = nc(couleur);
+  ctx.lineWidth = lw || 2; ctx.lineCap = "round";
+  if (L < 0.5) { ctx.restore(); return; }
+  const t = Math.min(tete || 10, 0.45 * L);
+  const ux = dx / L, uy = dy / L;
+  ctx.beginPath();
+  ctx.moveTo(x0, y0);
+  ctx.lineTo(x1 - ux * t * 0.8, y1 - uy * t * 0.8);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(x1, y1);
+  ctx.lineTo(x1 - ux * t - uy * t * 0.45, y1 - uy * t + ux * t * 0.45);
+  ctx.lineTo(x1 - ux * t + uy * t * 0.45, y1 - uy * t - ux * t * 0.45);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+}
+
+/** Légende: items = [[texte, couleur, tirets|"point"|"bande"], ...]. */
+function legende(ctx, x, y, items, o) {
+  o = o || {};
+  ctx.save();
+  ctx.font = (o.taille || 11.5) + "px system-ui, sans-serif";
+  const larg = Math.max(...items.map((it) => ctx.measureText(it[0]).width)) + 36;
+  const h = items.length * 17 + 8;
+  if (o.droite) x -= larg;
+  ctx.fillStyle = nc("rgba(255,255,255,0.88)");
+  ctx.strokeStyle = nc("#ccc");
+  ctx.fillRect(x, y, larg, h);
+  ctx.strokeRect(x + 0.5, y + 0.5, larg, h);
+  items.forEach(([texte, couleur, style], i) => {
+    const yy = y + 12 + 17 * i;
+    ctx.strokeStyle = nc(couleur); ctx.fillStyle = nc(couleur);
+    ctx.lineWidth = 2;
+    if (style === "point") {
+      ctx.beginPath(); ctx.arc(x + 17, yy, 4, 0, 2 * Math.PI); ctx.fill();
+    } else if (style === "bande") {
+      ctx.globalAlpha = 0.35; ctx.fillRect(x + 6, yy - 5, 22, 10); ctx.globalAlpha = 1;
+    } else {
+      ctx.setLineDash(style || []);
+      ctx.beginPath(); ctx.moveTo(x + 6, yy); ctx.lineTo(x + 28, yy); ctx.stroke();
+      ctx.setLineDash([]);
+    }
+    ctx.fillStyle = nc("#222");
+    ctx.textBaseline = "middle";
+    ctx.fillText(texte, x + 33, yy);
+  });
+  ctx.restore();
+}
+
+function texte(ctx, s, x, y, o) {
+  o = o || {};
+  ctx.save();
+  ctx.font = (o.gras ? "bold " : "") + (o.taille || 12) + "px system-ui, sans-serif";
+  ctx.fillStyle = nc(o.couleur || "#222");
+  ctx.textAlign = o.align || "left";
+  ctx.textBaseline = o.base || "alphabetic";
+  ctx.fillText(s, x, y);
+  ctx.restore();
+}
+
+// ---------------------------------------------------------------- animation
+/** Boucle d'animation: pas(dt en s) appelée à chaque image. */
+function boucle(pas) {
+  let t0 = null;
+  function image(t) {
+    const dt = t0 === null ? 0 : Math.min(0.1, (t - t0) / 1000);
+    t0 = t;
+    pas(dt);
+    requestAnimationFrame(image);
+  }
+  requestAnimationFrame(image);
+}
+
+
+// ---------------------------------------------------------------- outils communs (applets 2026-12)
+function point(ctx, P, n, coul, dx, dy, r) {
+  const q = rgbNeon(coul);
+  if (q) pointNeon(ctx, P[0], P[1], (r || 4) * 3, q[0], 0.9);
+  ctx.save(); ctx.fillStyle = nc(coul); ctx.beginPath(); ctx.arc(P[0], P[1], r || 4, 0, 2 * Math.PI); ctx.fill(); ctx.restore();
+  if (n) texte(ctx, n, P[0] + (dx || 6), P[1] + (dy || -6), { couleur: coul, gras: true });
+}
+/** Symbole de courant: sortant (⊙) si s > 0, entrant (⊗) sinon. */
+function symboleCourant(ctx, x, y, r, s, coul) {
+  ctx.save(); ctx.strokeStyle = nc(coul); ctx.fillStyle = nc(coul); ctx.lineWidth = Math.max(1, r / 4);
+  ctx.beginPath(); ctx.arc(x, y, r, 0, 2 * Math.PI); ctx.stroke();
+  if (s > 0) { ctx.beginPath(); ctx.arc(x, y, r * 0.28, 0, 2 * Math.PI); ctx.fill(); }
+  else { const k = r * 0.62; ctx.beginPath(); ctx.moveTo(x - k, y - k); ctx.lineTo(x + k, y + k); ctx.moveTo(x + k, y - k); ctx.lineTo(x - k, y + k); ctx.stroke(); }
+  ctx.restore();
+}
+/** Raisonnement pas à pas: liste d'étapes {t, x}, boutons Précédent / Suivant / Tout enchaîner. */
+function Etapes(parent, liste, surChange) {
+  const s = section(parent, "Raisonnement pas à pas");
+  const titre = el("div", { class: "etape-titre" }, s);
+  const txt = el("div", { class: "info etape-texte" }, s);
+  const b = boutons(s);
+  const E = { i: 0, auto: false, t: 0 };
+  const bp = bouton(b, "◀ Précédent", () => aller(E.i - 1));
+  const bs = bouton(b, "Suivant ▶", () => aller(E.i + 1));
+  const ba = bouton(b, "Tout enchaîner", () => { E.auto = !E.auto; if (E.auto && E.i >= liste.length - 1) aller(0); E.t = 0; maj(); });
+  function maj() {
+    titre.innerHTML = `Étape ${E.i + 1}/${liste.length}: ${liste[E.i].t}`;
+    txt.innerHTML = liste[E.i].x;
+    bp.disabled = E.i === 0; bs.disabled = E.i === liste.length - 1;
+    ba.innerHTML = E.auto ? "❚❚ Arrêter" : "Tout enchaîner"; ba.classList.toggle("actif", E.auto);
+  }
+  function aller(i) { E.i = Math.max(0, Math.min(liste.length - 1, i)); E.t = 0; maj(); if (surChange) surChange(E.i); }
+  E.avancer = (dt) => { if (!E.auto) return; E.t += dt; if (E.t > (liste[E.i].d || 7)) { if (E.i < liste.length - 1) aller(E.i + 1); else { E.auto = false; maj(); } } };
+  E.aller = aller;
+  maj();
+  return E;
+}
+
+// ====================================================================== applet
+/* Modes de transfert thermique.
+   1) Refroidissement d'une tasse de café: conduction vers la table (conductance G), convection dans l'air
+      (loi de Newton, h), rayonnement (εσS(T⁴ − Ta⁴), linéarisé h_r = 4εσTa³). Courbe de refroidissement.
+   2) Caméra thermique: le capteur reçoit L = εσT⁴ + (1 − ε)σT_env⁴ (émission propre + reflet de
+      l'environnement) et affiche la température calculée avec l'émissivité réglée sur la caméra. */
+const SIGMA = 5.670e-8;
+const etat = { mode: 0, T: 80, Ta: 20, h: 10, eps: 0.93, S: 0.03, G: 0.05, m: 0.25, voir: [true, true, true], t: 0, lecture: true, pret: false,
+  epsCam: 0.95, Tenv: 20, souris: null };
+const C_COND = "#7b2d8e", C_CONV = "#1565c0", C_RAY = "#c62828", C_TOT = "#2e7d32";
+
+// ---------------------------------------------------------------- mode 1: refroidissement
+function puissances(T) {
+  const d = T - etat.Ta, K = (x) => x + 273.15;
+  return [etat.voir[0] ? etat.G * d : 0, etat.voir[1] ? etat.h * etat.S * d : 0, etat.voir[2] ? etat.eps * SIGMA * etat.S * (K(T) ** 4 - K(etat.Ta) ** 4) : 0];
+}
+let courbeT = [];
+function simuler() {
+  const C = etat.m * 4180 + 300;      // café + tasse (J/K)
+  courbeT = []; let T = etat.T;
+  for (let t = 0; t <= 7200; t += 10) {
+    courbeT.push([t / 60, T]);
+    const P = puissances(T); T -= 10 * (P[0] + P[1] + P[2]) / C;
+  }
+}
+let parts = [];
+function dessinerScene(o) {
+  if (!etat.pret) return;
+  const ctx = o.ctx; o.effacer();
+  if (etat.mode === 1) return dessinerCamera(o);
+  const W = o.w, H = o.h, cx = W * 0.45, yt = H * 0.72, tw = 90, th = 100;
+  // table
+  ctx.save(); ctx.fillStyle = nc("#8d6e63"); ctx.fillRect(W * 0.1, yt, W * 0.75, 18); ctx.restore();
+  // tasse
+  ctx.save(); ctx.fillStyle = nc("#eceff1"); ctx.strokeStyle = nc("#90a4ae"); ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(cx - tw / 2, yt - th); ctx.lineTo(cx - tw / 2 + 8, yt); ctx.lineTo(cx + tw / 2 - 8, yt); ctx.lineTo(cx + tw / 2, yt - th); ctx.closePath(); ctx.fill(); ctx.stroke();
+  ctx.beginPath(); ctx.arc(cx + tw / 2 + 8, yt - th / 2, 20, -Math.PI / 2, Math.PI / 2); ctx.lineWidth = 7; ctx.stroke();
+  ctx.fillStyle = "#4e342e"; ctx.fillRect(cx - tw / 2 + 3, yt - th + 8, tw - 6, 8); ctx.restore();
+  // conduction: flèches dans la table
+  if (etat.voir[0]) { for (const s of [-1, 1]) fleche(ctx, cx + s * 30, yt + 9, cx + s * 110, yt + 9, C_COND, 3, 10); texte(ctx, "conduction (table)", cx + 120, yt + 36, { couleur: C_COND, gras: true }); }
+  // convection: particules d'air qui montent au-dessus de la tasse
+  if (etat.voir[1]) {
+    for (const p of parts) { ctx.save(); ctx.fillStyle = nc(C_CONV); ctx.globalAlpha = Math.max(0, 1 - p.age / 3); ctx.beginPath(); ctx.arc(p.x, p.y, 3, 0, 7); ctx.fill(); ctx.restore(); }
+    texte(ctx, "convection (air chaud qui s'élève)", cx - 220, yt - th - 70, { couleur: C_CONV, gras: true });
+  }
+  // rayonnement: ondes émises dans toutes les directions
+  if (etat.voir[2]) {
+    const ph = (etat.t * 0.8) % 1;
+    for (let k = 0; k < 8; k++) {
+      const a = -Math.PI * 0.9 + k * Math.PI * 1.8 / 7 * 0.5 - 0.2, r0 = 70 + 80 * ((ph + k * 0.13) % 1);
+      const x0 = cx + Math.cos(a) * r0, y0 = yt - th / 2 + Math.sin(a) * r0 * 0.8;
+      ctx.save(); ctx.strokeStyle = nc(C_RAY); ctx.lineWidth = 1.8; ctx.beginPath();
+      for (let s = 0; s <= 30; s++) { const d = s, ox = Math.cos(a) * d, oy = Math.sin(a) * d * 0.8, w = 4 * Math.sin(s * 0.9); const px = x0 + ox - Math.sin(a) * w, py = y0 + oy + Math.cos(a) * w; s ? ctx.lineTo(px, py) : ctx.moveTo(px, py); }
+      ctx.stroke(); ctx.restore();
+    }
+    texte(ctx, "rayonnement infrarouge (aussi dans le vide)", cx + 80, yt - th - 40, { couleur: C_RAY, gras: true });
+  }
+  const Tc = courbeT.length ? valeurA(etat.t) : etat.T;
+  texte(ctx, "T = " + fmt(Tc, 1) + " °C", cx, yt - th / 2, { gras: true, align: "center", taille: 15 });
+  texte(ctx, "air à " + fmt(etat.Ta, 0) + " °C", W * 0.86, 30, { align: "right", couleur: "#666" });
+}
+function valeurA(tmin) { const i = Math.min(courbeT.length - 1, Math.floor(tmin * 6)); return courbeT[i][1]; }
+function dessinerBas(o) {
+  if (!etat.pret) return;
+  const ctx = o.ctx; o.effacer();
+  if (etat.mode === 1) return dessinerSpot(o);
+  const w1 = o.w * 0.38;
+  // barres de puissance à la température actuelle
+  const T = valeurA(etat.t), P = puissances(T), Pt = P[0] + P[1] + P[2], m = Math.max(Pt, 1) * 1.15;
+  const R = repere(ctx, { x: 58, y: 28, w: w1 - 70, h: o.h - 70 }, 0, 4, 0, m, { ylabel: "P (W)", etiquettesX: false, titre: "Puissances perdues à T = " + fmt(T, 1) + " °C" });
+  [[P[0], C_COND, "cond."], [P[1], C_CONV, "conv."], [P[2], C_RAY, "ray."]].forEach(([v, c, n], i) => {
+    ctx.save(); ctx.fillStyle = nc(c); ctx.fillRect(R.X(i + 0.6), R.Y(v), R.X(i + 1.4) - R.X(i + 0.6), R.Y(0) - R.Y(v)); ctx.restore();
+    texte(ctx, n, R.X(i + 1), R.Y(0) + 15, { align: "center", gras: true }); texte(ctx, fmt(v, 2), R.X(i + 1), R.Y(v) - 5, { align: "center", couleur: c, gras: true });
+  });
+  // courbe de refroidissement
+  const R2 = repere(ctx, { x: w1 + 60, y: 28, w: o.w - w1 - 84, h: o.h - 70 }, 0, 120, etat.Ta - 2, Math.max(etat.T, etat.Ta + 5) + 3,
+    { xlabel: "t (min)", ylabel: "T (°C)", titre: "Refroidissement du café (250 g d'eau + tasse)" });
+  courbe(ctx, R2, courbeT.map((p) => p[0]), courbeT.map((p) => p[1]), C_TOT, 2.4);
+  courbe(ctx, R2, [0, 120], [etat.Ta, etat.Ta], "#9aa7b8", 1.2, [5, 4]);
+  point(ctx, [R2.X(etat.t), R2.Y(T)], "", "#e67e22", 0, 0, 5);
+}
+
+// ---------------------------------------------------------------- mode 2: caméra thermique
+const NXC = 160, NYC = 96;
+const OBJETS = [
+  { nom: "mur", T: 21, eps: 0.92 }, { nom: "tasse en céramique (café chaud)", T: 70, eps: 0.93 }, { nom: "casserole en inox poli (eau chaude)", T: 70, eps: 0.12 },
+  { nom: "main", T: 34, eps: 0.98 }, { nom: "vitre (extérieur froid)", T: 8, eps: 0.9 }, { nom: "radiateur peint", T: 55, eps: 0.94 }, { nom: "table en bois", T: 20, eps: 0.9 },
+];
+function objetEn(i, j) {
+  const x = i / NXC, y = j / NYC;
+  if (y > 0.78) return 6;
+  if (x > 0.05 && x < 0.3 && y > 0.12 && y < 0.5) return 4;
+  if (x > 0.72 && x < 0.95 && y > 0.45 && y < 0.75) { const k = Math.floor((x - 0.72) / 0.023); return k % 2 === 0 ? 5 : 0; }
+  if (Math.hypot((x - 0.4) / 0.07, (y - 0.66) / 0.12) < 1 || (x > 0.33 && x < 0.47 && y > 0.56 && y < 0.78)) return 1;
+  if ((x > 0.5 && x < 0.66 && y > 0.6 && y < 0.78) || (x > 0.66 && x < 0.72 && y > 0.63 && y < 0.66)) return 2;
+  if (Math.hypot((x - 0.2) / 0.06, (y - 0.68) / 0.09) < 1 || (x > 0.17 && x < 0.19 + 0.012 * Math.floor((y - 0.52) * 50) % 2 && y > 0.5 && y < 0.64)) return 3;
+  return 0;
+}
+const tempAffichee = (o) => {
+  const K = (x) => x + 273.15, L = o.eps * K(o.T) ** 4 + (1 - o.eps) * K(etat.Tenv) ** 4;
+  const v = (L - (1 - etat.epsCam) * K(etat.Tenv) ** 4) / etat.epsCam;
+  return Math.pow(Math.max(v, 1), 0.25) - 273.15;
+};
+function fer(u) {      // palette « fer chaud »
+  u = Math.max(0, Math.min(1, u));
+  const P = [[0, [0, 0, 20]], [0.25, [70, 0, 120]], [0.5, [200, 30, 70]], [0.75, [250, 150, 0]], [1, [255, 255, 220]]];
+  let i = 0; while (i < P.length - 2 && u > P[i + 1][0]) i++;
+  const [a, ca] = P[i], [b, cb] = P[i + 1], f = (u - a) / (b - a);
+  return ca.map((v, k) => Math.round(v + (cb[k] - v) * f));
+}
+let geomCam = null;
+function dessinerCamera(o) {
+  const ctx = o.ctx, w = o.w - 90, h = Math.min(o.h - 50, w * NYC / NXC), x0 = 20, y0 = 34;
+  const tmin = 0, tmax = 75;
+  const cv = document.createElement("canvas"); cv.width = NXC; cv.height = NYC;
+  const c2 = cv.getContext("2d"), im = c2.createImageData(NXC, NYC);
+  for (let j = 0; j < NYC; j++) for (let i = 0; i < NXC; i++) {
+    const t = tempAffichee(OBJETS[objetEn(i, j)]) + 0.3 * Math.sin(i * 1.7 + j * 2.3), c = fer((t - tmin) / (tmax - tmin)), k = 4 * (j * NXC + i);
+    im.data[k] = c[0]; im.data[k + 1] = c[1]; im.data[k + 2] = c[2]; im.data[k + 3] = 255;
+  }
+  c2.putImageData(im, 0, 0);
+  ctx.save(); ctx.imageSmoothingEnabled = true; ctx.drawImage(cv, x0, y0, w, h); ctx.restore();
+  geomCam = { x0, y0, w, h };
+  // étiquettes des objets (centre de chaque zone)
+  if (!dessinerCamera.centres) {
+    const acc = OBJETS.map(() => [0, 0, 0]);
+    for (let j = 0; j < NYC; j++) for (let i = 0; i < NXC; i++) { const k = objetEn(i, j); acc[k][0] += i; acc[k][1] += j; acc[k][2]++; }
+    dessinerCamera.centres = acc.map(([a, b, n]) => n ? [a / n, b / n] : null);
+  }
+  ["", "tasse", "casserole inox", "main", "vitre", "radiateur", "table"].forEach((nom, k) => {
+    const c = dessinerCamera.centres[k]; if (!nom || !c) return;
+    const px = x0 + w * c[0] / NXC, py = y0 + h * c[1] / NYC + (k === 5 ? -h * 0.2 : k === 6 ? 4 : 0);
+    ctx.save(); ctx.font = "bold 12px system-ui"; ctx.textAlign = "center"; ctx.fillStyle = "#fff"; ctx.shadowColor = "#000"; ctx.shadowBlur = 4; ctx.fillText(nom, px, py); ctx.restore();
+  });
+  texte(ctx, "Image de la caméra thermique (émissivité réglée: ε = " + fmt(etat.epsCam, 2) + ")", x0, 22, { gras: true, couleur: "#3b5f96" });
+  // échelle
+  for (let k = 0; k < 100; k++) { const c = fer(1 - k / 99); ctx.fillStyle = `rgb(${c})`; ctx.fillRect(x0 + w + 14, y0 + h * k / 100, 14, h / 100 + 1); }
+  ctx.save(); ctx.font = "11px system-ui"; ctx.fillStyle = nc("#333"); [0, 25, 50, 75].forEach((v) => ctx.fillText(v + " °C", x0 + w + 32, y0 + h * (1 - v / 75) + 4)); ctx.restore();
+  if (etat.souris) {
+    const [mx, my] = etat.souris;
+    ctx.save(); ctx.strokeStyle = "#fff"; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(mx - 10, my); ctx.lineTo(mx + 10, my); ctx.moveTo(mx, my - 10); ctx.lineTo(mx, my + 10); ctx.stroke(); ctx.restore();
+  }
+}
+function lireSouris() {
+  if (!etat.souris || !geomCam) return null;
+  const [mx, my] = etat.souris, i = Math.floor((mx - geomCam.x0) / geomCam.w * NXC), j = Math.floor((my - geomCam.y0) / geomCam.h * NYC);
+  if (i < 0 || j < 0 || i >= NXC || j >= NYC) return null;
+  return OBJETS[objetEn(i, j)];
+}
+function dessinerSpot(o) {
+  const ctx = o.ctx;
+  // température affichée en fonction de l'émissivité réglée, pour chaque objet
+  const R = repere(ctx, { x: 62, y: 28, w: o.w - 330, h: o.h - 70 }, 0.05, 1, -10, 100,
+    { xlabel: "émissivité réglée sur la caméra", ylabel: "T affichée (°C)", titre: "Température affichée selon l'émissivité réglée" });
+  const es = Array.from({ length: 100 }, (_, k) => 0.05 + 0.95 * k / 99), sauv = etat.epsCam;
+  const coul = ["#9aa7b8", "#c62828", "#1565c0", "#e67e22", "#2e7d32", "#7b2d8e", "#8d6e63"];
+  const items = [];
+  [1, 2, 3, 4].forEach((k) => {
+    const o2 = OBJETS[k], ts = es.map((e) => { etat.epsCam = e; return tempAffichee(o2); });
+    courbe(ctx, R, es, ts, coul[k], 2.2); items.push([o2.nom + " (ε = " + fmt(o2.eps, 2) + ", T = " + o2.T + " °C)", coul[k]]);
+  });
+  etat.epsCam = sauv;
+  courbe(ctx, R, [sauv, sauv], [-10, 100], "#666", 1.2, [4, 4]);
+  legende(ctx, o.w - 10, 30, items, { droite: true });
+  const ob = lireSouris();
+  if (ob) texte(ctx, `Viseur: ${ob.nom}: affiché ${fmt(tempAffichee(ob), 1)} °C (réel ${ob.T} °C)`, R.cadre.x + 4, o.h - 6, { gras: true, couleur: "#e67e22" });
+  else texte(ctx, "Survoler l'image pour lire la température en un point", R.cadre.x + 4, o.h - 6, { couleur: "#666" });
+}
+
+// ---------------------------------------------------------------- interface
+const panneau = document.getElementById("panneau");
+entete(panneau, "Modes de transfert thermique");
+const cvH = canevas(document.getElementById("z_haut"), dessinerScene);
+const cvB = canevas(document.getElementById("z_bas"), dessinerBas);
+cvH.cv.addEventListener("pointermove", (e) => { const r = cvH.cv.getBoundingClientRect(); etat.souris = [e.clientX - r.left, e.clientY - r.top]; if (etat.mode === 1) { dessinerScene(cvH); dessinerBas(cvB); } });
+cvH.cv.addEventListener("pointerleave", () => { etat.souris = null; });
+radios(panneau, "Expérience", ["Refroidissement: conduction, convection, rayonnement", "Caméra thermique et émissivité"], 0, (_, i) => { etat.mode = i; maj(); });
+const s1 = section(panneau, "Tasse de café");
+const mk = (s, cle, label, min, max, pas, dec) => curseur(s, { label, min, max, val: etat[cle], pas, dec, onchange: (v) => { etat[cle] = v; maj(); } });
+mk(s1, "T", "température initiale (°C)", 30, 95, 1, 0); mk(s1, "Ta", "température de l'air (°C)", 0, 30, 1, 0);
+mk(s1, "h", "coefficient de convection h (W·m⁻²·K⁻¹)", 2, 100, 1, 0); mk(s1, "eps", "émissivité de la tasse ε", 0.05, 1, 0.01, 2);
+mk(s1, "S", "surface d'échange S (m²)", 0.01, 0.06, 0.001, 3); mk(s1, "G", "conductance vers la table G (W/K)", 0, 0.3, 0.005, 3);
+cases(s1, "Transferts pris en compte", [["conduction", true], ["convection", true], ["rayonnement", true]], (i, b) => { etat.voir[i] = b; maj(); });
+const b1 = boutons(s1); bouton(b1, "↺ Recommencer", () => { etat.t = 0; });
+const s2 = section(panneau, "Caméra thermique");
+mk(s2, "epsCam", "émissivité réglée sur la caméra", 0.05, 1, 0.01, 2);
+mk(s2, "Tenv", "température de l'environnement (°C)", 0, 40, 1, 0);
+const info = el("div", { class: "info" }, section(panneau, "Résultats"));
+const note = el("p", { class: "note" }, panneau);
+const NOTES = [
+  "Trois modes de transfert: <b>conduction</b> (de proche en proche dans la matière, sans déplacement de matière, loi de Fourier), <b>convection</b> (transport par un fluide en mouvement; à l'interface, loi de Newton φ = h(T − T<sub>a</sub>)), <b>rayonnement</b> (ondes électromagnétiques, possible dans le vide; corps noir: σT⁴). Pour de petits écarts, le rayonnement se linéarise: εσ(T⁴ − T<sub>a</sub>⁴) ≈ h<sub>r</sub>(T − T<sub>a</sub>), h<sub>r</sub> = 4εσT<sub>a</sub>³ ≈ 6 W·m⁻²·K⁻¹: comparable à la convection naturelle!",
+  "Une caméra thermique mesure le rayonnement infrarouge reçu et en déduit une température en supposant une émissivité ε. Un objet peu émissif (métal poli) émet peu et <b>réfléchit</b> l'environnement: sa température affichée est fausse si ε est mal réglé (la casserole chaude paraît presque à la température ambiante). La vitre, opaque à l'infrarouge lointain, montre sa propre température et non l'extérieur.",
+];
+function maj() {
+  s1.style.display = etat.mode === 0 ? "" : "none"; s2.style.display = etat.mode === 1 ? "" : "none";
+  simuler();
+  let h;
+  if (etat.mode === 0) {
+    const P = puissances(etat.T), hr = 4 * etat.eps * SIGMA * (etat.Ta + 273.15) ** 3;
+    const i50 = courbeT.findIndex((p) => p[1] <= etat.Ta + (etat.T - etat.Ta) / 2);
+    h = `Au départ: conduction ${fmt(P[0], 2)} W, convection ${fmt(P[1], 2)} W, rayonnement ${fmt(P[2], 2)} W<br>h<sub>r</sub> = 4εσT<sub>a</sub>³ = ${fmt(hr, 2)} W·m⁻²·K⁻¹ (à comparer à h = ${fmt(etat.h, 0)})` +
+      (i50 > 0 ? `<br>Écart à l'ambiante divisé par 2 en ${fmt(courbeT[i50][0], 2)} min` : "");
+  } else {
+    h = OBJETS.slice(1, 6).map((o) => `${o.nom}: affiché ${fmt(tempAffichee(o), 1)} °C (réel ${o.T} °C)`).join("<br>");
+  }
+  info.innerHTML = h; note.innerHTML = NOTES[etat.mode];
+  dessinerScene(cvH); dessinerBas(cvB);
+}
+etat.pret = true;
+neonSurChangement(() => maj());
+maj();
+boucle((dt) => {
+  if (etat.mode !== 0) return;
+  etat.t += dt * 2; if (etat.t > 120) etat.t = 0;               // 2 min par seconde
+  const H = cvH.h, W = cvH.w, cx = W * 0.45, yt = H * 0.72 - 100;
+  if (etat.voir[1] && Math.random() < 0.6) parts.push({ x: cx + (Math.random() - 0.5) * 80, y: yt, age: 0 });
+  for (const p of parts) { p.age += dt; p.y -= dt * 40; p.x += Math.sin(p.age * 3 + p.y * 0.05) * 0.6; }
+  parts = parts.filter((p) => p.age < 3);
+  dessinerScene(cvH); dessinerBas(cvB);
+});
+
+</script>
+<script src="mobile.js"></script>
+</body>
+</html>
