@@ -489,12 +489,14 @@ function Etapes(parent, liste, surChange) {
 }
 
 // ====================================================================== applet
-/* Cavité unidimensionnelle entre deux plans conducteurs parfaits (x = 0 et x = L).
-   Conditions aux limites E(0) = E(L) = 0 ⇒ modes propres E_n = E0 sin(nπx/L) cos(ω_n t), ω_n = nπc/L,
-   f_n = nc/(2L). Superposition de modes; excitation forcée à la fréquence f: seules les fréquences propres
+/* Cavité unidimensionnelle entre deux plans conducteurs parfaits (x = 0 et x = a), notations du cours EM9:
+   E = E_z e_z, B = B_y e_y.
+   Conditions aux limites E(0) = E(a) = 0 ⇒ modes propres E_n = E0 sin(nπx/a) cos(ω_n t), ω_n = nπc/a,
+   f_n = nc/(2a). Superposition de modes; excitation forcée à la fréquence f: seules les fréquences propres
    sont fortement amplifiées (résonance de facteur de qualité Q). */
 const C0 = 299792458;
-const etat = { L: 15, mode: "propre", n: 1, a: [1, 0, 0, 0, 0, 0], f: 1.0, Q: 60, t: 0, vit: 1, lecture: true, B: true, pret: false };   // L en cm, f en GHz
+const etat = { L: 15, mode: "propre", n: 1, a: [1, 0, 0, 0, 0, 0], f: 1.0, Q: 60, t: 0, vit: 1, lecture: true, B: true, pret: false,
+  nS: 1, nI: 7, tau: 0, BI: false };   // L en cm, f en GHz
 const C_E = "#c62828", C_B = "#1565c0", C_M = "#7b2d8e", C_V = "#2e7d32";
 const fn = (n) => n * C0 / (2 * etat.L * 1e-2) / 1e9;     // GHz
 
@@ -522,8 +524,81 @@ function champs(x, t) {       // x en m, t en ns réduit; renvoie [E, cB]
   });
   return [E, B];
 }
+// ---------------------------------------------------------------- onde à différents instants (figure du cours)
+/** Instants t_j = j T/(2(N − 1)), de 0 à T/2: après T/2, l'onde repasse par les mêmes formes. */
+const pasInstant = () => 1 / (2 * (etat.nI - 1));
+function nomFraction(p, q) {          // p/q de période, simplifiée
+  if (p === 0) return "0";
+  let a = p, b = q; while (b) [a, b] = [b, a % b];
+  p /= a; q /= a;
+  return (p === 1 ? "" : p) + "T" + (q === 1 ? "" : "/" + q);
+}
+/** Couleurs des instants: chaudes avant T/4, froides ensuite (le vert est réservé aux enveloppes). */
+function couleurInstant(j) {
+  const q = j / (etat.nI - 1), h = q < 0.5 ? 116 * q : 180 + 240 * (q - 0.5), f = (n) => { const k = (n + h / 30) % 12; return Math.round(255 * (0.42 - 0.357 * Math.max(-1, Math.min(k - 3, 9 - k, 1)))); };
+  return "rgb(" + f(0) + "," + f(8) + "," + f(4) + ")";
+}
+/** Trace E (quoi = "E") ou cB (quoi = "B") du mode n à tous les instants, entre les deux enveloppes. */
+function dessinerInstants(o, quoi) {
+  const ctx = o.ctx; o.effacer();
+  const n = etat.nS, estE = quoi === "E", coul = estE ? C_E : C_B;
+  const x0 = 66, x1 = o.w - (o.w > 500 ? 152 : 112), cy = 34 + (o.h - 34 - 46) / 2, A = (o.h - 34 - 46) / 2 - 8;
+  const X = (u) => x0 + (x1 - x0) * u, Y = (v) => cy - A * v;
+  const forme = (u) => estE ? Math.sin(n * Math.PI * u) : Math.cos(n * Math.PI * u);
+  const temps = (tau) => estE ? Math.cos(2 * Math.PI * tau) : Math.sin(2 * Math.PI * tau);
+  const trace = (c, amp, lw, dash, dec) => {
+    const ch = new Path2D();
+    for (let k = 0; k <= 300; k++) { const u = k / 300; k ? ch.lineTo(X(u), Y(amp * forme(u))) : ch.moveTo(X(u), Y(amp * forme(u))); }
+    ctx.save(); ctx.strokeStyle = nc(c); ctx.lineWidth = lw; ctx.lineJoin = "round"; if (dash) { ctx.setLineDash(dash); ctx.lineDashOffset = dec || 0; } ctx.stroke(ch); ctx.restore();
+  };
+  // conducteurs parfaits hachurés
+  for (const g of [true, false]) {
+    const xa = g ? x0 - 22 : x1;
+    ctx.save(); ctx.beginPath(); ctx.rect(xa, cy - A - 6, 22, 2 * A + 12); ctx.clip();
+    ctx.fillStyle = nc("#dfe6f0"); ctx.fillRect(xa, cy - A - 6, 22, 2 * A + 12);
+    ctx.strokeStyle = nc("#8a94a6"); ctx.lineWidth = 1; ctx.beginPath();
+    for (let y = cy - A - 30; y < cy + A + 10; y += 9) { ctx.moveTo(xa, y + 22); ctx.lineTo(xa + 22, y); }
+    ctx.stroke(); ctx.restore();
+    ctx.save(); ctx.strokeStyle = nc("#3b5f96"); ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(g ? x0 : x1, cy - A - 6); ctx.lineTo(g ? x0 : x1, cy + A + 6); ctx.stroke(); ctx.restore();
+  }
+  fleche(ctx, x0, cy, x1 + 38, cy, "#666", 1.2, 8);
+  texte(ctx, "x", x1 + 42, cy + 4, { couleur: "#666" });
+  // enveloppes (traits pleins), puis instants (tirets)
+  trace("#2e7d32", 1, 2.6); trace("#2e7d32", -1, 2.6);
+  // pour B, les instants t et T/2 − t donnent la même courbe: tirets alternés des deux couleurs
+  for (let j = 0; j < etat.nI; j++) {
+    const double = !estE && 2 * j !== etat.nI - 1;
+    trace(couleurInstant(j), temps(j * pasInstant()), 1.8, double ? [9, 9] : [7, 4], double && 2 * j > etat.nI - 1 ? 9 : 0);
+  }
+  trace("#222", temps(etat.tau), 3.4);
+  // nœuds et ventres
+  const nd = [], ve = [];
+  for (let k = 0; k <= n; k++) nd.push(k / n);
+  for (let k = 0; k < n; k++) ve.push((k + 0.5) / n);
+  const noeuds = estE ? nd : ve, ventres = estE ? ve : nd;
+  noeuds.forEach((u) => { ctx.save(); ctx.fillStyle = nc(C_M); ctx.beginPath(); ctx.arc(X(u), cy, 4.5, 0, 7); ctx.fill(); ctx.restore(); });
+  const serre = (x1 - x0) / (2 * n) < 44;
+  noeuds.forEach((u) => texte(ctx, serre ? "N" : "nœud", X(u), o.h - 26, { couleur: C_M, align: "center", taille: 11.5, gras: true }));
+  ventres.forEach((u) => texte(ctx, serre ? "V" : "ventre", X(u), o.h - 26, { couleur: "#2e7d32", align: "center", taille: 11.5, gras: true }));
+  for (let k = 0; k <= 2 * n; k++) if (n <= 3 || k % 2 === 0) {
+    const s = k === 0 ? "0" : nomFraction(k, 2 * n).replace("T", "a");
+    texte(ctx, s, X(k / (2 * n)), o.h - 10, { align: "center", taille: 11.5, couleur: "#333" });
+  }
+  texte(ctx, (estE ? "E_z(x, t)" : "c B_y(x, t)") + " à différents instants, mode n = " + n, 14, 21, { gras: true, couleur: coul });
+  // légende: un instant par ligne, et l'instant choisi
+  const lx = o.w - (o.w > 500 ? 82 : 62), hl = Math.min(17, (o.h - 70) / (etat.nI + 1));
+  for (let j = 0; j < etat.nI; j++) {
+    const y = 36 + hl * j;
+    ctx.save(); ctx.strokeStyle = nc(couleurInstant(j)); ctx.lineWidth = 2.2; ctx.setLineDash([6, 3]); ctx.beginPath(); ctx.moveTo(lx - 2, y); ctx.lineTo(lx + 16, y); ctx.stroke(); ctx.restore();
+    texte(ctx, nomFraction(j, 2 * (etat.nI - 1)), lx + 21, y, { base: "middle", taille: 11.5 });
+  }
+  const yc = 36 + hl * etat.nI;
+  ctx.save(); ctx.strokeStyle = nc("#222"); ctx.lineWidth = 3.4; ctx.beginPath(); ctx.moveTo(lx - 2, yc); ctx.lineTo(lx + 16, yc); ctx.stroke(); ctx.restore();
+  texte(ctx, "t", lx + 21, yc, { base: "middle", taille: 11.5, gras: true });
+}
 function dessinerAnim(o) {
   if (!etat.pret) return;
+  if (etat.mode === "instants") { dessinerInstants(o, "E"); return; }
   const ctx = o.ctx; o.effacer();
   const L = etat.L * 1e-2, x0 = 70, x1 = o.w - 50, cy = o.h * 0.52, A = o.h * 0.3;
   // plans conducteurs
@@ -552,22 +627,23 @@ function dessinerAnim(o) {
     for (let k = 0; k <= nn; k++) { const px = X(L * k / nn); ctx.save(); ctx.fillStyle = nc(C_M); ctx.beginPath(); ctx.arc(px, cy, 4, 0, 7); ctx.fill(); ctx.restore(); }
     texte(ctx, "nœuds de E (distants de λ/2)", X(L / nn / 2), cy + A + 20, { couleur: C_M, gras: true, align: "center" });
   }
-  texte(ctx, etat.mode === "forcee" ? "Régime forcé à f = " + fmt(etat.f, 3) + " GHz" : "Cavité de longueur L = " + fmt(etat.L, 3) + " cm", 14, 22, { gras: true, couleur: "#3b5f96" });
-  legende(ctx, x1 - 10, 14, etat.B ? [["E_y(x, t)", C_E], ["c B_z(x, t)", C_B, [6, 4]]] : [["E_y(x, t)", C_E]], { droite: true });
+  texte(ctx, etat.mode === "forcee" ? "Régime forcé à f = " + fmt(etat.f, 3) + " GHz" : "Cavité de largeur a = " + fmt(etat.L, 3) + " cm", 14, 22, { gras: true, couleur: "#3b5f96" });
+  legende(ctx, x1 - 10, 14, etat.B ? [["E_z(x, t)", C_E], ["c B_y(x, t)", C_B, [6, 4]]] : [["E_z(x, t)", C_E]], { droite: true });
 }
 function dessinerSpectre(o) {
   if (!etat.pret) return;
+  if (etat.mode === "instants") { if (etat.BI) dessinerInstants(o, "B"); return; }
   const ctx = o.ctx; o.effacer();
   const fmax = fn(1) * 6.5;
   if (etat.mode === "forcee") {
     const nn = 800, fs = [], g = [];
     for (let k = 1; k <= nn; k++) { const f = fmax * k / nn; fs.push(f); let s = 0; for (let n = 1; n <= 40; n++) s = Math.max(s, ampForcee(n, f)); g.push(s); }
-    const R = repere(ctx, { x: 62, y: 30, w: o.w - 84, h: o.h - 74 }, 0, fmax, 0, 1.15, { xlabel: "fréquence d'excitation f (GHz)", ylabel: "amplitude (u.a.)", titre: "Réponse de la cavité: résonances aux fréquences propres f_n = nc/(2L)" });
+    const R = repere(ctx, { x: 62, y: 30, w: o.w - 84, h: o.h - 74 }, 0, fmax, 0, 1.15, { xlabel: "fréquence d'excitation f (GHz)", ylabel: "amplitude (u.a.)", titre: "Réponse de la cavité: résonances aux fréquences propres f_n = nc/(2a)" });
     courbe(ctx, R, fs, g, C_M, 2.2);
     courbe(ctx, R, [etat.f, etat.f], [0, 1.15], C_V, 1.8, [5, 4]);
     texte(ctx, "f", R.X(etat.f) + 4, R.cadre.y + 14, { couleur: C_V, gras: true });
   } else {
-    const R = repere(ctx, { x: 62, y: 30, w: o.w - 84, h: o.h - 74 }, 0, fmax, 0, 1.15, { xlabel: "fréquence (GHz)", ylabel: "amplitude", titre: "Peigne des fréquences propres f_n = n c/(2L)" });
+    const R = repere(ctx, { x: 62, y: 30, w: o.w - 84, h: o.h - 74 }, 0, fmax, 0, 1.15, { xlabel: "fréquence (GHz)", ylabel: "amplitude", titre: "Peigne des fréquences propres f_n = n c/(2a)" });
     for (let n = 1; n <= 6; n++) {
       const f = fn(n), a = Math.abs(etat.a[n - 1]);
       courbe(ctx, R, [f, f], [0, 0.08], "#9aa7b8", 1.4);
@@ -582,9 +658,18 @@ const panneau = document.getElementById("panneau");
 entete(panneau, "Cavité unidimensionnelle");
 const cvA = canevas(document.getElementById("z_anim"), dessinerAnim);
 const cvS = canevas(document.getElementById("z_spec"), dessinerSpectre);
-radios(panneau, "Situation", ["Modes propres et superpositions", "Excitation forcée à une fréquence f"], 0, (_, i) => { etat.mode = i ? "forcee" : "propre"; maj(); });
+radios(panneau, "Situation", ["Modes propres et superpositions", "Onde à différents instants", "Excitation forcée à une fréquence f"], 0, (_, i) => { etat.mode = ["propre", "instants", "forcee"][i]; maj(); });
 const sG = section(panneau, "Cavité");
-curseur(sG, { label: "longueur L (cm)", min: 1, max: 60, val: etat.L, pas: 0.5, dec: 1, onchange: (v) => { etat.L = v; cF.ligne.querySelector("input[type=range]").max = fn(1) * 6.5; maj(); } });
+curseur(sG, { label: "largeur a (cm)", min: 1, max: 60, val: etat.L, pas: 0.5, dec: 1, onchange: (v) => { etat.L = v; cF.ligne.querySelector("input[type=range]").max = fn(1) * 6.5; maj(); } });
+const sI = section(panneau, "Onde à différents instants");
+const bn = boutons(sI), bN = [];
+for (let n = 1; n <= 6; n++) bN.push(bouton(bn, "n = " + n, () => { etat.nS = n; maj(); }));
+curseur(sI, { label: "nombre d'instants (de 0 à T/2)", min: 3, max: 13, val: etat.nI, pas: 1, dec: 0, onchange: (v) => { etat.nI = v; maj(); } });
+const cT = curseur(sI, { label: "instant t/T (courbe épaisse)", min: 0, max: 1, val: 0, pas: 1 / 240, dec: 3, onchange: (v) => { etat.tau = v; maj(); } });
+const allerInstant = (s) => { const p = pasInstant(), j = s > 0 ? Math.floor(etat.tau / p + 0.05) + 1 : Math.ceil(etat.tau / p - 0.05) - 1, m = 2 * (etat.nI - 1); const t = (j < 0 ? m - 1 : j > m ? 1 : j) * p; cT.set(t, true); etat.tau = t; maj(); };
+const bi = boutons(sI);
+bouton(bi, "◀ Instant précédent", () => allerInstant(-1)); bouton(bi, "Instant suivant ▶", () => allerInstant(1));
+cases(sI, null, [["champ magnétique c B_y aux mêmes instants", false]], (i, b) => { etat.BI = b; maj(); });
 const sM = section(panneau, "Amplitudes des modes");
 const cM = [];
 for (let n = 1; n <= 6; n++) cM.push(curseur(sM, { label: "mode n = " + n, min: -1, max: 1, val: etat.a[n - 1], pas: 0.05, dec: 2, onchange: (v) => { etat.a[n - 1] = v; maj(); } }));
@@ -600,14 +685,32 @@ const sT = section(panneau, "Animation");
 const bt = boutons(sT);
 const bL = bouton(bt, "❚❚ Pause", () => { etat.lecture = !etat.lecture; bL.innerHTML = etat.lecture ? "❚❚ Pause" : "▶ Lecture"; });
 curseur(sT, { label: "ralenti (périodes par seconde)", min: 0.1, max: 2, val: etat.vit, pas: 0.1, dec: 1, onchange: (v) => { etat.vit = v; } });
-cases(panneau, "Affichage", [["champ magnétique c B_z", true]], (i, b) => { etat.B = b; });
+const sA = cases(panneau, "Affichage", [["champ magnétique c B_y", true]], (i, b) => { etat.B = b; });
 const info = el("div", { class: "info" }, section(panneau, "Résultats"));
-el("p", { class: "note", html: "Condition aux limites sur un conducteur parfait: la composante tangentielle de E est nulle, d'où E(0, t) = E(L, t) = 0. En cherchant une onde stationnaire E = E₀ sin(kx) cos(ωt) (somme de deux ondes progressives qui se réfléchissent), on obtient sin(kL) = 0: <b>k = nπ/L, L = nλ/2, f<sub>n</sub> = nc/(2L)</b>. Les nœuds de B sont aux ventres de E, et B est en quadrature temporelle avec E. Exemples: four à micro-ondes (cavité ~30 cm, f = 2,45 GHz), cavité d'un laser (L ~ 30 cm, n ~ 10⁶)." }, panneau);
+el("p", { class: "note", html: "Condition aux limites sur un conducteur parfait: la composante tangentielle de E est nulle, d'où E(0, t) = E(a, t) = 0. En cherchant une onde stationnaire E = E₀ sin(kx) cos(ωt) (somme de deux ondes progressives qui se réfléchissent), on obtient sin(ka) = 0: <b>k = nπ/a, a = nλ/2, f<sub>n</sub> = nc/(2a)</b>. Les nœuds de B sont aux ventres de E, et B est en quadrature temporelle avec E. Exemples: four à micro-ondes (cavité ~30 cm, f = 2,45 GHz), cavité d'un laser (a ~ 30 cm, n ~ 10⁶)." }, panneau);
 function maj() {
-  const p = etat.mode === "propre";
-  sM.style.display = p ? "" : "none"; sF.style.display = p ? "none" : "";
-  let h = "f₁ = c/(2L) = " + fmt(fn(1), 4) + " GHz; f<sub>n</sub> = n f₁<br>λ₁ = 2L = " + fmt(2 * etat.L, 3) + " cm";
-  if (!p) {
+  const p = etat.mode === "propre", fixe = etat.mode === "instants";
+  sM.style.display = p ? "" : "none"; sF.style.display = etat.mode === "forcee" ? "" : "none";
+  sI.style.display = fixe ? "" : "none"; sT.style.display = sA.section.style.display = fixe ? "none" : "";
+  document.getElementById("z_spec").style.display = fixe && !etat.BI ? "none" : "";
+  // onglets du mode téléphone
+  const ong = document.querySelectorAll(".mt-onglet");
+  if (ong.length > 1) {
+    ong[1].textContent = fixe ? "Champ magnétique" : "Fréquences propres et résonance";
+    ong[1].style.display = fixe && !etat.BI ? "none" : "";
+    if (fixe && !etat.BI && ong[1].classList.contains("mt-actif")) ong[0].click();
+  }
+  bN.forEach((b, i) => b.classList.toggle("actif", i + 1 === etat.nS));
+  let h = "f₁ = c/(2a) = " + fmt(fn(1), 4) + " GHz; f<sub>n</sub> = n f₁<br>λ₁ = 2a = " + fmt(2 * etat.L, 3) + " cm";
+  if (fixe) {
+    const n = etat.nS, c = Math.cos(2 * Math.PI * etat.tau), s = Math.sin(2 * Math.PI * etat.tau);
+    h = `Mode n = ${n}: f<sub>${n}</sub> = ${n === 1 ? "" : n}c/(2a) = ${fmt(fn(n), 3)} GHz; λ<sub>${n}</sub> = 2a${n === 1 ? "" : "/" + n} = ${fmt(2 * etat.L / n, 2)} cm<br>`
+      + `<b>${n + 1} nœuds et ${n} ventre${n > 1 ? "s" : ""}</b> de E<br>`
+      + `E = E₀ sin(${n === 1 ? "" : n}πx/a) cos(ωt); c B = E₀ cos(${n === 1 ? "" : n}πx/a) sin(ωt)<br>`
+      + `À t = ${fmt(etat.tau, 3)} T: cos(ωt) = ${fmt(c, 2)}; sin(ωt) = ${fmt(s, 2)}`
+      + (Math.abs(c) < 0.02 ? "<br><b>E est nul partout</b>, B est maximal: toute l'énergie est magnétique." : Math.abs(s) < 0.02 ? "<br>E est maximal, <b>B est nul partout</b>: toute l'énergie est électrique." : "")
+      + (etat.tau > 0.5 ? "<br>De T/2 à T, E repasse par les mêmes courbes en sens inverse" + (etat.BI ? "; B prend les valeurs opposées." : ".") : "");
+  } else if (!p) {
     let nb = 1, best = 0; for (let n = 1; n <= 40; n++) { const a = ampForcee(n, etat.f); if (a > best) { best = a; nb = n; } }
     h += `<br>Mode le plus excité: n = ${nb}, amplitude relative ${fmt(best, 3)}` + (best > 0.7 ? " (<b>résonance</b>)" : best < 0.1 ? " (hors résonance: champ très faible)" : "");
   }
@@ -618,7 +721,7 @@ etat.pret = true;
 neonSurChangement(() => maj());
 maj();
 boucle((dt) => {
-  if (!etat.lecture) return;
+  if (!etat.lecture || etat.mode === "instants") return;
   const fref = etat.mode === "forcee" ? etat.f : fn(etat.a.findIndex((v) => v) + 1 || 1);
   etat.t += dt * etat.vit / fref;    // t en ns (fréquences en GHz)
   dessinerAnim(cvA);
