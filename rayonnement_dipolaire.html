@@ -368,33 +368,46 @@ function interfaceEtapes(titre) {
 
 // ====================================================================== applet
 /* Rayonnement du dipôle oscillant: approximations a ≪ λ ≪ r, champs en zone de rayonnement,
-   structure locale d'onde plane, indicatrice en sin²θ, puissance en ω⁴ et couleur du ciel. */
+   passage de l'onde sphérique à l'onde localement plane, indicatrice en sin²θ (plan méridien puis 3D), puissance en ω⁴ et couleur du ciel. */
 
 const COUL = { E: "#c62828", B: "#1565c0", pi: "#7b2d8e", p: "#111" };
-const p = { etape: 0, tau: 0, t: 0, vitesse: 1, w: 1 };
+const p = { etape: 0, tau: 0, t: 0, vitesse: 1, w: 1,
+  rMan: null,                                                  // zone lointaine: position choisie à la glissière (sinon animation)
+  az: 0.6, el: 0.42, tourne: true, coupe: false, th: 1.0 };    // indicatrice en 3D
 
 const ETAPES = [
-  { titre: "Dipôle oscillant", texte:
+  { id: 0, titre: "Dipôle oscillant", texte:
     "Une charge oscillant le long de Oz autour d'une charge opposée fixe forme un <b>dipôle oscillant</b> de moment " +
     "<b>p(t) = p<sub>0</sub> cos(ωt) u<sub>z</sub></b> (modèle de l'électron élastiquement lié, d'une antenne).<br>" +
     "On cherche les champs en un point M repéré par (r, θ, φ) en coordonnées sphériques d'axe Oz." },
-  { titre: "Les trois échelles", texte:
+  { id: 1, titre: "Les trois échelles", texte:
     "Trois longueurs: la taille <b>a</b> du dipôle, la longueur d'onde <b>λ = 2πc/ω</b> et la distance <b>r</b>.<br>" +
     "Hypothèses: <b>a ≪ λ</b> (approximation dipolaire, retard identique pour toutes les charges) et <b>r ≫ λ</b>: " +
     "<span style='color:" + COUL.pi + "'><b>zone de rayonnement</b></span> (hors du cercle de rayon λ)." },
-  { titre: "Champ rayonné", texte:
+  { id: 2, titre: "Champ rayonné", texte:
     "En zone de rayonnement: <b>E = (μ<sub>0</sub> sin θ / (4π r)) p̈(t − r/c) u<sub>θ</sub></b> et <b>B = (1/c) u<sub>r</sub> ∧ E</b>.<br>" +
     "Carte: valeur de E<sub>θ</sub> dans un plan méridien (<span style='color:" + COUL.E + "'>rouge</span> positif, <span style='color:" + COUL.B + "'>bleu</span> négatif). " +
     "L'onde est <b>sphérique</b>, se propage à c, son amplitude décroît en <b>1/r</b> et est <b>nulle sur l'axe</b> du dipôle." },
-  { titre: "Structure d'onde plane locale", texte:
+  { id: "loin", titre: "Loin du dipôle: de la sphère au plan", texte:
+    "On observe l'onde dans une <b>zone limitée</b>, de taille ℓ, autour d'un point M (cadre agrandi), et on éloigne M du dipôle.<br>" +
+    "• Les fronts d'onde sont des <b>sphères de centre O</b>. Sur la largeur ℓ, leur écart au plan tangent (tirets) vaut <b>ℓ²/(8r)</b>: il devient négligeable devant λ quand <b>ℓ² ≪ λr</b>.<br>" +
+    "• Si <b>ℓ ≪ r</b>, les vecteurs u<sub>r</sub> et u<sub>θ</sub>, sin θ et 1/r varient très peu dans la zone (hors de l'axe du dipôle): direction et amplitude de E y sont <b>quasi uniformes</b>.<br>" +
+    "Pour M′ dans la zone, r′ ≃ r + u<sub>r</sub>·MM′, d'où <b>E(M′, t) ≃ E<sub>0</sub> cos[ω(t − r/c) − k·MM′] u<sub>θ</sub></b> avec k = (ω/c) u<sub>r</sub>: " +
+    "c'est l'expression d'une <b>onde plane progressive harmonique</b>. L'onde est sphérique, mais <b>localement plane</b>." },
+  { id: 3, titre: "Structure d'onde plane locale", texte:
     "Localement (sur une distance petite devant r), l'onde a la structure d'une <b>onde plane</b>: " +
     "(u<sub>r</sub>, <span style='color:" + COUL.E + "'>E</span>, <span style='color:" + COUL.B + "'>B</span>) forme un trièdre direct, E et B sont en phase et ‖B‖ = ‖E‖/c.<br>" +
     "E est dans le plan méridien (selon u<sub>θ</sub>), B est orthoradial (selon u<sub>φ</sub>)." },
-  { titre: "Indicatrice de rayonnement", texte:
+  { id: 4, titre: "Indicatrice de rayonnement", texte:
     "Vecteur de Poynting moyen: <b>⟨Π⟩ = (μ<sub>0</sub> p<sub>0</sub>² ω⁴ / (32π² c)) (sin²θ / r²) u<sub>r</sub></b>.<br>" +
     "La puissance traversant une sphère ne dépend pas de r (conservation de l'énergie). " +
     "L'<span style='color:" + COUL.pi + "'><b>indicatrice</b></span> en sin²θ montre que le dipôle <b>ne rayonne pas dans sa direction</b> et rayonne au maximum dans le plan équatorial." },
-  { titre: "Puissance en ω⁴: le bleu du ciel", texte:
+  { id: "3d", titre: "Indicatrice en 3 dimensions", texte:
+    "Dans chaque direction (θ, φ), on place un point à la distance <b>F(θ, φ) = ‖⟨Π⟩‖/‖⟨Π⟩‖<sub>max</sub> = sin²θ</b> de O.<br>" +
+    "F ne dépend pas de φ: la surface s'obtient en faisant <b>tourner autour de Oz</b> la courbe tracée dans un plan méridien. " +
+    "C'est un <b>tore sans trou</b>, pincé en O: rayonnement nul sur l'axe, maximal et identique dans toutes les directions du <b>plan équatorial</b>.<br>" +
+    "<i>Faites glisser la figure pour la tourner.</i>" },
+  { id: 5, titre: "Puissance en ω⁴: le bleu du ciel", texte:
     "Puissance totale rayonnée: <b>P = μ<sub>0</sub> p<sub>0</sub>² ω⁴ / (12π c)</b>, proportionnelle à <b>ω⁴</b>.<br>" +
     "Les molécules de l'air, excitées par la lumière solaire, se comportent comme des dipôles oscillants: elles diffusent bien plus le bleu que le rouge (diffusion Rayleigh). " +
     "D'où le <b>ciel bleu</b>, et le soleil rouge au couchant (lumière transmise appauvrie en bleu)." },
@@ -405,7 +418,19 @@ const { panneau, sEt, bt, explication, maj } = interfaceEtapes("Rayonnement dipo
 const sReg = section(panneau, "Réglages");
 glissiere(sReg, "Pulsation <b>ω</b> du dipôle", 0.6, 1.6, p.w, (v) => { p.w = v; });
 curseur(sReg, { label: "Vitesse de l'animation", min: 0.2, max: 2, val: 1, pas: 0.1, onchange: (v) => { p.vitesse = v; } });
-function aller(k) { if (k < 0 || k >= ETAPES.length) return; p.etape = k; p.tau = 0; maj(); }
+const gR = glissiere(sReg, "Distance <b>r</b> entre le dipôle et la zone", 0, 1, 0, (v) => { p.rMan = v; });
+const gTh = glissiere(sReg, "Direction <b>θ</b> de la flèche", 0, Math.PI, p.th, (v) => { p.th = v; });
+const c3 = cases(sReg, null, [["rotation automatique", p.tourne], ["ouvrir la surface (coupe)", p.coupe]], (i, b) => {
+  if (i === 0) p.tourne = b;
+  else { p.coupe = b; if (b) { c3.set(0, false, true); p.tourne = false; } }
+});
+function majReglages() {
+  const id = ETAPES[p.etape].id;
+  gR.l.style.display = id === "loin" ? "" : "none";
+  gTh.l.style.display = c3.section.style.display = id === "3d" ? "" : "none";
+  cv.cv.style.cursor = id === "3d" ? "grab" : "";
+}
+function aller(k) { if (k < 0 || k >= ETAPES.length) return; p.etape = k; p.tau = 0; p.rMan = null; maj(); majReglages(); }
 
 // ---------------------------------------------------------------- dessin
 const cv = canevas(document.getElementById("z_vue"), () => {});
@@ -442,10 +467,144 @@ function dipole(ctx, cx, cy, ph) {
   if (Math.abs(d) > 2) fleche(ctx, cx + 12, cy, cx + 12, cy - d * 1.4, COUL.p, 2.2);
   txt(ctx, cx + 18, cy - d * 1.4, "p(t)", COUL.p, "bold 14px system-ui", "g");
 }
+// ---------------------------------------------------------------- de l'onde sphérique à l'onde plane
+let tamponZ = null;
+/** Vue d'ensemble (échelle adaptée à r) et agrandissement d'une zone de taille fixe ℓ autour de M. */
+function dessinerLoin(ctx, ph, lam) {
+  const W = cv.w, H = cv.h, l = 4, k = 2 * Math.PI / lam, th0 = 1.1;       // longueurs en unités de λ (à ω moyen)
+  const u = p.rMan !== null ? p.rMan : fr(p.tau, 0.5, 3.3), r0 = 3.5 * Math.pow(100 / 3.5, u);
+  if (p.rMan === null) gR.r.value = u;
+  const cote = W > 1.15 * H;                                               // deux vues côte à côte, sinon superposées
+  const g = cote ? { x: 0, y: 0, w: W * 0.46, h: H } : { x: 0, y: 0, w: W, h: H * 0.44 };
+  const Z = cote ? Math.min(W * 0.46, H - 130) : Math.min(W - 60, H * 0.56 - 84);
+  const zx = cote ? W * 0.5 + (W * 0.5 - Z) / 2 - 8 : (W - Z) / 2, zy = cote ? (H - Z) / 2 - 6 : H * 0.44 + 26;
+  const st = Math.sin(th0), ct = Math.cos(th0);
+  // --- vue d'ensemble
+  const ox = g.x + g.w * 0.12, oy = g.y + g.h * 0.68;
+  const sg = Math.min(g.w * 0.8 / ((r0 + l * 0.6) * st), g.h * (cote ? 0.56 : 0.4) / ((r0 + l * 0.6) * ct));
+  const M = [ox + r0 * st * sg, oy - r0 * ct * sg];
+  ctx.save(); ctx.beginPath(); ctx.rect(g.x, g.y, g.w, g.h); ctx.clip();
+  let m = 1; for (const q of [1, 2, 5, 10, 20, 50]) { m = q; if (q * lam * sg >= 11) break; }
+  const R = Math.hypot(g.w, g.h) / sg, dep = (ph / (2 * Math.PI)) % m;
+  const deg = ctx.createLinearGradient(g.x, 0, g.x + g.w, 0), tr = NEON_SOMBRE ? "255,38,58" : "198,40,40";   // estompé vers la droite
+  deg.addColorStop(0, "rgba(" + tr + ",0.55)"); deg.addColorStop(0.8, "rgba(" + tr + ",0.5)"); deg.addColorStop(1, "rgba(" + tr + "," + (cote ? 0 : 0.4) + ")");
+  ctx.strokeStyle = deg; ctx.lineWidth = 1.2;
+  for (let j = 0; (dep + j * m) * lam < R; j++) { ctx.beginPath(); ctx.arc(ox, oy, (dep + j * m) * lam * sg, 0, 2 * Math.PI); ctx.stroke(); }
+  ctx.restore();
+  fleche(ctx, ox, g.y + g.h - 14, ox, g.y + 18, "#777", 1.2); txt(ctx, ox + 8, g.y + 28, "z", "#555", "italic 15px 'Times New Roman', serif", "g");
+  seg(ctx, [ox, oy], M, "#555", 1.6, [5, 4]);
+  txt(ctx, (ox + M[0]) / 2 + 4, (oy + M[1]) / 2 + 22, "r", "#333", "italic bold 17px 'Times New Roman', serif");
+  fleche(ctx, ox, oy + 11, ox, oy - 11, COUL.p, 2.4); txt(ctx, ox - 10, oy + 5, "O", "#333", "bold 14px system-ui", "d");
+  // zone étudiée (carré orienté selon u_r), reliée à son agrandissement
+  const d = Math.max(3.5, l * sg / 2), coins = [[-1, 1], [1, 1], [1, -1], [-1, -1]].map(([a, b]) => [M[0] + d * (a * st - b * ct), M[1] - d * (a * ct + b * st)]);
+  const cible = cote ? [[zx, zy], [zx, zy + Z]] : [[zx, zy], [zx + Z, zy]];
+  const src = cote ? [coins[1], coins[2]] : [coins[3], coins[2]];
+  src.forEach((c, i) => seg(ctx, c, cible[i], "rgba(123,45,142,0.55)", 1, [3, 4]));
+  trace(ctx, coins.concat([coins[0]]), COUL.pi, 2.4);
+  if (d > 14) point(ctx, M, "", "#111", 0, 0, 3.5);
+  txt(ctx, M[0] - 2, M[1] - (d > 30 ? 10 : 1.4 * d + 6), "M", "#111", "bold 15px system-ui");
+  if (cote) txt(ctx, g.x + g.w * 0.5, g.y + g.h - 18, "fronts d'onde: sphères de centre O", COUL.E, "bold 13px system-ui");
+  // --- agrandissement: carte de E_θ (u_r vers la droite)
+  const n = Math.max(40, Math.round(Z / 3));
+  if (!tamponZ || tamponZ.width !== n) { tamponZ = document.createElement("canvas"); tamponZ.width = tamponZ.height = n; }
+  const gz = tamponZ.getContext("2d"), im = gz.createImageData(n, n);
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+    const a = ((i + 0.5) / n - 0.5) * l, b = (0.5 - (j + 0.5) / n) * l, rr = Math.hypot(r0 + a, b), th = th0 - Math.atan2(b, r0 + a);
+    const c = divergenteTheme(-0.85 * Math.sin(th) / st * r0 / rr * Math.cos(ph - k * rr)), q = 4 * (j * n + i);
+    im.data[q] = c[0]; im.data[q + 1] = c[1]; im.data[q + 2] = c[2]; im.data[q + 3] = 255;
+  }
+  gz.putImageData(im, 0, 0);
+  const e = Z / l, X = (a) => zx + Z / 2 + a * e, Y = (b) => zy + Z / 2 - b * e;
+  ctx.save(); ctx.beginPath(); ctx.rect(zx, zy, Z, Z); ctx.clip();
+  ctx.imageSmoothingEnabled = true; ctx.drawImage(tamponZ, zx, zy, Z, Z);
+  // fronts d'onde (arcs) et plans tangents (tirets)
+  const cf = NEON_SOMBRE ? "#ffffff" : "#111111", f0 = ph / (2 * Math.PI) + 0.5;
+  for (let j = Math.floor((r0 - l) / lam - f0); ; j++) {
+    const rf = (f0 + j) * lam; if (rf > r0 + l) break; if (rf <= 0) continue;
+    ctx.strokeStyle = cf; ctx.lineWidth = 2.2; ctx.setLineDash([]); ctx.beginPath(); let deb = true;
+    for (let i = 0; i <= 60; i++) { const b = (i / 60 - 0.5) * l; if (Math.abs(b) >= rf) { deb = true; continue; } const a = Math.sqrt(rf * rf - b * b) - r0; deb ? ctx.moveTo(X(a), Y(b)) : ctx.lineTo(X(a), Y(b)); deb = false; }
+    ctx.stroke();
+    ctx.globalAlpha = 0.75; ctx.lineWidth = 1.4; ctx.setLineDash([6, 5]); ctx.beginPath(); ctx.moveTo(X(rf - r0), zy); ctx.lineTo(X(rf - r0), zy + Z); ctx.stroke(); ctx.globalAlpha = 1;
+  }
+  ctx.restore();
+  // vecteurs u_r en trois points du bord de sortie
+  for (const b of [0.36 * l, 0, -0.36 * l]) { const a = 0.2 * l, rr = Math.hypot(r0 + a, b), L = 0.16 * Z; fleche(ctx, X(a), Y(b), X(a) + L * (r0 + a) / rr, Y(b) - L * b / rr, NEON_SOMBRE ? "#7b2d8e" : "#4a148c", 3); }
+  txt(ctx, X(0.2 * l) + 0.1 * Z, Y(0) - 10, "u_r", NEON_SOMBRE ? "#111" : "#4a148c", "bold 15px system-ui");
+  trace(ctx, [[zx, zy], [zx + Z, zy], [zx + Z, zy + Z], [zx, zy + Z], [zx, zy]], COUL.pi, 2.4);
+  txt(ctx, zx + Z / 2, zy - 10, "zone autour de M, agrandie (taille ℓ fixe)", COUL.pi, "bold 13px system-ui");
+  const ecart = l * l / (8 * r0) / lam;
+  txt(ctx, zx + Z / 2, zy + Z + 20, ecart < 0.06 ? "fronts d'onde quasi plans: onde localement plane" : ecart < 0.2 ? "les fronts d'onde s'aplatissent" : "fronts d'onde nettement courbés", "#111", "bold 15px system-ui");
+  if (cote) txt(ctx, zx + Z / 2, zy + Z + 40, "trait plein: front d'onde; tirets: plan tangent", "#555", "12px system-ui");
+}
+
+// ---------------------------------------------------------------- indicatrice en 3D
+/** Surface F = sin²θ, projection orthogonale, facettes triées de l'arrière vers l'avant. */
+function dessiner3D(ctx, ph) {
+  const W = cv.w, H = cv.h, S = Math.min(W * 0.36, H * 0.42), cx = W / 2, cy = H * 0.5;
+  const ca = Math.cos(p.az), sa = Math.sin(p.az), ce = Math.cos(p.el), se = Math.sin(p.el);
+  const P = (x, y, z) => [cx + S * (-sa * x + ca * y), cy - S * (-se * ca * x - se * sa * y + ce * z), ce * ca * x + ce * sa * y + se * z];   // écran, profondeur
+  const surf = (th, f) => { const s = Math.sin(th), F = s * s; return [F * s * Math.cos(f), F * s * Math.sin(f), F * Math.cos(th)]; };
+  // portion tracée: rotation progressive de la courbe méridienne, puis surface entière ou ouverte
+  const av = fr(p.tau, 0.25, 1.9), fin = p.coupe ? 1.5 * Math.PI : 2 * Math.PI, fmax = Math.min(fin, 2 * Math.PI * av);
+  const elems = [], NT = 36, NF = Math.max(1, Math.ceil(fmax / (2 * Math.PI) * 64));
+  const lum = [ce * Math.cos(p.az + 0.6), ce * Math.sin(p.az + 0.6), se + 0.5], nl = Math.hypot(...lum);
+  if (fmax > 0.01) for (let j = 0; j < NF; j++) for (let i = 0; i < NT; i++) {
+    const t0 = Math.PI * i / NT, t1 = Math.PI * (i + 1) / NT, f0 = fmax * j / NF, f1 = fmax * (j + 1) / NF;
+    const q = [surf(t0, f0), surf(t1, f0), surf(t1, f1), surf(t0, f1)];
+    const a = q[2].map((v, n) => v - q[0][n]), b = q[3].map((v, n) => v - q[1][n]);
+    let N = [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]; const nn = Math.hypot(...N) || 1;
+    const ecl = 0.45 + 0.55 * Math.abs((N[0] * lum[0] + N[1] * lum[1] + N[2] * lum[2]) / nn / nl);
+    const F = Math.sin((t0 + t1) / 2) ** 2, pr = q.map((v) => P(...v));
+    // couleur selon F: du bleu-violet (faible) au rose (maximal)
+    const c = [[70, 60, 190], [235, 70, 190]], col = [0, 1, 2].map((n) => Math.round((c[0][n] + (c[1][n] - c[0][n]) * F) * ecl + (NEON_SOMBRE ? 0 : 45)));
+    elems.push({ d: pr.reduce((s, v) => s + v[2], 0) / 4, f: 1, pr, col: "rgb(" + col.join(",") + ")" });
+  }
+  // lignes découpées en petits segments, triées avec les facettes
+  const ligne = (fct, n, coul, larg, avance) => { for (let i = 0; i < n; i++) { const A = P(...fct(i / n)), B = P(...fct((i + 1) / n)); elems.push({ d: (A[2] + B[2]) / 2 + (avance || 0), pr: [A, B], col: nc(coul), larg }); } };
+  const ax = 1.4;
+  ligne((u) => [ax * (2 * u - 1), 0, 0], 60, "#888", 1.2); ligne((u) => [0, ax * (2 * u - 1), 0], 60, "#888", 1.2);
+  ligne((u) => [0, 0, 1.05 * (2 * u - 1)], 50, "#555", 1.6);
+  // méridiennes de bord (courbe génératrice) et équateur
+  ligne((u) => surf(Math.PI * u, 0), 60, "#111", 2.6, 0.1);
+  if (fmax > 0.01 && fmax < 2 * Math.PI - 0.01) ligne((u) => surf(Math.PI * u, fmax), 60, "#111", 2.6, 0.1);
+  if (fmax > 0.01) ligne((u) => surf(Math.PI / 2, fmax * u), 72, "#f9a825", 2.4, 0.1);
+  elems.sort((a, b) => a.d - b.d);
+  ctx.save(); ctx.lineJoin = "round"; ctx.lineCap = "round";
+  for (const e of elems) {
+    ctx.beginPath(); e.pr.forEach((v, i) => i ? ctx.lineTo(v[0], v[1]) : ctx.moveTo(v[0], v[1]));
+    if (e.f) { ctx.closePath(); ctx.fillStyle = ctx.strokeStyle = e.col; ctx.lineWidth = 0.8; ctx.fill(); ctx.stroke(); }
+    else { ctx.strokeStyle = e.col; ctx.lineWidth = e.larg; ctx.stroke(); }
+  }
+  ctx.restore();
+  // axes: extrémités et noms
+  const pointe = (v, n, coul) => { const A = P(...v.map((x) => 0.94 * x)), B = P(...v); if (Math.hypot(B[0] - A[0], B[1] - A[1]) > 2) fleche(ctx, A[0], A[1], B[0], B[1], coul, 1.4); const C = P(...v.map((x) => 1.07 * x)); txt(ctx, C[0], C[1] + 5, n, coul, "italic bold 16px 'Times New Roman', serif"); };
+  pointe([ax, 0, 0], "x", "#555"); pointe([0, ax, 0], "y", "#555"); pointe([0, 0, 1.05], "z", "#555");
+  // direction d'observation, dans le plan méridien φ = 0 (visible par transparence)
+  const F = Math.sin(p.th) ** 2, O = P(0, 0, 0), dir = [Math.sin(p.th), 0, Math.cos(p.th)], Q = P(...dir.map((v) => F * v)), D = P(...dir.map((v) => 1.2 * v));
+  seg(ctx, O, D, "#2e7d32", 1.2, [4, 4]);
+  if (F > 0.03) fleche(ctx, O[0], O[1], Q[0], Q[1], "#2e7d32", 3.2);
+  point(ctx, Q, "", "#2e7d32", 0, 0, 5);
+  txt(ctx, D[0], D[1] - 8, "F = sin²θ", "#2e7d32", "bold 14px system-ui");
+  // dipôle
+  const dz = 0.17 * Math.cos(ph), p1 = P(0, 0, dz), p0 = P(0, 0, -dz);
+  if (Math.abs(dz) > 0.02) fleche(ctx, p0[0], p0[1], p1[0], p1[1], COUL.E, 3);
+  txt(ctx, 16, 28, "Indicatrice de rayonnement F(θ, φ) = sin²θ", COUL.pi, "bold 15px system-ui", "g");
+  txt(ctx, 16, 48, av < 1 ? "rotation de la courbe méridienne autour de Oz" : "en jaune: plan équatorial, rayonnement maximal", av < 1 ? "#333" : "#f9a825", "bold 13px system-ui", "g");
+}
+{ // rotation à la souris ou au doigt
+  let pris = null; const c = cv.cv; c.style.touchAction = "none";
+  const actif = () => ETAPES[p.etape].id === "3d";
+  c.addEventListener("pointerdown", (e) => { if (!actif()) return; pris = [e.clientX, e.clientY]; c.setPointerCapture(e.pointerId); c.style.cursor = "grabbing"; p.tourne = false; c3.set(0, false, true); });
+  c.addEventListener("pointermove", (e) => { if (!pris || !actif()) return; p.az -= (e.clientX - pris[0]) * 0.008; p.el = Math.max(-1.55, Math.min(1.55, p.el + (e.clientY - pris[1]) * 0.008)); pris = [e.clientX, e.clientY]; });
+  const lacher = () => { pris = null; if (actif()) c.style.cursor = "grab"; };
+  c.addEventListener("pointerup", lacher); c.addEventListener("pointercancel", lacher);
+}
 function dessiner() {
   const ctx = cv.ctx; cv.effacer("#fff");
-  const e = p.etape, ph = 2 * Math.PI * 0.35 * p.t * p.w, lam = 1 / p.w;
+  const e = ETAPES[p.etape].id, ph = 2 * Math.PI * 0.35 * p.t * p.w, lam = 1 / p.w;
   const cx = cv.w * 0.5, cy = cv.h * 0.5, s = Math.min(cv.w, cv.h) / 7;
+  if (e === "loin") { dessinerLoin(ctx, ph, lam); return; }
+  if (e === "3d") { dessiner3D(ctx, ph); return; }
   if (e === 2 || e === 3) carte(ctx, cx, cy, s, ph, lam);
   // axe Oz
   if (e !== 5) { fleche(ctx, cx, cv.h - 20, cx, 16, "#777", 1.2); txt(ctx, cx + 8, 26, "z", "#555", "italic 15px 'Times New Roman', serif", "g"); }
@@ -506,7 +665,7 @@ function dessiner() {
 }
 
 // ---------------------------------------------------------------- boucle
-maj();
+maj(); majReglages();
 // ---- enchaînement automatique de toutes les étapes (durée de chaque étape: temps de lecture de l'explication)
 const ench = { on: false, t: 0, der: null };
 const bEnch = bouton(bt, "▶ Tout enchaîner", () => {
@@ -529,7 +688,7 @@ function tickEnch(ts) {
 }
 requestAnimationFrame(tickEnch);
 
-boucle((dt) => { p.t += dt * p.vitesse; p.tau += dt * 0.3 * p.vitesse; dessiner(); });
+boucle((dt) => { p.t += dt * p.vitesse; p.tau += dt * 0.3 * p.vitesse; if (p.tourne && ETAPES[p.etape].id === "3d") p.az += dt * 0.25 * p.vitesse; dessiner(); });
 
 </script>
 <script src="mobile.js"></script>
