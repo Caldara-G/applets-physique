@@ -1,0 +1,888 @@
+<!doctype html>
+<html lang="fr" data-domaine="quantique">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Équation de Schrödinger 1D — MP* Malherbe</title>
+<link rel="stylesheet" href="outils.css">
+<link rel="stylesheet" href="domaines.css">
+<style>
+#principal { background: linear-gradient(135deg, #fce7f3 0%, #ede9fe 50%, #dff6fd 100%); }
+html:not(.theme-clair) #principal { background: linear-gradient(135deg, #2a0f33 0%, #17123f 50%, #06263a 100%); }
+.zone.g { flex: 3.1; } .zone.d { flex: 1; min-width: 190px; }
+html:not(.theme-clair) .zone .titre-zone { background: rgba(6,10,30,0.7); color: #ff9ed2; }
+#panneau { background: linear-gradient(180deg, #fff 0%, #fffafd 45%, #f8f7ff 100%); }
+#panneau h1 { margin: 10px -15px 6px; padding: 10px 15px; color: #fff; font-size: 18px;
+  background: linear-gradient(100deg, #be185d 0%, #8b2fc9 52%, #0e7fa8 100%); }
+#panneau .section:nth-of-type(6n+1) { --dom-vif: #ec4899; } #panneau .section:nth-of-type(6n+2) { --dom-vif: #f59e0b; }
+#panneau .section:nth-of-type(6n+3) { --dom-vif: #a855f7; } #panneau .section:nth-of-type(6n+4) { --dom-vif: #06b6d4; }
+#panneau .section:nth-of-type(6n+5) { --dom-vif: #22c55e; } #panneau .section:nth-of-type(6n) { --dom-vif: #f97316; }
+textarea.expr { width: 100%; font: 13px ui-monospace, Consolas, monospace; padding: 6px 8px; border: 1px solid #d8b4e2; border-radius: 6px;
+  background: #fffdfe; resize: vertical; min-height: 48px; color: #4a1d5e; }
+textarea.expr:focus { outline: 2px solid #ec489966; }
+.err { color: #b71c1c; font-size: 12px; min-height: 0; }
+.resultats { position: absolute; inset: 0; overflow-y: auto; padding: 34px 12px 44px; line-height: 1.55; font-size: 13px; color: #283450; }
+html:not(.theme-clair) .resultats { color: #dbe4ff; }
+.resultats .regime { font-weight: 700; font-size: 14px; border-radius: 8px; padding: 6px 9px; margin-bottom: 8px; color: #fff; line-height: 1.3; }
+.regime.diff { background: linear-gradient(100deg, #0e7490, #2563eb); } .regime.refl { background: linear-gradient(100deg, #6d28d9, #be185d); }
+.regime.lie { background: linear-gradient(100deg, #15803d, #0e7490); } .regime.div { background: linear-gradient(100deg, #b91c1c, #c2410c); }
+.barre { height: 16px; border-radius: 8px; overflow: hidden; display: flex; margin: 5px 0 7px; }
+.barre i { display: block; height: 100%; } .barre .r { background: linear-gradient(90deg, #ff2d6f, #ff7a3d); } .barre .t { background: linear-gradient(90deg, #19c8ff, #3cff9e); }
+.resultats table { border-collapse: collapse; width: 100%; margin-top: 6px; }
+.resultats td { padding: 2px 4px; border-bottom: 1px solid rgba(140,160,220,0.22); cursor: pointer; font-variant-numeric: tabular-nums; }
+.resultats tr:hover td { background: rgba(236,72,153,0.16); } .resultats tr.sel td { background: rgba(255,200,60,0.24); font-weight: 700; }
+.pastille { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px; }
+.grille4 { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 10px; }
+.grille4 label { display: flex; align-items: center; justify-content: space-between; gap: 5px; } .grille4 input { width: 78px; }
+.arc { display: inline-block; width: 90px; height: 11px; border-radius: 6px; vertical-align: middle;
+  background: linear-gradient(90deg, hsl(180,100%,55%), hsl(240,100%,62%), hsl(300,100%,55%), hsl(360,100%,55%), hsl(60,100%,50%), hsl(120,100%,50%), hsl(180,100%,55%)); }
+pre.py { font: 11.5px/1.45 ui-monospace, Consolas, monospace; background: #12122b; color: #e6e6ff; border-radius: 7px; padding: 9px 10px;
+  overflow: auto; max-height: 340px; margin: 6px 0; white-space: pre; }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="principal"></div>
+  <div id="panneau"></div>
+</div>
+<script src="neon.js"></script>
+<script src="outils.js"></script>
+<script>
+"use strict";
+/* ======================================================================
+   Équation de Schrödinger stationnaire à une dimension, potentiel quelconque
+       −ħ²/(2m) φ'' + V(x) φ = E φ        φ'' = −f φ,  f = 2m(E − V)/ħ²
+   Méthode de Numerov. Avec g = h² f/12 et w = (1 + g) φ, le schéma s'écrit
+       w[i+1] = q[i] w[i] − w[i−1],   q = 2 − 12 g/(1 + g)
+   Là où V est constant, les solutions discrètes sont exactement r^i avec
+   r + 1/r = q: raccord sans erreur aux bords, courant conservé (R + T = 1).
+   Au-delà de la fenêtre, V est prolongé par sa valeur au bord, ou par un mur.
+   ====================================================================== */
+lireNombre = s => parseFloat(String(s).trim().replace(/\s/g, "").replace(/−/g, "-").replace(",", ".").replace(/×10\^?/, "e"));
+
+// =================================================================== analyseur d'expressions
+/* Arbre: ["n", valeur] | ["v", nom] | ["f", nom, args] | ["b", op, a, b] | ["u", op, a] | ["?", c, a, b] */
+const FONCS = { exp: Math.exp, ln: Math.log, log: Math.log10, sqrt: Math.sqrt, abs: Math.abs, sin: Math.sin, cos: Math.cos, tan: Math.tan,
+  sinh: Math.sinh, cosh: Math.cosh, tanh: Math.tanh, atan: Math.atan, H: x => x >= 0 ? 1 : 0, min: Math.min, max: Math.max,
+  mod: (a, b) => a - b * Math.floor(a / b), si: (c, a, b) => c ? a : b };
+const NPY = { exp: "np.exp", ln: "np.log", log: "np.log10", sqrt: "np.sqrt", abs: "np.abs", sin: "np.sin", cos: "np.cos", tan: "np.tan",
+  sinh: "np.sinh", cosh: "np.cosh", tanh: "np.tanh", atan: "np.arctan", min: "np.minimum", max: "np.maximum", mod: "np.mod", si: "np.where" };
+const ARITE = { min: 2, max: 2, mod: 2, si: 3 };
+function analyserExpr(src) {
+  const s = src.replace(/²/g, "^2").replace(/³/g, "^3").replace(/π/g, "pi").replace(/[−–]/g, "-").replace(/[×·]/g, "*").replace(/÷/g, "/")
+    .replace(/\*\*/g, "^").replace(/≤/g, "<=").replace(/≥/g, ">=").replace(/\bet\b/g, "&&").replace(/\bou\b/g, "||").replace(/(\d),(?=\d)/g, "$1.");
+  const J = [], re = /\s*(?:(\d+\.?\d*(?:[eE][+-]?\d+)?|\.\d+(?:[eE][+-]?\d+)?)|([A-Za-zα-ωΑ-Ω_][A-Za-z0-9α-ωΑ-Ω_]*)|(<=|>=|==|!=|&&|\|\||[-+*\/^()<>?:,;]))/y;
+  while (re.lastIndex < s.length) {
+    const d = re.lastIndex, m = re.exec(s);
+    if (!m) { if (!s.slice(d).trim()) break; throw new Error("caractère inattendu « " + s.slice(d).trim()[0] + " »"); }
+    J.push(m[1] !== undefined ? ["n", parseFloat(m[1])] : m[2] !== undefined ? ["i", m[2]] : ["o", m[3]]);
+  }
+  if (!J.length) throw new Error("expression vide");
+  let i = 0;
+  const est = o => i < J.length && J[i][0] === "o" && J[i][1] === o;
+  const prend = o => est(o) && (i++, true);
+  const exige = o => { if (!prend(o)) throw new Error("« " + o + " » attendu" + (i < J.length ? " avant « " + J[i][1] + " »" : " à la fin")); };
+  function tern() { const c = ou(); if (!prend("?")) return c; const a = tern(); exige(":"); return ["?", c, a, tern()]; }
+  function niveau(ops, suiv) { return () => { let a = suiv(); for (;;) { const o = ops.find(est); if (!o) return a; i++; a = ["b", o, a, suiv()]; } }; }
+  const somme = niveau(["+", "-"], produit);
+  function comp() {                                   // a < x < b accepté
+    let a = somme(), r = null;
+    for (;;) { const o = ["<=", ">=", "==", "!=", "<", ">"].find(est); if (!o) return r || a; i++; const b = somme(), t = ["b", o, a, b]; r = r ? ["b", "&&", r, t] : t; a = b; }
+  }
+  const et = niveau(["&&"], comp), ou = niveau(["||"], et);
+  function produit() {
+    let a = unaire();
+    for (;;) {
+      if (prend("*")) a = ["b", "*", a, unaire()];
+      else if (prend("/")) a = ["b", "/", a, unaire()];
+      else if (i < J.length && (J[i][0] !== "o" || J[i][1] === "(")) a = ["b", "*", a, puiss()];   // produit implicite: 2x, 3(x+1)
+      else return a;
+    }
+  }
+  function unaire() { if (prend("-")) return ["u", "-", unaire()]; if (prend("+")) return unaire(); return puiss(); }
+  function puiss() { const a = prim(); return prend("^") ? ["b", "^", a, unaire()] : a; }
+  function prim() {
+    if (i >= J.length) throw new Error("expression incomplète");
+    const [t, v] = J[i];
+    if (t === "n") { i++; return ["n", v]; }
+    if (prend("(")) { const e = tern(); exige(")"); return e; }
+    if (t === "i") {
+      i++;
+      if (Object.hasOwn(FONCS, v) && est("(")) {
+        i++; const ar = [tern()]; while (prend(";") || prend(",")) ar.push(tern()); exige(")");
+        const n = ARITE[v] || 1;
+        if (ar.length !== n) throw new Error(v + " attend " + n + " argument" + (n > 1 ? "s, séparés par « ; »" : ""));
+        return ["f", v, ar];
+      }
+      if (Object.hasOwn(FONCS, v) && v !== "H") throw new Error("parenthèse attendue après " + v);
+      return v === "pi" ? ["n", Math.PI, "pi"] : ["v", v];
+    }
+    throw new Error("« " + v + " » inattendu");
+  }
+  const a = tern();
+  if (i < J.length) throw new Error("« " + J[i][1] + " » inattendu");
+  return a;
+}
+function variables(a, ens) {
+  ens = ens || new Set();
+  if (a[0] === "v") { if (a[1] !== "x") ens.add(a[1]); }
+  else if (a[0] === "f") a[2].forEach(b => variables(b, ens));
+  else a.slice(1).forEach(b => Array.isArray(b) && variables(b, ens));
+  return ens;
+}
+function evaluateur(a, p) {
+  if (a[0] === "n") { const v = a[1]; return () => v; }
+  if (a[0] === "v") { if (a[1] === "x") return x => x; const n = a[1]; return () => p[n]; }
+  if (a[0] === "u") { const f = evaluateur(a[2], p); return x => -f(x); }
+  if (a[0] === "?") { const c = evaluateur(a[1], p), f = evaluateur(a[2], p), g = evaluateur(a[3], p); return x => c(x) ? f(x) : g(x); }
+  if (a[0] === "f") { const F = FONCS[a[1]], ar = a[2].map(b => evaluateur(b, p)); return ar.length === 1 ? x => F(ar[0](x)) : x => F(...ar.map(f => f(x))); }
+  const f = evaluateur(a[2], p), g = evaluateur(a[3], p);
+  switch (a[1]) {
+    case "+": return x => f(x) + g(x); case "-": return x => f(x) - g(x); case "*": return x => f(x) * g(x); case "/": return x => f(x) / g(x);
+    case "^": return x => Math.pow(f(x), g(x)); case "<": return x => +(f(x) < g(x)); case ">": return x => +(f(x) > g(x));
+    case "<=": return x => +(f(x) <= g(x)); case ">=": return x => +(f(x) >= g(x)); case "==": return x => +(f(x) === g(x));
+    case "!=": return x => +(f(x) !== g(x)); case "&&": return x => +(!!f(x) && !!g(x)); case "||": return x => +(!!f(x) || !!g(x));
+  }
+}
+const nomPy = n => /^(lambda|in|is|if|or|and|as|not|for|def|del|C|E|N|V|h|np|plt|Vx|psi|xd|Vd|sens)$/.test(n) ? n + "_" : n;
+function enPython(a) {
+  if (a[0] === "n") return a[2] === "pi" ? "np.pi" : String(a[1]);
+  if (a[0] === "v") return nomPy(a[1]);
+  if (a[0] === "u") return "(-" + enPython(a[2]) + ")";
+  if (a[0] === "?") return "np.where(" + a.slice(1).map(enPython).join(", ") + ")";
+  if (a[0] === "f") return a[1] === "H" ? "np.heaviside(" + enPython(a[2][0]) + ", 1)" : NPY[a[1]] + "(" + a[2].map(enPython).join(", ") + ")";
+  const op = { "^": "**", "&&": "&", "||": "|" }[a[1]] || a[1];
+  return "(" + enPython(a[2]) + " " + op + " " + enPython(a[3]) + ")";
+}
+
+// =================================================================== exemples
+/* par: nom -> [libellé, valeur, min, max, unité ("E": énergie, "L": longueur)]; x: fenêtre; plage: énergies affichées; murs: [gauche, droite] */
+const EX = {
+  marche: { g: 0, nom: "Marche de potentiel", expr: "x < 0 ? 0 : V0", par: { V0: ["Hauteur V<sub>0</sub>", 3, -8, 8, "E"] }, x: () => [-3, 3], E: 4,
+    plage: p => [Math.min(0, p.V0) - 1, Math.max(0, p.V0) + 5],
+    note: "Si E &gt; V₀, réflexion partielle (sans équivalent classique). Si E &lt; V₀, réflexion totale avec une onde évanescente derrière la marche." },
+  adoucie: { g: 0, nom: "Marche adoucie", expr: "V0/(1 + exp(-x/d))", par: { V0: ["Hauteur V<sub>0</sub>", 3, -8, 8, "E"], d: ["Largeur d", 0.1, 0.005, 0.5, "L"] }, x: () => [-4, 4], E: 4,
+    plage: p => [Math.min(0, p.V0) - 1, Math.max(0, p.V0) + 5],
+    note: "Dès que V varie peu à l'échelle de la longueur d'onde, la réflexion disparaît: on retrouve la limite classique." },
+  barriere: { g: 0, nom: "Barrière (effet tunnel)", expr: "abs(x) < a/2 ? V0 : 0", par: { V0: ["Hauteur V<sub>0</sub>", 5, 0, 15, "E"], a: ["Largeur a", 0.3, 0.02, 2, "L"] }, x: () => [-2, 2], E: 3,
+    plage: p => [-1, Math.max(6, 2.2 * p.V0)], note: "Pour E &lt; V₀, T décroît presque exponentiellement avec la largeur. Pour E &gt; V₀, T = 1 pour certaines énergies, telles que k′a = nπ où k′ est le vecteur d'onde dans la barrière." },
+  doubleb: { g: 0, nom: "Double barrière (résonances)", expr: "abs(abs(x) - (L + e)/2) < e/2 ? V0 : 0", par: { V0: ["Hauteur V<sub>0</sub>", 5, 0, 15, "E"], L: ["Écart entre barrières L", 1, 0.1, 3, "L"], e: ["Épaisseur e", 0.15, 0.02, 0.6, "L"] }, x: p => [-p.L - 2, p.L + 2], E: 0.15,
+    plage: p => [-0.5, Math.max(4, 1.4 * p.V0)], note: "Utiliser « Résonance suivante »: T atteint 1 pour des énergies voisines des niveaux du puits central, où |ψ| devient très grand." },
+  ramsauer: { g: 0, nom: "Puits: effet Ramsauer", expr: "abs(x) < a/2 ? -V0 : 0", par: { V0: ["Profondeur V<sub>0</sub>", 10, 0, 30, "E"], a: ["Largeur a", 0.4, 0.05, 2, "L"] }, x: () => [-2, 2], E: 3,
+    plage: p => [-1.1 * p.V0 - 0.5, Math.max(10, p.V0)], note: "Un puits réfléchit aussi la particule, sauf à certaines énergies où il devient transparent (gaz rares et électrons lents)." },
+  poschl: { g: 0, nom: "Puits sans réflexion (Pöschl-Teller)", expr: "-l*(l + 1)*0.0381/a^2/cosh(x/a)^2", par: { l: ["Paramètre ℓ", 2, 0.2, 6, ""], a: ["Largeur a", 0.2, 0.05, 1, "L"] }, x: p => [-12 * p.a, 12 * p.a], E: 1,
+    plage: p => { const v = p.l * (p.l + 1) * 0.0381 / p.a ** 2; return [-1.15 * v, 0.9 * v]; }, note: "Pour ℓ entier (et un électron), R = 0 à toute énergie positive! Essayer ℓ = 1, 2, 3 puis 2,5." },
+  champ: { g: 0, nom: "Émission de champ (barrière triangulaire)", expr: "x < 0 ? 0 : W - F*x", par: { W: ["Hauteur W", 9, 2, 15, "E"], F: ["Pente F", 6, 1, 20, "F"] }, x: p => [-1.5, 1.6 * p.W / p.F + 0.5], E: 4.5,
+    plage: p => [-0.6 * p.W - 4, 1.5 * p.W], note: "Un champ électrique intense rend la barrière de sortie d'un métal triangulaire: les électrons sortent par effet tunnel. Au bord droit, V est prolongé par une constante." },
+  alpha: { g: 0, nom: "Radioactivité α (Gamow)", expr: "x < R ? -V0 : 2*Z*1.44/x", par: { Z: ["Numéro atomique du noyau fils Z", 90, 50, 110, "", 1], R: ["Rayon R", 9.3, 6, 12, "L"], V0: ["Profondeur V<sub>0</sub>", 10, 0, 40, "E"] }, x: () => [-15, 140], E: 4.27,
+    masse: 7294.3, unite: "fm", plage: p => [-p.V0 - 3, 36], logT: true, vue: "log", note: "Uranium 238: α de 4,27 MeV, barrière coulombienne de près de 28 MeV. T est voisin de 10⁻³⁸, d'où une demi-vie de milliards d'années. Doubler E multiplie T par plus de 10²⁰." },
+  infini: { g: 1, nom: "Puits infini", expr: "0", par: {}, x: () => [0, 1], murs: [1, 1], niv: 0, plage: () => [-0.4, 11], note: "E<sub>n</sub> = n²E₁ avec E₁ = ħ²π²/(2ma²) = 0,376 eV pour un électron et a = 1 nm. La largeur se règle dans « Fenêtre et bords »." },
+  fini: { g: 1, nom: "Puits fini", expr: "abs(x) < a/2 ? -V0 : 0", par: { V0: ["Profondeur V<sub>0</sub>", 10, 0.2, 40, "E"], a: ["Largeur a", 1, 0.05, 3, "L"] }, x: p => [-p.a / 2 - 1.2, p.a / 2 + 1.2], niv: 0,
+    plage: p => [-1.08 * p.V0, 0.35 * p.V0], note: "Nombre fini d'états liés, au moins un même si le puits est très peu profond. Au-dessus de 0, états de diffusion." },
+  harmonique: { g: 1, nom: "Oscillateur harmonique", expr: "1/2*k*x^2", par: { k: ["Raideur k", 13.1234, 2, 60, "K"] }, x: p => { const l = Math.sqrt(44 / p.k) * Math.sqrt(Math.sqrt(p.k / 13.12)); return [-l, l]; }, niv: 0, n0: 0,
+    plage: p => { const w = Math.sqrt(2 * p.k * 0.0380998); return [-0.3 * w, 10 * w]; }, note: "Niveaux équidistants E<sub>n</sub> = (n + 1/2)ħω. Avec k = 13,1234 eV/nm² et un électron, ħω = 1 eV." },
+  quartique: { g: 1, nom: "Oscillateur quartique", expr: "k*x^4", par: { k: ["Coefficient k", 10, 1, 60, ""] }, x: p => { const l = Math.pow(45 / p.k, 0.25) * Math.pow(p.k / 10, 1 / 12); return [-l, l]; }, niv: 0, n0: 0,
+    plage: p => [-0.5, 16 * Math.pow(p.k / 10, 1 / 3)], note: "Plus raide que l'oscillateur harmonique: les niveaux s'écartent quand n augmente." },
+  nh3: { g: 1, nom: "Double puits (ammoniac)", expr: "V0*((x/a)^2 - 1)^2", par: { V0: ["Barrière V<sub>0</sub>", 0.25, 0.05, 1, "E"], a: ["Demi-distance a", 0.0405, 0.02, 0.06, "L"] }, x: p => [-2.1 * p.a, 2.1 * p.a], niv: 0, n0: 0, masse: 4534,
+    plage: p => [-0.08 * p.V0, 1.9 * p.V0], note: "L'atome d'azote passe d'un côté à l'autre du plan des hydrogènes par effet tunnel: chaque niveau est dédoublé en un état pair et un état impair très proches. Ici E₁ − E₀ ≈ 10⁻⁴ eV, soit environ 24 GHz: c'est la transition du maser à ammoniac." },
+  morse: { g: 1, nom: "Potentiel de Morse (H₂)", expr: "D*((1 - exp(-a*(x - r)))^2 - 1)", par: { D: ["Profondeur D", 4.75, 1, 10, "E"], a: ["Raideur a", 19.4, 8, 30, "1/L"], r: ["Distance d'équilibre r", 0.0741, 0.05, 0.15, "L"] }, x: p => [p.r - 0.055, p.r + 0.42], niv: 0, n0: 0, masse: 918.1,
+    plage: p => [-1.06 * p.D, 0.22 * p.D], note: "Vibration d'une molécule: presque harmonique en bas du puits, les niveaux se resserrent vers la dissociation (E = 0)." },
+  triangle: { g: 1, nom: "Puits triangulaire", expr: "F*x", par: { F: ["Pente F", 4, 0.5, 20, "F"] }, x: p => [0, 5.2 * Math.cbrt(4 / p.F)], murs: [1, 0], niv: 0,
+    plage: p => [-0.6, 12 * Math.pow(p.F / 4, 2 / 3)], note: "Mur à gauche et force constante: électron à une interface, ou neutron qui rebondit dans le champ de pesanteur." },
+  reseau: { g: 1, nom: "Réseau de N puits (bandes)", expr: "abs(x) < N*d/2 et abs(mod(x + N*d/2 ; d) - d/2) < a/2 ? -V0 : 0", par: { N: ["Nombre de puits N", 6, 1, 12, "", 1], V0: ["Profondeur V<sub>0</sub>", 10, 1, 30, "E"], a: ["Largeur a", 0.4, 0.1, 1, "L"], d: ["Période d", 0.6, 0.2, 1.2, "L"] }, x: p => [-p.N * p.d / 2 - 1, p.N * p.d / 2 + 1], niv: 0,
+    plage: p => [-1.06 * p.V0, 1.2 * p.V0], note: "Chaque niveau du puits isolé se dédouble en N niveaux: l'ébauche des bandes d'énergie d'un cristal. Au-dessus de 0, T(E) montre les bandes interdites." }
+};
+const MASSES = [["1", "Électron"], ["0.067", "Électron dans GaAs (0,067 mₑ)"], ["918.1", "Molécule H₂ (masse réduite)"], ["1836.15", "Proton"], ["4534", "Ammoniac (masse réduite)"], ["7294.3", "Particule α"], ["libre", "Valeur libre"]];
+
+// =================================================================== état
+const A = { ex: "", src: "expr", expr: "0", arbre: null, p: {}, meta: {}, f: () => 0, dessin: null, unite: "nm", masse: 1, murs: [0, 0], x: [-2, 2], xManuel: false,
+  pl: [-1, 5], plManuel: false, E: 1, niv: -1, n0: 1, sens: 1, aimant: true, outilDessin: false,
+  vue: "psi", re: true, im: true, mod: true, phase: true, surNiv: true, logT: false, marche: true, vit: 1, t: 0 };
+let M = null;                 // maillage et potentiel discrétisé
+let niveaux = [], propres = [], TE = null, pics = [], sol = null;
+const hb2m = () => (A.unite === "nm" ? 0.0380998 : 38099.8) / A.masse;      // ħ²/(2m) en eV·nm² ou MeV·fm²
+const uE = () => A.unite === "nm" ? "eV" : "MeV", uL = () => A.unite;
+const HB = 0.6582119569;      // ħ en eV·fs; en MeV, l'unité de temps devient 10⁻²¹ s
+
+// =================================================================== méthode de Numerov
+function mailler() {
+  const [a, b] = A.x, c = hb2m(), f = A.f;
+  let vmin = Infinity;
+  for (let i = 0; i <= 600; i++) { const v = f(a + (b - a) * (i + 0.5) / 601); if (isFinite(v)) vmin = Math.min(vmin, v); }
+  if (!isFinite(vmin)) vmin = 0;
+  const kmax = Math.sqrt(Math.max(A.pl[1] - Math.max(vmin, A.pl[0] - 20 * (A.pl[1] - A.pl[0])), 0) / c);
+  const N = Math.max(3000, Math.min(16000, Math.ceil((b - a) * kmax / 0.06))), h = (b - a) / N;
+  const al = h * h / (12 * c), x = new Float64Array(N + 1), V = new Float64Array(N + 1), U = new Float64Array(N + 1);
+  const haut = A.pl[1] * al + 0.25, bas = A.pl[0] * al - 1 / 12 - Math.abs(A.pl[1] - A.pl[0]) * al;
+  let nan = 0;
+  for (let i = 0; i <= N; i++) {
+    const xi = a + i * h; x[i] = xi;
+    const bord = xx => f(Math.min(b, Math.max(a, xx)));
+    let v = bord(xi); const v1 = bord(xi - h / 2), v2 = bord(xi + h / 2);
+    // près d'une discontinuité (ou d'un point singulier): moyenne de V sur la maille
+    if (!isFinite(v) || Math.abs(v1 + v2 - 2 * v) > 1e-3 * (A.pl[1] - A.pl[0])) {
+      let som = 0, n = 0;
+      for (let j = 0; j < 32; j++) { const w = bord(xi + h * ((j + 0.5) / 32 - 0.5)); if (!isNaN(w)) { som += Math.max(-1e12, Math.min(1e12, w)); n++; } }
+      if (n) v = som / n; else { v = NaN; nan++; }
+    }
+    if (isNaN(v)) v = i ? V[i - 1] : 0;
+    V[i] = v; U[i] = Math.max(bas, Math.min(haut, v * al));
+  }
+  const qmin = Math.min(...[0, 1].map(() => kmax * h));
+  M = { N, h, al, c, x, V, U, vmin: Infinity, VG: U[0] / al, VD: U[N] / al, nan, grossier: qmin > 0.6, murG: !!A.murs[0], murD: !!A.murs[1] };
+  for (let i = 0; i <= N; i++) M.vmin = Math.min(M.vmin, U[i] / al);
+}
+const ouvert = (E, cote) => cote > 0 ? !M.murD && E > M.VD : !M.murG && E > M.VG;
+function qBord(E, cote) { const g = M.al * E - M.U[cote > 0 ? M.N : 0]; return 2 - 12 * g / (1 + g); }
+/** Tir réel depuis un bord fermé (s = +1: de gauche à droite). tab: renvoie φ, sinon seulement zéros et divergence. */
+function tir(E, s, tab) {
+  const { N, U } = M, e = M.al * E, d = s > 0 ? 0 : N, mur = s > 0 ? M.murG : M.murD;
+  let w0, w1;
+  if (mur) { w0 = 0; w1 = 1; }
+  else { const q = qBord(E, -s) / 2, r = q + Math.sqrt(Math.max(0, q * q - 1)); w0 = 1; w1 = r; }
+  const T = tab ? new Float64Array(N + 1) : null;
+  if (T) { T[d] = w0; T[d + s] = w1; }
+  let zeros = 0;
+  for (let k = 1; k < N; k++) {
+    const g = e - U[d + s * k], w2 = (2 - 12 * g / (1 + g)) * w1 - w0;
+    if ((w2 < 0) !== (w1 < 0)) zeros++;
+    w0 = w1; w1 = w2;
+    if (T) T[d + s * (k + 1)] = w2;
+    if (Math.abs(w2) > 1e120) { w0 *= 1e-120; w1 *= 1e-120; if (T) for (let j = 0; j <= k + 1; j++) T[d + s * j] *= 1e-120; }
+  }
+  // coefficient de la partie croissante au-delà du bord d'arrivée
+  let div = w1;
+  if (!(s > 0 ? M.murD : M.murG)) {
+    const q = qBord(E, s) / 2;
+    if (q > 1) { const r = q + Math.sqrt(q * q - 1); div = 2 * q * w1 - w0 - w1 / r; if (div * w1 < 0) zeros++; }
+  }
+  if (T) for (let i = 0; i <= N; i++) T[i] /= 1 + e - U[i];
+  return { zeros, div, tab: T, fin: [w0, w1] };
+}
+const Elie = () => Math.min(M.murG ? Infinity : M.VG, M.murD ? Infinity : M.VD, A.pl[1]);   // au-dessous: états liés
+function chercherNiveaux() {
+  niveaux = []; propres = [];
+  const haut = Elie() - 1e-9 * (A.pl[1] - A.pl[0]);
+  if (haut <= M.vmin) return;
+  const n = Math.min(60, tir(haut, 1).zeros);
+  const connus = [[M.vmin, 0], [haut, tir(haut, 1).zeros]];
+  for (let k = 0; k < n; k++) {
+    let lo = M.vmin, hi = haut;
+    for (const [E, z] of connus) { if (z <= k) lo = Math.max(lo, E); else hi = Math.min(hi, E); }
+    for (let it = 0; it < 70 && hi - lo > 4e-16 * Math.max(Math.abs(lo), Math.abs(hi), 1e-9); it++) {
+      const m = (lo + hi) / 2, z = tir(m, 1).zeros;
+      if (it < 12) connus.push([m, z]);
+      if (z <= k) lo = m; else hi = m;
+    }
+    niveaux.push((lo + hi) / 2);
+  }
+}
+/** Fonction propre normée: tir depuis chaque bord, raccord au dernier point tournant. */
+function etatPropre(E) {
+  const { N, h, V } = M, G = tir(E, 1, true).tab, D = tir(E, -1, true).tab;
+  let i = N - 1; while (i > 1 && V[i] >= E) i--;
+  const phi = new Float64Array(N + 1);
+  if (M.murD && i >= N - 2) phi.set(G);
+  else { const r = G[i] / D[i]; for (let j = 0; j <= N; j++) phi[j] = j <= i ? G[j] : D[j] * r; }
+  // potentiel pair: état de parité (−1)^n imposée (sinon, des niveaux presque confondus se mélangent par arrondi)
+  let pair = M.murG === M.murD; const tol = 1e-6 * (A.pl[1] - A.pl[0]);
+  for (let j = 0; pair && j < N / 2; j++) if (Math.min(V[j], V[N - j]) < A.pl[1] && Math.abs(V[j] - V[N - j]) > tol) pair = false;
+  if (pair) { const p = niveaux.indexOf(E) % 2 ? -1 : 1; for (let j = 0; j <= N / 2; j++) { phi[j] = G[j]; phi[N - j] = p * G[j]; } if (p < 0 && N % 2 === 0) phi[N / 2] = 0; }
+  let s = 0; for (let j = 0; j <= N; j++) s += phi[j] * phi[j];
+  s *= h;
+  if (!M.murG) s += phi[0] ** 2 / (2 * Math.sqrt(Math.max(1e-12, (M.VG - E) / M.c)));
+  if (!M.murD) s += phi[N] ** 2 / (2 * Math.sqrt(Math.max(1e-12, (M.VD - E) / M.c)));
+  let j0 = 0, mx = 0; for (let j = 0; j <= N; j++) mx = Math.max(mx, Math.abs(phi[j]));
+  while (Math.abs(phi[j0]) < 0.1 * mx) j0++;
+  const k = (phi[j0] < 0 ? -1 : 1) / Math.sqrt(s);
+  for (let j = 0; j <= N; j++) phi[j] *= k;
+  return phi;
+}
+/** Diffusion: onde incidente d'amplitude 1 venant du côté −s. tab: renvoie aussi ψ complexe. */
+function diffusion(E, s, tab) {
+  const { N, U, al } = M, e = al * E, d = s > 0 ? N : 0;                 // départ côté sortie, on remonte vers l'entrée
+  const thE = Math.acos(Math.max(-1, Math.min(1, qBord(E, -s) / 2)));
+  let a0, b0, a1, b1, thS = 0;                                          // w = a + i b
+  const sort = ouvert(E, s);
+  if (sort) { thS = Math.acos(Math.max(-1, Math.min(1, qBord(E, s) / 2))); a0 = 1; b0 = 0; a1 = Math.cos(thS); b1 = -Math.sin(thS); }
+  else if (s > 0 ? M.murD : M.murG) { a0 = 0; b0 = 0; a1 = 1; b1 = 0; }
+  else { const q = qBord(E, s) / 2; a0 = 1; b0 = 0; a1 = q + Math.sqrt(Math.max(0, q * q - 1)); b1 = 0; }
+  const X = tab ? new Float64Array(N + 1) : null, Y = tab ? new Float64Array(N + 1) : null;
+  if (tab) { X[d] = a0; Y[d] = b0; X[d - s] = a1; Y[d - s] = b1; }
+  let ech = 0;
+  for (let k = 1; k < N; k++) {
+    const g = e - U[d - s * k], q = 2 - 12 * g / (1 + g), a2 = q * a1 - a0, b2 = q * b1 - b0;
+    a0 = a1; b0 = b1; a1 = a2; b1 = b2;
+    if (tab) { X[d - s * (k + 1)] = a2; Y[d - s * (k + 1)] = b2; }
+    if (Math.abs(a2) + Math.abs(b2) > 1e120) {
+      a0 *= 1e-120; b0 *= 1e-120; a1 *= 1e-120; b1 *= 1e-120; ech += 120;
+      if (tab) for (let j = 0; j <= k + 1; j++) { X[d - s * j] *= 1e-120; Y[d - s * j] *= 1e-120; }
+    }
+  }
+  // w au bord d'entrée: w[0] = A + B, w[1] = A e^{iθ} + B e^{−iθ}
+  const C = Math.cos(thE), S = Math.sin(thE);
+  // A = (w1 − w0 e^{−iθ})/(2i S), B = (w0 e^{iθ} − w1)/(2i S); ici w0 = (a1, b1), w1 = (a0, b0)
+  const n1 = a0 - (a1 * C + b1 * S), n2 = b0 - (b1 * C - a1 * S), m1 = (a1 * C - b1 * S) - a0, m2 = (b1 * C + a1 * S) - b0;
+  const Ar = n2 / (2 * S), Ai = -n1 / (2 * S), A2 = Ar * Ar + Ai * Ai, B2 = (m1 * m1 + m2 * m2) / (4 * S * S);
+  const R = B2 / A2, lT = sort ? Math.log10(Math.sin(thS) / S / A2) - 2 * ech : -Infinity;
+  const res = { R, T: Math.pow(10, lT), lT, phase: Math.atan2(Ai, Ar) };
+  if (tab) {
+    const g0 = 1 + e - U[N - d];
+    for (let i = 0; i <= N; i++) { const k = g0 / (1 + e - U[i]) / A2, u = X[i], v = Y[i]; X[i] = (u * Ar + v * Ai) * k; Y[i] = (v * Ar - u * Ai) * k; }
+    res.re = X; res.im = Y;
+  }
+  return res;
+}
+/** T(E) échantillonné finement là où T ou la phase varient vite (résonances étroites). */
+function calculerT() {
+  TE = null;
+  if (M.murG || M.murD) return;
+  const bas = Math.max(M.VG, M.VD, A.pl[0]), haut = A.pl[1];
+  if (bas >= haut) return;
+  const ev = E => { const r = diffusion(E, 1); return [E, r.T, r.lT, r.phase]; };
+  let reste = 3500;
+  const pts = [], n = 260;
+  function affiner(p, q, prof) {
+    let dp = Math.abs(p[3] - q[3]); dp = Math.min(dp, 2 * Math.PI - dp);
+    if (reste > 0 && prof < 34 && (Math.abs(p[1] - q[1]) > 0.04 || dp > 0.45) && q[0] - p[0] > 1e-13 * Math.abs(haut)) {
+      reste--; const m = ev((p[0] + q[0]) / 2); affiner(p, m, prof + 1); affiner(m, q, prof + 1);
+    } else pts.push(q);
+  }
+  let p = ev(bas + (haut - bas) * 1e-6); pts.push(p);
+  for (let i = 1; i <= n; i++) { const q = ev(bas + (haut - bas) * Math.pow(i / n, 1.4)); affiner(p, q, 0); p = q; }
+  pics = [];
+  const avecPics = [];
+  for (let i = 0; i < pts.length; i++) {
+    avecPics.push(pts[i]);
+    if (i < 1 || i > pts.length - 2 || pts[i][2] < pts[i - 1][2] || pts[i][2] <= pts[i + 1][2] || pics.length > 60) continue;
+    let a = pts[i - 1][0], b = pts[i + 1][0];
+    for (let k = 0; k < 50; k++) { const u = a + 0.382 * (b - a), v = a + 0.618 * (b - a); if (diffusion(u, 1).lT > diffusion(v, 1).lT) b = v; else a = u; }
+    const q = ev((a + b) / 2); if (q[2] >= pts[i][2]) avecPics.push(q); pics.push(q[0]);
+  }
+  TE = avecPics.sort((u, v) => u[0] - v[0]);
+}
+function resonance(sensE) {
+  if (!TE) return;
+  const L = pics, eps = 1e-6 * (A.pl[1] - A.pl[0]);
+  const c = sensE > 0 ? L.filter(E => E > A.E + eps)[0] : L.filter(E => E < A.E - eps).pop();
+  if (c !== undefined) fixerE(c, false); else message("Pas d'autre maximum de T dans cette direction.");
+}
+
+// =================================================================== enchaînement des calculs
+function resoudre() {
+  const E = A.E, oG = ouvert(E, -1), oD = ouvert(E, 1);
+  if (A.niv >= 0) {
+    const f = propres[A.niv] || (propres[A.niv] = etatPropre(niveaux[A.niv]));
+    let x1 = 0, x2 = 0, v = 0, n = 0;
+    for (let i = 0; i <= M.N; i++) { const p = f[i] * f[i]; n += p; x1 += p * M.x[i]; x2 += p * M.x[i] ** 2; v += p * M.U[i] / M.al; }
+    x1 /= n; x2 /= n; v /= n;
+    const ec = Math.max(0, E - v), dx = Math.sqrt(Math.max(0, x2 - x1 * x1));
+    sol = { type: "lie", re: f, im: null, xm: x1, dx, ec, dxdp: dx * Math.sqrt(ec / M.c) };
+  } else if (!oG && !oD) {
+    const r = tir(E, 1, true);
+    let mx = 0, permis = false;
+    for (let i = 0; i <= M.N; i++) if (M.V[i] <= E) { permis = true; mx = Math.max(mx, Math.abs(r.tab[i])); }
+    if (!permis) { const i = M.N >> 1; mx = Math.abs(r.tab[i]) || 1; }
+    for (let i = 0; i <= M.N; i++) r.tab[i] /= mx || 1;
+    sol = { type: "div", re: r.tab, im: null, signe: Math.sign(r.div), permis, zeros: r.zeros };
+  } else {
+    const s = oG && oD ? A.sens : oG ? 1 : -1, r = diffusion(E, s, true);
+    sol = { type: oG && oD ? "diff" : "refl", re: r.re, im: r.im, R: r.R, T: r.T, lT: r.lT, s };
+  }
+  let m = 0, m2 = 0;
+  for (let i = 0; i <= M.N; i++) { const u = sol.re[i] ** 2 + (sol.im ? sol.im[i] ** 2 : 0); if (u > m && (sol.type !== "div" || M.V[i] <= E || !sol.permis)) m = u; m2 = Math.max(m2, u); }
+  sol.max = Math.sqrt(m) || 1;
+}
+let minuterie = 0;
+/** Après toute modification du potentiel, de la masse ou de la fenêtre. */
+function recalculer() {
+  const garde = A.niv;
+  mailler(); chercherNiveaux();
+  A.niv = garde >= 0 && niveaux.length ? Math.min(garde, niveaux.length - 1) : -1;
+  if (A.niv >= 0) A.E = niveaux[A.niv];
+  A.E = Math.max(A.pl[0], Math.min(A.pl[1], A.E));
+  TE = null; clearTimeout(minuterie); minuterie = setTimeout(() => { calculerT(); cvT.redessiner(); majResultats(); }, 90);
+  majE();
+}
+let enAttente = false;
+function planifier() { if (!enAttente) { enAttente = true; requestAnimationFrame(() => { enAttente = false; recalculer(); }); } }
+function majE() {
+  // évite l'énergie exactement égale à un bord de V (onde de vecteur d'onde nul)
+  for (const v of [M.VG, M.VD]) if (Math.abs(A.E - v) < 1e-7 * (A.pl[1] - A.pl[0])) A.E = v + 1e-7 * (A.pl[1] - A.pl[0]);
+  resoudre();
+  optE.min = A.pl[0]; optE.max = A.pl[1]; curE.fixer(A.E, true);
+  cvV.redessiner(); cvT.redessiner(); cvP.redessiner(); majResultats(); majPython();
+}
+function fixerE(E, aimanter, seuil) {
+  E = Math.max(A.pl[0], Math.min(A.pl[1], E)); A.niv = -1;
+  if (aimanter) {
+    let d = seuil || 0.006 * (A.pl[1] - A.pl[0]);
+    niveaux.forEach((en, n) => { if (Math.abs(en - E) < d) { d = Math.abs(en - E); A.niv = n; } });
+  }
+  A.E = A.niv >= 0 ? niveaux[A.niv] : E;
+  majE();
+}
+function fixerNiveau(n) { if (n >= 0 && n < niveaux.length) { A.niv = n; A.E = niveaux[n]; majE(); } }
+function pasNiveau(s) {
+  const eps = 1e-12 + (A.niv >= 0 ? 0 : 1e-9 * (A.pl[1] - A.pl[0]));
+  let n = A.niv >= 0 ? A.niv + s : s > 0 ? niveaux.findIndex(e => e > A.E + eps) : niveaux.filter(e => e < A.E - eps).length - 1;
+  if (n >= 0 && n < niveaux.length) fixerNiveau(n); else message(niveaux.length ? "Pas d'autre niveau dans cette direction." : "Aucun état lié dans la fenêtre d'énergie.");
+}
+
+// =================================================================== potentiel
+function compilerExpr() {
+  const ar = analyserExpr(A.expr), noms = [...variables(ar)];
+  noms.forEach(n => { if (A.p[n] === undefined) A.p[n] = 1; });
+  for (const n in A.p) if (!noms.includes(n)) delete A.p[n];
+  A.arbre = ar; A.f = evaluateur(ar, A.p);
+}
+function plageAuto() {
+  const [a, b] = A.x; let mn = Infinity, vs = [];
+  for (let i = 0; i <= 800; i++) { const v = A.f(a + (b - a) * (i + 0.5) / 801); if (isFinite(v)) vs.push(v); }
+  if (!vs.length) return [-1, 5];
+  vs.sort((u, v) => u - v); mn = vs[Math.floor(0.004 * vs.length)];
+  const mx = vs[Math.floor(0.996 * (vs.length - 1))], cran = 0.0380998 * 60 / (A.masse * (b - a) ** 2) * (A.unite === "nm" ? 1 : 1e6);
+  const bord = Math.min(A.murs[0] ? Infinity : A.f(a), A.murs[1] ? Infinity : A.f(b)), am = mx - mn;
+  if (am < cran * 0.05) return [mn - 0.1 * cran, mn + cran * 3];
+  if (isFinite(bord) && bord > mn + 0.8 * am) return [mn - 0.05 * am, mn + 0.62 * (bord - mn)];
+  return [mn - 0.12 * am, mx + 0.8 * am];
+}
+function majFenetre() {
+  const ex = EX[A.ex];
+  if (!A.xManuel && ex) A.x = ex.x(A.p);
+  if (!A.plManuel) A.pl = ex && ex.plage && A.src === "expr" ? ex.plage(A.p) : plageAuto();
+  majChamps();
+}
+function charger(cle) {
+  const ex = EX[cle];
+  A.ex = cle; A.src = "expr"; A.expr = ex.expr; A.p = {}; A.meta = ex.par; for (const n in ex.par) A.p[n] = ex.par[n][1];
+  A.masse = ex.masse || 1; A.unite = ex.unite || "nm"; A.murs = (ex.murs || [0, 0]).slice(); A.n0 = ex.n0 === undefined ? 1 : ex.n0;
+  A.xManuel = A.plManuel = false; A.niv = ex.niv === undefined ? -1 : ex.niv; A.logT = !!ex.logT; A.vue = ex.vue || "psi"; A.t = 0;
+  if (ex.E !== undefined) A.E = ex.E;
+  compilerExpr(); majFenetre();
+  selEx.value = cle; zoneExpr.value = ex.expr; errExpr.textContent = ""; noteEx.innerHTML = ex.note; noteEx.style.display = "";
+  finDessin(); majParametres(); majMasse(); rVue.fixer(A.vue); majVue(); cbLogT.checked = A.logT; recalculer();
+}
+function personnel() {
+  A.ex = ""; selEx.value = ""; A.p = {}; A.meta = {}; A.masse = 1; A.unite = "nm"; A.murs = [0, 0]; A.x = [-3, 3]; A.n0 = 1; A.niv = -1; A.E = 2; A.logT = false; A.vue = "psi";
+  A.xManuel = A.plManuel = false; noteEx.style.display = "none"; majMasse(); rVue.fixer("psi"); majVue(); cbLogT.checked = false;
+  zoneExpr.value = "5*exp(-x^2/a^2)"; exprLibre(); zoneExpr.focus();
+}
+function exprLibre() {
+  A.expr = zoneExpr.value;
+  try { compilerExpr(); errExpr.textContent = ""; } catch (e) { errExpr.textContent = e.message; return; }
+  if (A.ex && A.expr !== EX[A.ex].expr) { A.ex = ""; selEx.value = ""; noteEx.style.display = "none"; }
+  A.src = "expr"; finDessin(); majParametres(); majFenetre(); planifier();
+}
+// ---- dessin à la souris
+const ND = 500;
+function debutDessin() {
+  if (A.src !== "dessin") {
+    const v = new Float64Array(ND + 1), f = A.f, [a, b] = A.x;
+    for (let i = 0; i <= ND; i++) { const y = f(a + (b - a) * i / ND); v[i] = isNaN(y) ? 0 : Math.max(A.pl[0] - 2 * (A.pl[1] - A.pl[0]), Math.min(A.pl[1] + 2 * (A.pl[1] - A.pl[0]), y)); }
+    installerDessin(v, a, b);
+  }
+  A.outilDessin = true; bDes.classList.add("actif"); bDes.innerHTML = "✏️ Dessin en cours — terminer";
+  boxDes.style.display = ""; cvV.cv.style.cursor = "crosshair";
+}
+function installerDessin(v, a, b) {
+  A.src = "dessin"; A.ex = ""; A.xManuel = A.plManuel = true; selEx.value = ""; noteEx.style.display = "none"; A.dessin = v;
+  A.f = x => { const u = (x - a) / (b - a) * ND, i = Math.max(0, Math.min(ND - 1, Math.floor(u))), r = Math.max(0, Math.min(1, u - i)); return v[i] * (1 - r) + v[i + 1] * r; };
+  A.dx = [a, b]; majParametres(); majPlan();
+}
+function majPlan() { errExpr.textContent = A.src === "dessin" ? "" : errExpr.textContent; infoSrc.style.display = A.src === "dessin" ? "" : "none"; }
+function finDessin() { A.outilDessin = false; bDes.classList.remove("actif"); bDes.innerHTML = "✏️ Dessiner V(x) à la souris"; boxDes.style.display = A.src === "dessin" ? "" : "none"; cvV.cv.style.cursor = "ns-resize"; majPlan(); }
+function lisser() {
+  const v = A.dessin, n = 6; for (let k = 0; k < 3; k++) { const w = v.slice(); for (let i = 0; i <= ND; i++) { let s = 0, c = 0; for (let j = -n; j <= n; j++) { s += w[Math.max(0, Math.min(ND, i + j))]; c++; } v[i] = s / c; } }
+  planifier();
+}
+
+// =================================================================== interface
+const principal = document.getElementById("principal"), panneau = document.getElementById("panneau");
+const l1 = el("div", { class: "ligne-zones", style: "flex:1.15" }, principal), l2 = el("div", { class: "ligne-zones" }, principal);
+const zV = zone(l1, "Énergie potentielle V(x)"), zT = zone(l1, "Selon l'énergie"), zP = zone(l2, "Fonction d'onde"), zR = zone(l2, "Résultats");
+[zV, zP].forEach(z => z.classList.add("g")); [zT, zR].forEach(z => z.classList.add("d"));
+const boxR = el("div", { class: "resultats" }, zR);
+entete(panneau, "Équation de Schrödinger 1D", "Choisir, écrire ou dessiner une énergie potentielle, régler l'énergie E (en faisant glisser la ligne dorée) et observer la fonction d'onde.");
+
+let s = section(panneau, "Énergie potentielle");
+const selEx = liste(s, [["", "— Potentiel personnel —"], { groupe: "Diffusion", options: Object.keys(EX).filter(k => !EX[k].g).map(k => [k, EX[k].nom]) },
+  { groupe: "États liés", options: Object.keys(EX).filter(k => EX[k].g).map(k => [k, EX[k].nom]) }], "", v => { if (v) charger(v); else personnel(); });
+const noteEx = el("div", { class: "info", style: "margin:7px 0" }, s);
+el("div", { html: "<b>V(x) =</b> <span class='note'>(modifiable librement)</span>", style: "margin:6px 0 3px" }, s);
+const zoneExpr = el("textarea", { class: "expr", rows: 2, spellcheck: "false", autocapitalize: "off", "aria-label": "Expression de V(x)" }, s);
+zoneExpr.addEventListener("input", exprLibre);
+const errExpr = el("div", { class: "err" }, s);
+const infoSrc = el("div", { class: "note", text: "Le potentiel utilisé est le dessin. Modifier l'expression ou choisir un exemple pour y revenir." }, s);
+const boxPar = el("div", {}, s);
+let bb = el("div", { class: "boutons" }, s);
+const bDes = bouton(bb, "", () => A.outilDessin ? finDessin() : debutDessin(), "pri");
+const boxDes = el("div", { class: "boutons" }, s);
+bouton(boxDes, "Lisser", lisser);
+bouton(boxDes, "Remettre à zéro", () => { A.dessin.fill(0); if (A.pl[0] >= 0) { A.pl[0] = -0.5 * A.pl[1]; majChamps(); } planifier(); });
+comprendre(s, "Syntaxe et exemples de fonctions", "Opérations <span class='kbd'>+ − * / ^</span>, conditions <span class='kbd'>x &lt; 0 ? 1 : 2</span> ou <span class='kbd'>si(x &lt; 0 ; 1 ; 2)</span>, <span class='kbd'>et</span>, <span class='kbd'>ou</span>, encadrements <span class='kbd'>0 &lt; x &lt; 1</span>.<br>Fonctions: exp, ln, log, sqrt, abs, sin, cos, tan, sinh, cosh, tanh, atan, min, max, mod, H (échelon); constante pi.<br>Toute autre lettre (a, b, V0…) devient un paramètre avec son curseur. Séparer les arguments par « ; ».<br>Exemples: <span class='kbd'>5 exp(-x^2/a^2)</span>, <span class='kbd'>b*x^4 - a*x^2</span>, <span class='kbd'>abs(x)&lt;0,5 ? -8 : (abs(x)&lt;0,7 ? 3 : 0)</span>.");
+
+s = section(panneau, "Énergie E de la particule");
+const optE = { nom: "<b style='color:#b45309'>E</b>", min: 0, max: 1, val: 0.5, chiffres: 6, unite: "<span id='uE'>eV</span>", change: v => fixerE(v, A.aimant) };
+const curE = curseur(s, optE);
+bb = el("div", { class: "boutons" }, s);
+bouton(bb, "▲ Niveau suivant", () => pasNiveau(1)); bouton(bb, "▼ Précédent", () => pasNiveau(-1));
+bb = el("div", { class: "boutons" }, s);
+bouton(bb, "▲ Résonance suivante (T max)", () => resonance(1)); bouton(bb, "▼", () => resonance(-1));
+caseACocher(s, "Aimanter E sur les niveaux E<sub>n</sub>", true, v => { A.aimant = v; });
+const msg = el("div", { class: "note" }, s);
+let mMsg = 0; function message(t) { msg.textContent = t; clearTimeout(mMsg); mMsg = setTimeout(() => { msg.textContent = ""; }, 3500); }
+
+s = section(panneau, "Particule");
+const selM = liste(s, MASSES, "1", v => { if (v !== "libre") A.masse = +v; majMasse(v === "libre"); if (!A.plManuel) majFenetre(); planifier(); });
+const curM = curseur(s, { nom: "Masse", min: 0.01, max: 10000, log: true, val: 1, chiffres: 5, unite: "m<sub>e</sub>", change: v => { A.masse = v; if (!A.plManuel) majFenetre(); planifier(); } });
+const rU = radios(s, "unite", [["nm", "Unités: eV et nm"], ["fm", "Unités: MeV et fm (noyau)"]], "nm", v => { A.unite = v; majParametres(); majFenetre(); planifier(); });
+el("div", { style: "margin-top:6px;font-weight:600", text: "Onde incidente (état de diffusion)" }, s);
+radios(s, "sens", [[1, "venant de la gauche →"], [-1, "venant de la droite ←"]], 1, v => { A.sens = v; majE(); });
+
+s = section(panneau, "Affichage");
+const rVue = radios(s, "vue", [["psi", "Fonction d'onde ψ(x, t)"], ["dens", "Densité de probabilité |ψ|²"], ["log", "|ψ|², échelle logarithmique"]], "psi", v => { A.vue = v; majVue(); cvP.redessiner(); });
+const boxPsi = el("div", { style: "margin:5px 0 5px 14px" }, s);
+[["re", "<b style='color:#d6203a'>partie réelle</b>"], ["im", "<b style='color:#0891b2'>partie imaginaire</b>"], ["mod", "<b style='color:#b7791f'>module |ψ|</b>"], ["phase", "phase en couleurs <span class='arc'></span>"]]
+  .forEach(([k, lib]) => caseACocher(boxPsi, lib, true, v => { A[k] = v; cvP.redessiner(); }));
+caseACocher(s, "Dessiner les fonctions propres sur les niveaux", true, v => { A.surNiv = v; cvV.redessiner(); });
+const cbLogT = caseACocher(s, "T(E) en échelle logarithmique", false, v => { A.logT = v; cvT.redessiner(); });
+const majVue = () => { boxPsi.style.display = A.vue === "psi" ? "" : "none"; };
+
+s = section(panneau, "Évolution temporelle");
+bb = el("div", { class: "boutons" }, s);
+const bP = bouton(bb, "⏸ Pause", () => { A.marche = !A.marche; bP.innerHTML = A.marche ? "⏸ Pause" : "▶ Lecture"; }, "pri");
+bouton(bb, "t = 0", () => { A.t = 0; cvP.redessiner(); });
+curseur(s, { nom: "Vitesse", min: 0.1, max: 5, log: true, val: 1, unite: "×", change: v => { A.vit = v; } });
+el("div", { class: "note", text: "État stationnaire: ψ(x, t) = φ(x) exp(−iEt/ħ). Seule la phase tourne, |ψ|² ne dépend pas du temps." }, s);
+
+s = section(panneau, "Fenêtre et bords");
+const g4 = el("div", { class: "grille4" }, s), champs = {};
+[["x0", "x<sub>min</sub>", v => { A.x[0] = v; A.xManuel = true; }], ["x1", "x<sub>max</sub>", v => { A.x[1] = v; A.xManuel = true; }],
+ ["e0", "E<sub>min</sub>", v => { A.pl[0] = v; A.plManuel = true; }], ["e1", "E<sub>max</sub>", v => { A.pl[1] = v; A.plManuel = true; }]].forEach(([k, lib, f]) => {
+  const l = el("label", {}, g4); el("span", { html: lib }, l); champs[k] = el("input", { class: "saisie", type: "text" }, l);
+  champs[k].addEventListener("change", () => {
+    const v = lireNombre(champs[k].value), sauve = [A.x.slice(), A.pl.slice(), A.xManuel, A.plManuel];
+    if (isFinite(v)) { A.x = A.x.slice(); A.pl = A.pl.slice(); f(v); }
+    if (!(A.x[1] > A.x[0]) || !(A.pl[1] > A.pl[0])) [A.x, A.pl, A.xManuel, A.plManuel] = sauve;
+    else if (k[0] === "x" && !A.plManuel && !A.ex) A.pl = plageAuto();
+    majChamps(); planifier();
+  });
+});
+const opB = [["0", "V prolongé par une constante"], ["1", "Mur infini"]];
+el("div", { text: "Au-delà du bord gauche:", style: "margin-top:7px" }, s); const selG = liste(s, opB, "0", v => { A.murs[0] = +v; planifier(); });
+el("div", { text: "Au-delà du bord droit:", style: "margin-top:5px" }, s); const selD = liste(s, opB, "0", v => { A.murs[1] = +v; planifier(); });
+function majChamps() { champs.x0.value = fmt(A.x[0], 4); champs.x1.value = fmt(A.x[1], 4); champs.e0.value = fmt(A.pl[0], 4); champs.e1.value = fmt(A.pl[1], 4); selG.value = A.murs[0]; selD.value = A.murs[1]; }
+
+s = section(panneau, "Méthode numérique et Python");
+comprendre(s, "La méthode de Numerov", "L'équation s'écrit <span class='formule'>φ″ = −f(x) φ</span> avec <span class='formule'>f = 2m(E − V)/ħ²</span>. En développant φ(x ± h) jusqu'à l'ordre 4 et en remplaçant φ⁗ par la différence finie de (−fφ), on obtient, avec <span class='formule'>g = h²f/12</span>:<br><span class='formule'>(1+g<sub>i+1</sub>)φ<sub>i+1</sub> = 2(1−5g<sub>i</sub>)φ<sub>i</sub> − (1+g<sub>i−1</sub>)φ<sub>i−1</sub></span><br>L'erreur locale est en h⁶, contre h⁴ pour le schéma centré usuel, pour le même coût: c'est ce qui en fait la méthode classique pour cette équation.");
+comprendre(s, "États liés: méthode du tir", "On part du bord gauche avec la solution qui s'annule en −∞ et on intègre vers la droite. Si E n'est pas un niveau, la solution diverge en +∞. Le nombre de zéros de φ est égal au nombre de niveaux situés sous E: une dichotomie sur ce nombre donne chaque E<sub>n</sub>.");
+comprendre(s, "États de diffusion", "On part du bord où sort l'onde transmise, seule, et on remonte jusqu'à l'entrée. On y sépare l'onde incidente (amplitude A) et l'onde réfléchie (B): <span class='formule'>R = |B/A|²</span>, <span class='formule'>T = (k<sub>2</sub>/k<sub>1</sub>)/|A|²</span> pour une onde transmise d'amplitude 1. Partir de la sortie évite toute instabilité dans les barrières.");
+const dPy = comprendre(s, "Programme Python équivalent", "");
+const boxPy = dPy.lastChild, bCop = bouton(el("div", { class: "boutons" }, boxPy), "Copier le programme", () => {
+  const ok = () => { bCop.textContent = "Copié ✓"; setTimeout(() => { bCop.textContent = "Copier le programme"; }, 1500); };
+  const secours = () => { const r = document.createRange(); r.selectNodeContents(pre); const se = getSelection(); se.removeAllRanges(); se.addRange(r); if (document.execCommand("copy")) ok(); };
+  if (navigator.clipboard) navigator.clipboard.writeText(pre.textContent).then(ok, secours); else secours();
+}, "pri");
+const pre = el("pre", { class: "py" }, boxPy);
+el("div", { class: "note", html: "Il reprend le potentiel et l'énergie affichés. À coller dans Spyder ou dans <a href='python.html'>Python en ligne</a>." }, boxPy);
+dPy.addEventListener("toggle", () => majPython());
+
+s = section(panneau, "Comprendre");
+comprendre(s, "Pourquoi l'énergie est-elle quantifiée?", "Choisir le puits fini, décocher l'aimant et faire glisser lentement E: φ part vers +∞, puis vers −∞ dès qu'un niveau est franchi. Entre les deux, une seule énergie donne une fonction qui tend vers 0 des deux côtés, donc normalisable. La quantification vient des conditions aux limites, pas de l'équation elle-même.");
+comprendre(s, "Zones classiquement interdites", "Là où E &lt; V(x) (zones orangées), l'énergie cinétique classique serait négative. φ n'y oscille pas: φ″ et φ sont de même signe, la courbe s'éloigne de l'axe ou s'en rapproche de façon exponentielle sur la distance δ = ħ/√(2m(V − E)).");
+comprendre(s, "Lire la courbure", "Là où E &gt; V(x), φ oscille d'autant plus vite que E − V est grand: λ = h/√(2m(E − V)). La particule y est aussi plus rapide, donc moins présente: l'amplitude de φ est plus faible.");
+comprendre(s, "Module constant ou ondulé?", "Derrière l'obstacle, l'onde transmise est seule: |ψ| est constant et les couleurs défilent régulièrement. Devant, l'onde incidente et l'onde réfléchie interfèrent: |ψ| ondule, d'autant plus que R est grand. Pour R = 1, on obtient une onde stationnaire, avec des nœuds.");
+
+function majParametres() {
+  boxPar.innerHTML = "";
+  if (A.src !== "dessin") for (const n in A.p) {
+    const m = A.meta[n], v = A.p[n];
+    const u = m ? ({ E: uE(), L: uL(), F: uE() + "/" + uL(), K: uE() + "/" + uL() + "²", "1/L": uL() + "⁻¹" })[m[4]] || "" : "";
+    const mn = m ? m[2] : Math.min(-10, 2 * v), mx = m ? m[3] : Math.max(10, 2 * v);
+    curseur(boxPar, { nom: m ? m[0] : "<b>" + n + "</b>", min: mn, max: mx, pas: m && m[5] || (mx - mn) / 1000, chiffres: 6, val: v, unite: u, change: w => { A.p[n] = w; majFenetre(); planifier(); } });
+  }
+  document.getElementById("uE").textContent = uE(); rU.fixer(A.unite);
+}
+function majMasse(libre) { const k = MASSES.find(m => +m[0] === A.masse); selM.value = libre || !k ? "libre" : k[0]; curM.fixer(A.masse, true); curM.montrer(selM.value === "libre"); }
+
+// =================================================================== résultats
+const rgbNiv = n => neonRgb((330 + 47 * n) % 360, 1, 0.64).join(",");
+const cssNiv = n => "rgb(" + teinteNeon(rgbNiv(n)) + ")";
+const fmtT = r => r.lT < -300 ? "≈ 0" : r.T > 1e-3 ? fmt(r.T, 4) : sci(r.T, 3);
+const ind = k => String(k).split("").map(c => "₀₁₂₃₄₅₆₇₈₉"[+c]).join("");
+function majResultats() {
+  if (!sol) return;
+  const E = "E = " + fmt(A.E, 5) + " " + uE(); let h = "";
+  if (sol.type === "diff") {
+    const l = v => 2 * Math.PI / Math.sqrt((A.E - v) / M.c);
+    h = "<div class='regime diff'>État de diffusion</div>" + E + "<br><b>R " + (sol.R < 1e-12 ? "≈ 0" : "= " + fmt(sol.R, 4)) + "</b> (réflexion)<br><b>T = " + fmtT(sol) + "</b> (transmission)" +
+      "<div class='barre'><i class='r' style='width:" + 100 * sol.R + "%'></i><i class='t' style='width:" + 100 * sol.T + "%'></i></div>R + T = " + fmt(sol.R + sol.T, 8) +
+      "<br>λ à gauche: " + fmt(l(M.VG), 3) + " " + uL() + "<br>λ à droite: " + fmt(l(M.VD), 3) + " " + uL();
+  } else if (sol.type === "refl") {
+    const V = sol.s > 0 ? M.VD : M.VG, mur = sol.s > 0 ? M.murD : M.murG;
+    h = "<div class='regime refl'>Réflexion totale</div>" + E + "<br><b>R = 1, T = 0</b><div class='barre'><i class='r' style='width:100%'></i></div>Onde stationnaire du côté " + (sol.s > 0 ? "gauche" : "droit") +
+      (mur ? "." : ", onde évanescente de l'autre.<br>δ = " + fmt(1 / Math.sqrt((V - A.E) / M.c), 3) + " " + uL());
+  } else if (sol.type === "lie") {
+    h = "<div class='regime lie'>État lié n = " + (A.niv + A.n0) + "</div>E" + ind(A.niv + A.n0) + " = <b>" + fmt(A.E, 6) + " " + uE() + "</b><br>⟨x⟩ = " + (Math.abs(sol.xm) < 1e-6 * sol.dx ? "0" : fmt(sol.xm, 3)) + " " + uL() + "<br>Δx = " + fmt(sol.dx, 3) + " " + uL() +
+      "<br>Δx·Δp = " + fmt(sol.dxdp, 4) + " ħ<br>⟨E<sub>c</sub>⟩ = " + fmt(sol.ec, 4) + " " + uE();
+  } else {
+    h = "<div class='regime div'>E n'est pas un niveau</div>" + E + "<br>" + (sol.permis ? "La solution diverge vers <b>" + (sol.signe > 0 ? "+∞" : "−∞") + "</b>: elle n'est pas normalisable, aucun état physique n'a cette énergie.<br>Zéros de φ: " + sol.zeros + ", donc " + sol.zeros + " niveau" + (sol.zeros > 1 ? "x" : "") + " sous E."
+      : "E est inférieure au minimum de V: aucune solution physique.");
+  }
+  if (niveaux.length) {
+    h += "<table>" + niveaux.map((e, n) => "<tr data-n='" + n + "' class='" + (n === A.niv ? "sel" : "") + "'><td><span class='pastille' style='background:" + cssNiv(n) + "'></span>E" + ind(n + A.n0) + "</td><td style='text-align:right'>" + fmt(e, 6) + " " + uE() + "</td></tr>").join("") + "</table>";
+    if (niveaux.length >= 60) h += "<div class='note'>Seuls les 60 premiers niveaux sont calculés.</div>";
+  }
+  if (M.nan) h += "<div class='warn'>V(x) n'est pas défini en certains points de la fenêtre.</div>";
+  if (M.grossier) h += "<div class='warn'>Longueur d'onde trop petite devant la fenêtre: réduire l'intervalle des x ou E max.</div>";
+  boxR.innerHTML = h;
+}
+boxR.addEventListener("click", e => { const t = e.target.closest("tr[data-n]"); if (t) fixerNiveau(+t.dataset.n); });
+
+// =================================================================== tracés
+const OR = "255,200,60", VIOLET = "190,110,255", ROUGE = "255,50,80", CYAN = "34,229,255", AMBRE = "255,150,40";
+const MG = 58, MD = 14;
+let RV = null, RT = null;
+function repereN(ctx, c, o) {
+  const X = x => c.x + (x - o.x[0]) / (o.x[1] - o.x[0]) * c.w, Y = y => c.y + c.h - (y - o.y[0]) / (o.y[1] - o.y[0]) * c.h;
+  ctx.save(); ctx.font = "11.5px system-ui, sans-serif"; ctx.lineWidth = 1;
+  const gr = cl("rgba(143,162,208,0.13)");
+  ctx.textAlign = "center"; ctx.textBaseline = "top";
+  if (!o.sansX) graduations(o.x[0], o.x[1], false, v => { const p = X(v); ctx.strokeStyle = gr; ctx.beginPath(); ctx.moveTo(p, c.y); ctx.lineTo(p, c.y + c.h); ctx.stroke(); if (o.etX !== false) { ctx.fillStyle = TEXTE_DOUX; ctx.fillText(fmtAxe(v), p, c.y + c.h + 5); } }, c.w / 80);
+  ctx.textAlign = "right"; ctx.textBaseline = "middle";
+  if (o.y) graduations(o.y[0], o.y[1], false, v => { if (o.logY && Math.abs(v - Math.round(v)) > 1e-6) return; const p = Y(v); ctx.strokeStyle = gr; ctx.beginPath(); ctx.moveTo(c.x, p); ctx.lineTo(c.x + c.w, p); ctx.stroke(); if (o.etY !== false) { ctx.fillStyle = TEXTE_DOUX; ctx.fillText(o.logY ? "10" + exposant(Math.round(v)) : fmtAxe(v), c.x - 6, p); } }, c.h / 38);
+  ctx.strokeStyle = cl("rgba(143,162,208,0.5)"); ctx.strokeRect(c.x, c.y, c.w, c.h);
+  ctx.fillStyle = TEXTE_CLAIR; ctx.font = "600 12px system-ui, sans-serif";
+  if (o.lx) { ctx.textAlign = "right"; ctx.textBaseline = "bottom"; ctx.fillText(o.lx, c.x + c.w - 6, c.y + c.h - 4); }
+  if (o.ly) { ctx.textAlign = "left"; ctx.textBaseline = "top"; ctx.fillText(o.ly, c.x + 6, c.y + 5); }
+  ctx.restore();
+  return { c, X, Y, Xi: p => o.x[0] + (p - c.x) / c.w * (o.x[1] - o.x[0]), Yi: p => o.y[0] + (c.y + c.h - p) / c.h * (o.y[1] - o.y[0]),
+    clip() { ctx.save(); ctx.beginPath(); ctx.rect(c.x, c.y, c.w, c.h); ctx.clip(); } };
+}
+const etendueX = () => { const L = A.x[1] - A.x[0]; return [A.x[0] - (A.murs[0] ? 0.07 * L : 0), A.x[1] + (A.murs[1] ? 0.07 * L : 0)]; };
+/** Colonnes de tracé: indices de grille, environ un par pixel. */
+function colonnes(R) { const n = Math.min(M.N, Math.max(300, Math.round(R.c.w * 1.3))), I = new Int32Array(n + 1); for (let i = 0; i <= n; i++) I[i] = Math.round(i * M.N / n); return I; }
+function chemin(R, I, f) { const p = new Path2D(); let lev = true; for (const i of I) { let y = f(i); if (!isFinite(y)) { if (isNaN(y)) { lev = true; continue; } } const py = Math.max(-3000, Math.min(6000, R.Y(y))); lev ? p.moveTo(R.X(M.x[i]), py) : p.lineTo(R.X(M.x[i]), py); lev = false; } return p; }
+function murs(ctx, R) {
+  [[A.murs[0], R.c.x, R.X(A.x[0])], [A.murs[1], R.X(A.x[1]), R.c.x + R.c.w]].forEach(([m, a, b], k) => {
+    if (!m) return;
+    ctx.save(); const g = ctx.createLinearGradient(a, 0, b, 0), c = "rgba(" + teinteNeon(VIOLET) + ",";
+    g.addColorStop(k ? 0 : 1, c + "0.55)"); g.addColorStop(k ? 1 : 0, c + "0.12)"); ctx.fillStyle = g; ctx.fillRect(a, R.c.y, b - a, R.c.h); ctx.restore();
+    const p = new Path2D(), x = k ? a : b; p.moveTo(x, R.c.y); p.lineTo(x, R.c.y + R.c.h); traitNeon(ctx, p, VIOLET, 2.6);
+  });
+}
+function etiquette(ctx, t, x, y, rgb, al) {
+  ctx.save(); ctx.font = "700 12.5px system-ui, sans-serif"; ctx.textAlign = al || "left"; ctx.textBaseline = "middle";
+  const w = ctx.measureText(t).width + 12, x0 = al === "right" ? x - w : x;
+  ctx.fillStyle = NEON_SOMBRE ? "rgba(6,10,30,0.8)" : "rgba(255,255,255,0.9)"; ctx.strokeStyle = "rgba(" + teinteNeon(rgb) + ",0.7)"; ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.roundRect(x0, y - 10, w, 20, 7); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = "rgb(" + teinteNeon(rgb) + ")"; ctx.textAlign = "left"; ctx.fillText(t, x0 + 6, y + 0.5); ctx.restore();
+}
+/** Plages d'indices où E < V. */
+function interdites() { const L = []; let d = -1; for (let i = 0; i <= M.N; i++) { const z = M.V[i] > A.E; if (z && d < 0) d = i; if (!z && d >= 0) { L.push([d, i]); d = -1; } } if (d >= 0) L.push([d, M.N]); return L; }
+
+const cvV = canevas(zV, (ctx, w, h) => {
+  if (!M) return; fondNuit(cvV);
+  const R = RV = repereN(ctx, { x: MG, y: 30, w: w - MG - MD, h: h - 54 }, { x: etendueX(), y: A.pl, lx: "x (" + uL() + ")" }), I = colonnes(R), c = R.c;
+  R.clip();
+  // aire sous V
+  const cV = chemin(R, I, i => M.V[i]), aire = new Path2D(cV);
+  aire.lineTo(R.X(A.x[1]), c.y + c.h + 5); aire.lineTo(R.X(A.x[0]), c.y + c.h + 5); aire.closePath();
+  const g = ctx.createLinearGradient(0, c.y, 0, c.y + c.h), cv = "rgba(" + teinteNeon(VIOLET) + ",";
+  g.addColorStop(0, cv + "0.42)"); g.addColorStop(1, cv + "0.05)"); ctx.fillStyle = g; ctx.fill(aire);
+  // zones classiquement interdites, entre E et V
+  const yE = R.Y(A.E);
+  ctx.save(); ctx.beginPath(); ctx.rect(c.x, c.y, c.w, yE - c.y); ctx.clip(); ctx.fillStyle = "rgba(" + teinteNeon(AMBRE) + "," + (NEON_SOMBRE ? 0.2 : 0.16) + ")"; ctx.fill(aire); ctx.restore();
+  // niveaux et fonctions propres
+  if (niveaux.length) {
+    let ec = Infinity; for (let n = 1; n < niveaux.length; n++) { const d = R.Y(niveaux[n - 1]) - R.Y(niveaux[n]); if (d > 6) ec = Math.min(ec, d); }
+    const amp = Math.max(9, Math.min(30, 0.44 * ec));
+    niveaux.forEach((e, n) => {
+      const y = R.Y(e), rgb = rgbNiv(n), sel = n === A.niv;
+      ctx.strokeStyle = "rgba(" + teinteNeon(rgb) + ",0.35)"; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(c.x, y); ctx.lineTo(c.x + c.w, y); ctx.stroke();
+      const p = new Path2D(); let d = -1; for (const i of I) { const z = M.V[i] <= e; if (z && d < 0) { d = i; p.moveTo(R.X(M.x[i]), y); } if (!z && d >= 0) { p.lineTo(R.X(M.x[i]), y); d = -1; } } if (d >= 0) p.lineTo(R.X(A.x[1]), y);
+      traitNeon(ctx, p, rgb, sel ? 2.2 : 1.3, sel ? 1 : 0.65);
+      if (A.surNiv && n < 14) {
+        const f = propres[n] || (propres[n] = etatPropre(e)); let mx = 1e-9; for (const i of I) mx = Math.max(mx, Math.abs(f[i]));
+        const q = new Path2D(); I.forEach((i, k) => { const yy = y - amp * f[i] / mx; k ? q.lineTo(R.X(M.x[i]), yy) : q.moveTo(R.X(M.x[i]), yy); });
+        traitNeon(ctx, q, rgb, 1.3, sel ? 1 : 0.6);
+      }
+    });
+  }
+  traitNeon(ctx, cV, VIOLET, 2.4);
+  murs(ctx, R);
+  const lE = new Path2D(); lE.moveTo(c.x, yE); lE.lineTo(c.x + c.w, yE); traitNeon(ctx, lE, OR, 2.4); pointNeon(ctx, c.x + c.w - 12, yE, 15, OR, 1);
+  ctx.restore();
+  etiquette(ctx, (A.niv >= 0 ? "E" + ind(A.niv + A.n0) : "E") + " = " + fmt(A.E, 4) + " " + uE(), c.x + c.w - 28, Math.max(c.y + 12, yE - 15), OR, "right");
+  ctx.fillStyle = TEXTE_DOUX; ctx.font = "12px system-ui, sans-serif"; ctx.textAlign = "right"; ctx.textBaseline = "middle";
+  if (w > 520) ctx.fillText(A.outilDessin ? "Dessiner le profil de V(x) avec la souris ou le doigt" : "Énergie (" + uE() + ") — faire glisser la ligne dorée", w - MD - 4, 16);
+});
+const cvT = canevas(zT, (ctx, w, h) => {
+  if (!M) return; fondNuit(cvT);
+  const log = A.logT; let lm = -3;
+  if (TE && log) { lm = Math.max(-60, Math.floor(Math.min(...TE.slice(2).map(p => p[2])) - 0.5)); lm = Math.min(lm, -2); }
+  const rx = log ? [lm, 0] : [0, 1], c = { x: 14, y: 30, w: w - 32, h: h - 54 };
+  const R = RT = repereN(ctx, c, { x: rx, y: A.pl, etX: false, etY: false, sansX: true });
+  ctx.save(); ctx.font = "11px system-ui, sans-serif"; ctx.textBaseline = "top"; ctx.fillStyle = TEXTE_DOUX; ctx.textAlign = "center";
+  const ouvre = !M.murG && !M.murD && Math.max(M.VG, M.VD) < A.pl[1];
+  if (ouvre) (log ? [lm, Math.round(lm / 2), 0] : [0, 0.5, 1]).forEach(v => { ctx.strokeStyle = cl("rgba(143,162,208,0.13)"); ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(R.X(v), c.y); ctx.lineTo(R.X(v), c.y + c.h); ctx.stroke(); ctx.fillText(log ? (v ? "10" + exposant(v) : "1") : fmt(v), R.X(v), c.y + c.h + 5); });
+  ctx.restore();
+  R.clip();
+  const bG = M.murG ? Infinity : M.VG, bD = M.murD ? Infinity : M.VD, b1 = Math.min(bG, bD), b2 = Math.max(bG, bD), Yb = y => Math.max(c.y - 2, Math.min(c.y + c.h + 2, R.Y(y)));
+  // E < min(V au bord): signe de la divergence, bandes entre les niveaux
+  const bornes = [A.pl[0]].concat(niveaux, [Math.min(b1, A.pl[1])]);
+  if (b1 > A.pl[0] && niveaux.length < 60) for (let k = 0; k < bornes.length - 1; k++) {
+    const y1 = Yb(bornes[k]), y2 = Yb(bornes[k + 1]); if (bornes[k + 1] < bornes[k]) continue;
+    ctx.fillStyle = "rgba(" + teinteNeon(k % 2 ? CYAN : ROUGE) + "," + (NEON_SOMBRE ? 0.24 : 0.18) + ")"; ctx.fillRect(c.x, y2, c.w, y1 - y2);
+    if (y1 - y2 > 15) { ctx.fillStyle = "rgb(" + teinteNeon(k % 2 ? CYAN : ROUGE) + ")"; ctx.font = "600 11.5px system-ui, sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText("φ → " + (k % 2 ? "−∞" : "+∞"), c.x + c.w / 2, (y1 + y2) / 2); }
+  }
+  niveaux.forEach((e, n) => { const p = new Path2D(); p.moveTo(c.x, R.Y(e)); p.lineTo(c.x + c.w, R.Y(e)); traitNeon(ctx, p, rgbNiv(n), n === A.niv ? 2.4 : 1.6); });
+  if (b2 > b1 && b1 < A.pl[1]) {
+    const y1 = Yb(b1), y2 = Yb(b2); ctx.fillStyle = "rgba(" + teinteNeon("255,70,225") + ",0.14)"; ctx.fillRect(c.x, y2, c.w, y1 - y2);
+    if (y1 - y2 > 18) { ctx.fillStyle = "rgb(" + teinteNeon("255,70,225") + ")"; ctx.font = "600 12px system-ui, sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText("R = 1", c.x + c.w / 2, (y1 + y2) / 2); }
+  }
+  if (TE) {
+    const p = new Path2D(), f = q => log ? Math.max(lm - 1, q[2]) : q[1]; TE.forEach((q, i) => i ? p.lineTo(R.X(f(q)), R.Y(q[0])) : p.moveTo(R.X(f(q)), R.Y(q[0])));
+    const a = new Path2D(p); a.lineTo(R.X(rx[0]), R.Y(TE[TE.length - 1][0])); a.lineTo(R.X(rx[0]), R.Y(TE[0][0])); a.closePath();
+    const g = ctx.createLinearGradient(c.x, 0, c.x + c.w, 0); g.addColorStop(0, "rgba(25,200,255,0.05)"); g.addColorStop(1, "rgba(60,255,158,0.34)"); ctx.fillStyle = g; ctx.fill(a);
+    traitNeon(ctx, p, "60,255,170", 2);
+  }
+  const yE = R.Y(A.E), l = new Path2D(); l.moveTo(c.x, yE); l.lineTo(c.x + c.w, yE); traitNeon(ctx, l, OR, 1.6, 0.8);
+  if (sol && sol.type === "diff") pointNeon(ctx, R.X(log ? Math.max(lm, sol.lT) : sol.T), yE, 17, OR, 1);
+  ctx.restore();
+  if (TE) { ctx.fillStyle = "rgb(" + teinteNeon("60,255,170") + ")"; ctx.font = "700 12.5px system-ui, sans-serif"; ctx.textAlign = "right"; ctx.textBaseline = "middle"; ctx.fillText("T(E)", w - 20, 16); }
+});
+const cvP = canevas(zP, (ctx, w, h) => {
+  if (!M || !sol) return; fondNuit(cvP);
+  const div = sol.type === "div", c = { x: MG, y: 30, w: w - MG - MD, h: h - 54 }, m = sol.max, d2 = i => sol.re[i] ** 2 + (sol.im ? sol.im[i] ** 2 : 0);
+  const vue = A.vue, ua = sol.type === "lie";
+  let ry = vue === "psi" ? [-1.2 * m, 1.2 * m] : [0, 1.15 * m * m];
+  if (div) ry = vue === "psi" ? [-2.2, 2.2] : [0, 3];
+  if (vue === "log") {
+    let mn = Infinity; for (let i = 1; i < M.N; i += 7) { const v = d2(i); if (v > 0) mn = Math.min(mn, v); }
+    const ht = Math.ceil(Math.log10(div ? 10 : m * m) + 0.2); ry = [Math.max(ht - 60, Math.min(ht - 3, Math.floor(Math.log10(mn)))), ht];
+  }
+  const nom = vue === "psi" ? (div ? "φ(x)" : "ψ(x, t)") : "|ψ|²", un = ua ? (vue === "psi" ? " (" + uL() + "⁻¹ᐟ²)" : " (" + uL() + "⁻¹)") : div ? " (unité arbitraire)" : " (amplitude incidente: 1)";
+  const R = repereN(ctx, c, { x: etendueX(), y: ry, logY: vue === "log", lx: "x (" + uL() + ")" }), I = colonnes(R);
+  R.clip();
+  ctx.fillStyle = "rgba(" + teinteNeon(AMBRE) + "," + (NEON_SOMBRE ? 0.09 : 0.1) + ")";
+  interdites().forEach(([a, b]) => ctx.fillRect(R.X(M.x[a]), c.y, R.X(M.x[b]) - R.X(M.x[a]), c.h));
+  const y0 = vue === "log" ? c.y + c.h : R.Y(0);
+  if (vue === "psi") { ctx.strokeStyle = cl("rgba(170,190,240,0.5)"); ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(c.x, y0); ctx.lineTo(c.x + c.w, y0); ctx.stroke(); }
+  if (div) {
+    const coul = sol.signe > 0 ? ROUGE : CYAN, F = vue === "psi" ? i => sol.re[i] : vue === "dens" ? d2 : i => Math.log10(d2(i) + 1e-300);
+    const p = chemin(R, I, F), a = new Path2D(p); a.lineTo(R.X(A.x[1]), y0); a.lineTo(R.X(A.x[0]), y0); a.closePath();
+    ctx.fillStyle = "rgba(" + teinteNeon(coul) + ",0.13)"; ctx.fill(a); traitNeon(ctx, p, coul, 2.4);
+  } else {
+    const ph = A.E * A.t / HB, C = Math.cos(ph), S = -Math.sin(ph);
+    const re = i => sol.re[i] * C - (sol.im ? sol.im[i] * S : 0), im = i => sol.re[i] * S + (sol.im ? sol.im[i] * C : 0);
+    const F = vue === "psi" ? i => Math.sqrt(d2(i)) : vue === "dens" ? d2 : i => Math.log10(d2(i) + 1e-300);
+    if (vue !== "psi" || A.phase) {
+      ctx.save(); const al = NEON_SOMBRE ? 0.5 : 0.55;
+      for (let k = 0; k < I.length - 1; k++) {
+        const i = I[k], x1 = Math.round(R.X(M.x[i])), x2 = Math.round(R.X(M.x[I[k + 1]])), y = Math.max(c.y, R.Y(F(i)));
+        if (x2 <= x1) continue;
+        ctx.fillStyle = "hsla(" + (Math.atan2(im(i), re(i)) * 180 / Math.PI + 360).toFixed(0) + ",100%," + (NEON_SOMBRE ? 55 : 58) + "%," + al + ")"; ctx.fillRect(x1, y, x2 - x1, y0 - y);
+      }
+      ctx.restore();
+    }
+    if (vue === "psi") {
+      if (A.im) traitNeon(ctx, chemin(R, I, im), CYAN, 1.8);
+      if (A.re) traitNeon(ctx, chemin(R, I, re), ROUGE, 1.8);
+      if (A.mod) { traitNeon(ctx, chemin(R, I, F), "255,220,120", 2); }
+    } else traitNeon(ctx, chemin(R, I, F), "255,220,120", 2.2);
+  }
+  murs(ctx, R);
+  ctx.restore();
+  ctx.save(); ctx.font = "12px system-ui, sans-serif"; ctx.textBaseline = "middle"; ctx.textAlign = "right"; ctx.fillStyle = TEXTE_DOUX;
+  ctx.fillText((w > 520 ? nom + un : nom) + (div ? "" : "     t = " + fmt(A.unite === "nm" ? A.t : A.t, 3) + (A.unite === "nm" ? " fs" : "×10⁻²¹ s")), w - MD - 4, 16); ctx.restore();
+  if (div && sol.permis) etiquette(ctx, "Solution non normalisable: φ → " + (sol.signe > 0 ? "+∞" : "−∞"), c.x + 10, c.y + 16, sol.signe > 0 ? ROUGE : CYAN);
+  if (sol.type === "diff") {
+    const g = sol.s > 0, y = c.y + c.h - 16, xg = c.x + 12, xd = c.x + c.w - 12;
+    etiquette(ctx, g ? "incidente + réfléchie" : "transmise ←", xg, y, g ? "255,120,160" : "60,255,170"); etiquette(ctx, g ? "→ transmise" : "incidente + réfléchie", xd - (g ? 0 : 0), y - (g ? 22 : 22), g ? "60,255,170" : "255,120,160", "right");
+  }
+});
+[cvV, cvT, cvP].forEach(o => neonInscrire({ ctx: o.ctx, dessiner: () => o.redessiner() }));
+neonSurChangement(() => majResultats());
+
+// ---- souris et doigt
+let glisse = null;
+function surV(e) {
+  const [px, py] = cvV.pos(e), R = RV; if (!R) return;
+  if (A.outilDessin) {
+    const [a, b] = A.dx, v = A.dessin, i = Math.max(0, Math.min(ND, Math.round((R.Xi(px) - a) / (b - a) * ND))), y = Math.max(A.pl[0], Math.min(A.pl[1], R.Yi(py)));
+    const [j, z] = glisse.av || [i, y], n = Math.max(1, Math.abs(i - j)), sg = Math.sign(i - j);
+    for (let k = 0; k <= n; k++) v[j + sg * k] = z + (y - z) * (n ? k / n : 1);
+    if (i === j) v[i] = y;
+    glisse.av = [i, y]; planifier();
+  } else fixerE(R.Yi(py), A.aimant, 5 * (A.pl[1] - A.pl[0]) / R.c.h);
+}
+cvV.cv.style.cursor = "ns-resize"; cvT.cv.style.cursor = "ns-resize";
+cvV.cv.addEventListener("pointerdown", e => { glisse = { z: "V", av: null }; cvV.cv.setPointerCapture(e.pointerId); surV(e); });
+cvV.cv.addEventListener("pointermove", e => { if (glisse && glisse.z === "V") surV(e); });
+const surT = e => { if (RT) fixerE(RT.Yi(cvT.pos(e)[1]), A.aimant, 5 * (A.pl[1] - A.pl[0]) / RT.c.h); };
+cvT.cv.addEventListener("pointerdown", e => { glisse = { z: "T" }; cvT.cv.setPointerCapture(e.pointerId); surT(e); });
+cvT.cv.addEventListener("pointermove", e => { if (glisse && glisse.z === "T") surT(e); });
+["pointerup", "pointercancel"].forEach(t => window.addEventListener(t, () => { glisse = null; }));
+window.addEventListener("keydown", e => {
+  if (e.target !== document.body) return;
+  if (e.key === "ArrowUp" || e.key === "ArrowDown") { e.preventDefault(); fixerE(A.E + (e.key === "ArrowUp" ? 1 : -1) * (e.shiftKey ? 0.01 : 0.001) * (A.pl[1] - A.pl[0]), false); }
+  if (e.key === " ") { e.preventDefault(); bP.click(); }
+});
+
+// =================================================================== programme Python
+function majPython() { if (dPy.open) pre.textContent = programmePython(); }
+function programmePython() {
+  const n = v => String(+(+v).toPrecision(12)), [a, b] = A.x, L = [];
+  const lies = sol.type === "lie" || sol.type === "div", inverse = !lies && sol.s < 0;
+  const N = Math.min(8000, Math.max(2000, Math.ceil(M.N / 2)));
+  L.push("import numpy as np", "import matplotlib.pyplot as plt", "", "# Équation de Schrödinger stationnaire 1D, méthode de Numerov",
+    "# Énergies en " + uE() + ", longueurs en " + uL(), "C = " + n(M.c) + "      # hbar**2/(2*m)", "");
+  if (A.src === "dessin") {
+    const xs = [], vs = []; for (let i = 0; i <= ND; i += 5) { xs.push(+(A.dx[0] + (A.dx[1] - A.dx[0]) * i / ND).toPrecision(5)); vs.push(+A.dessin[i].toPrecision(4)); }
+    L.push("# Potentiel dessiné: interpolation linéaire", "xd = [" + xs.join(", ") + "]", "Vd = [" + vs.join(", ") + "]", "", "def V(x):", "    return np.interp(x, xd, Vd)");
+  } else {
+    for (const k in A.p) L.push(nomPy(k) + " = " + n(A.p[k]));
+    L.push("", "def V(x):", "    return " + enPython(A.arbre).replace(/^\((.*)\)$/, (t, u) => { let p = 0; for (const c of u) { if (c === "(") p++; if (c === ")" && --p < 0) return t; } return u; }) + " + 0*x");
+  }
+  L.push("", "N = " + N, "x = np.linspace(" + n(a) + ", " + n(b) + ", N + 1)", "h = x[1] - x[0]", "Vx = V(x)");
+  if (inverse) L.push("Vx = Vx[::-1]     # onde venant de la droite: on retourne l'axe");
+  L.push("", "def numerov(E, psi0, psi1, Vx):", '    """Intègre psi\'\' = -(E - Vx)/C*psi à partir des deux premières valeurs"""', "    g = h**2*(E - Vx)/(12*C)",
+    "    psi = [psi0, psi1]", "    for i in range(1, N):", "        psi.append((2*(1 - 5*g[i])*psi[i] - (1 + g[i-1])*psi[i-1])/(1 + g[i+1]))", "    return np.array(psi)", "");
+  if (lies) {
+    const nb = Math.min(8, niveaux.length);
+    L.push("def zeros(E):", '    """Nombre de changements de signe de psi = nombre de niveaux sous E"""', "    psi = numerov(E, 0, 1e-6, Vx)", "    return np.sum(psi[1:-1]*psi[2:] < 0)", "",
+      "def niveau(n, Emin, Emax):", '    """Niveau numéro n (n = 0, 1, 2...) par dichotomie"""', "    while Emax - Emin > 1e-12*max(1, abs(Emax)):", "        E = (Emin + Emax)/2", "        if E == Emin or E == Emax:", "            break",
+      "        if zeros(E) > n:", "            Emax = E", "        else:", "            Emin = E", "    return (Emin + Emax)/2", "");
+    if (!nb) L.push("E = " + n(A.E) + "      # aucun niveau dans la fenêtre: solution divergente", "psi = numerov(E, 0, 1e-6, Vx)", "plt.plot(x, psi/np.max(np.abs(psi)))");
+    else L.push("plt.plot(x, Vx, 'k')", "for n in range(" + nb + "):", "    E = niveau(n, np.min(Vx), " + n(Elie()) + ")", "    print('E', n + " + A.n0 + ", ' = ', E, ' " + uE() + "', sep='')", "    psi = numerov(E, 0, 1e-6, Vx)",
+      "    # l'erreur d'arrondi finit par diverger: on coupe après le dernier point tournant", "    i = np.max(np.where(Vx < E))", "    if i < N - 1:", "        j = i + np.argmin(np.abs(psi[i:]))", "        psi[j:] = 0",
+      "    psi = psi/np.sqrt(np.sum(psi**2)*h)", "    plt.plot(x, E + " + n((A.pl[1] - A.pl[0]) * 0.05) + "*psi/np.max(np.abs(psi)))", "    plt.axhline(E, lw=0.5)", "plt.ylim(" + n(A.pl[0]) + ", " + n(A.pl[1]) + ")");
+    L.push("plt.xlabel('x (" + uL() + ")')", "plt.ylabel('Énergie (" + uE() + ")')", "plt.show()");
+  } else {
+    const mur = sol.s > 0 ? M.murD : M.murG;
+    L.push("def diffusion(E):", '    """Onde incidente venant de la gauche: renvoie R, T et psi"""', "    k1 = np.sqrt((E - Vx[0])/C)");
+    if (mur) L.push("    k2 = 0", "    # mur infini: psi = 0 au bord, puis on remonte vers l'entrée", "    psi = numerov(E, 0, 1e-6 + 0j, Vx[::-1])[::-1]");
+    else L.push("    k2 = np.sqrt(complex((E - Vx[-1])/C))      # imaginaire pur si E < V", "    # on part de l'onde transmise (amplitude 1) et on remonte vers l'entrée", "    psi = numerov(E, 1, np.exp(-1j*k2*h), Vx[::-1])[::-1]");
+    L.push("    # au bord gauche: psi = A*exp(i*k1*x) + B*exp(-i*k1*x)", "    A = (psi[1] - psi[0]*np.exp(-1j*k1*h))/(2j*np.sin(k1*h))", "    B = psi[0] - A", "    return abs(B/A)**2, np.real(k2)/k1/abs(A)**2, psi/A", "",
+      "E = " + n(A.E), "R, T, psi = diffusion(E)", "print('R =', R, ' T =', T, ' R + T =', R + T)", "");
+    if (inverse) L.push("psi = psi[::-1]     # on revient à l'axe de départ", "");
+    L.push("plt.plot(x, np.real(psi), 'r', label='partie réelle')", "plt.plot(x, np.imag(psi), 'c', label='partie imaginaire')", "plt.plot(x, np.abs(psi), 'k', label='module')", "plt.xlabel('x (" + uL() + ")')", "plt.legend()", "plt.show()");
+  }
+  return L.join("\n") + "\n";
+}
+
+// =================================================================== démarrage
+finDessin(); majVue(); charger("barriere");
+let avant = performance.now();
+(function boucle(t) {
+  const dt = Math.min(0.05, (t - avant) / 1000) || 0; avant = t;
+  // durée de référence: une énergie égale à la hauteur de la fenêtre fait environ un tour par seconde
+  if (A.marche && sol && sol.type !== "div" && !document.hidden) { A.t += dt * A.vit * 2 * Math.PI * HB / (A.pl[1] - A.pl[0]) * 1.1; if (A.vue === "psi" || A.vue === "dens" || A.vue === "log") cvP.redessiner(); }
+  requestAnimationFrame(boucle);
+})(avant);
+</script>
+<script src="mobile.js"></script>
+</body>
+</html>
