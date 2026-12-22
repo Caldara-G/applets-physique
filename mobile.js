@@ -4,6 +4,8 @@
    - Applets graphiques + panneau (#app, #principal, #panneau): un graphique à la fois
      (onglets), réglages dans un tiroir en bas (portrait) ou à droite (paysage).
    - Autres pages: éléments [data-mt-vue] en onglets, [data-mt-tiroir] dans le tiroir.
+   - Visite guidée (#visite, #carteVisite): le cadre d'explication quitte le graphique et prend
+     la place du tiroir (dessous en portrait, à droite en paysage), pour ne rien cacher.
    - Cibles tactiles agrandies, pincement à deux doigts sur un graphique = molette (zoom). */
 (function () {
   "use strict";
@@ -80,6 +82,31 @@
     "  .mt-poignee .mt-fl::before{content:'\\25B8'}",
     "  body.mt-ferme .mt-poignee .mt-fl::before{content:'\\25C2'}",
     "}",
+
+    /* bandeau de mesures compact, pour dégager le graphique */
+    "body.mode-tel.mt-applet #hud{left:6px;top:6px;padding:3px 7px;font-size:11px;line-height:1.35;max-width:calc(100% - 12px)}",
+    "body.mode-tel.mt-applet #hud .grand{font-size:13px}",
+
+    /* visite guidée: cadre placé à côté du graphique; hauteur fixe pour que celui-ci ne change pas à chaque étape */
+    "body.mode-tel .mt-visite{position:relative !important;left:auto !important;right:auto !important;top:auto !important;bottom:auto !important;",
+    "  transform:none !important;display:flex !important;flex-direction:column;flex:none;width:auto !important;max-width:none !important;",
+    "  height:36vh;height:36dvh;margin:0 4px 4px;padding:8px 12px !important}",
+    "body.mode-tel .mt-visite.mini{height:auto}",
+    "body.mode-tel:not(.mt-ferme) .mt-visite{display:none !important}",
+    "body.mode-tel .mt-visite>*{flex:none}",
+    "body.mode-tel .mt-visite h3{padding-right:34px}",
+    "body.mode-tel .mt-visite>.corps,body.mode-tel .mt-visite>h4+div{flex:1 1 0;min-height:0;overflow-y:auto;",
+    "  -webkit-overflow-scrolling:touch;overscroll-behavior:contain}",
+    "body.mode-tel .mt-visite button{min-height:34px;white-space:nowrap}",
+    "body.mode-tel .mt-visite .reduire{min-height:28px;min-width:32px}",
+    "body.mode-tel #visite.mt-visite .barre span{order:1;flex:1 1 60px;text-align:right}",
+    "body.mode-tel #visite.mt-visite #vTout,body.mode-tel #visite.mt-visite .barre button:nth-of-type(3){order:2;flex:1 1 auto}",
+    "body.mode-tel #visite.mt-visite .barre button:nth-of-type(4){order:3;flex:1 1 auto}",
+    "@media (orientation:landscape){",
+    "  body.mode-tel .mt-visite,body.mode-tel .mt-visite.mini{height:auto;width:min(370px,46%) !important;margin:4px 4px 4px 0}",
+    "  body.mode-tel .mt-visite.mini{width:auto !important;max-width:190px !important}",
+    "}",
+    "body.mode-tel :fullscreen>#visite,body.mode-tel :fullscreen>#carteVisite{max-height:40%;overflow-y:auto;bottom:4px !important;top:auto !important}",
 
     /* pages à onglets ([data-mt-vue]) */
     "body.mode-tel.mt-ecran-on{overflow:hidden}",
@@ -164,7 +191,7 @@
   poignee.addEventListener("click", function () {
     var ferme = !body.classList.contains("mt-ferme");
     body.classList.toggle("mt-ferme", ferme);
-    ecrire(CLE_TIROIR, ferme ? "0" : "1");
+    if (!placeV) ecrire(CLE_TIROIR, ferme ? "0" : "1");
     signaler();
   });
   if (lire(CLE_TIROIR) === "0") body.classList.add("mt-ferme");
@@ -213,6 +240,41 @@
       else panneau.insertBefore(bascule, panneau.firstChild);
     };
     placerA(0);
+  }
+
+  // ------------------------------------------------------------------ visite guidée hors du graphique
+  var cadreV = null, placeV = null, tiroirAvant = false, etatV = "";
+  function placerVisite() {
+    if (!cadreV) return;
+    var visible = cadreV.style.display !== "" && cadreV.style.display !== "none";
+    var plein = doc.fullscreenElement;
+    var dehors = visible && body.classList.contains("mode-tel") && !(plein && plein.contains(placeV || cadreV));
+    if (dehors && !placeV) {
+      placeV = doc.createComment("mt-visite");
+      cadreV.parentNode.insertBefore(placeV, cadreV);
+      doc.getElementById("app").insertBefore(cadreV, poignee);
+      cadreV.classList.add("mt-visite");
+      tiroirAvant = body.classList.contains("mt-ferme");
+      body.classList.add("mt-ferme");
+    } else if (!dehors && placeV) {
+      cadreV.classList.remove("mt-visite");
+      placeV.parentNode.replaceChild(cadreV, placeV);
+      placeV = null;
+      body.classList.toggle("mt-ferme", tiroirAvant);
+    }
+    var etat = dehors + "|" + cadreV.classList.contains("mini");
+    if (etat !== etatV) { etatV = etat; signaler(); }
+  }
+  if (applet) {
+    var suivreVisite = function (essai) {  // le cadre peut être créé par le script de l'applet
+      cadreV = doc.getElementById("visite") || doc.getElementById("carteVisite");
+      if (cadreV) {
+        new MutationObserver(placerVisite).observe(cadreV, { attributes: true, attributeFilter: ["style", "class"] });
+        doc.addEventListener("fullscreenchange", placerVisite);
+        placerVisite();
+      } else if (essai < 100) setTimeout(function () { suivreVisite(essai + 1); }, 100);
+    };
+    suivreVisite(0);
   }
 
   // ------------------------------------------------------------------ pages à onglets
@@ -290,6 +352,7 @@
     body.classList.toggle("mode-tel", v);
     bascule.setAttribute("aria-checked", v ? "true" : "false");
     if (vues.length) { if (v) entrerEcran(); else sortirEcran(); }
+    placerVisite();
     signaler();
   }
 

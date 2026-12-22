@@ -155,6 +155,8 @@ function Cadre(titre, nomCourt) {
     let tPrec = performance.now();
     function boucle(t) {
       const dt = Math.min((t - tPrec) / 1000, 0.05); tPrec = t;
+      // zone pas encore mise en page (téléphone, au chargement): dessiner ici provoquerait des tailles négatives
+      if (C.W <= 50 || C.H <= 50) { requestAnimationFrame(boucle); return; }
       if (C.lecture && pas) pas(dt * C.vitesse, dt);
       dessiner(dt);
       requestAnimationFrame(boucle);
