@@ -797,7 +797,7 @@ function exoGalvanique() {
       { enonce: "Intensité totale d'oxydation du zinc (en µA).", type: "num", rep: j * (SZn + SFe), unite: "µA", indice: "Le zinc fournit le courant cathodique des deux surfaces.",
         solution: `I = j<sub>D</sub>(S<sub>Zn</sub> + S<sub>Fe</sub>) = ${j} × ${SZn + SFe} = ${j * (SZn + SFe)} µA.` },
       { enonce: "Par quel facteur la corrosion du zinc est-elle multipliée par rapport au zinc seul?", type: "num", rep: fac, tol: 0.02, solution: `(S<sub>Zn</sub> + S<sub>Fe</sub>)/S<sub>Zn</sub> = ${fmt(fac, 2)}.` },
-      { enonce: "Pour assembler deux tôles d'acier, quelles vis éviter?", type: "choix", options: ["des vis en zinc ou galvanisées", "des vis en cuivre (petite anode = acier autour?)", "des vis en acier inoxydable de grande surface?"], rep: 0,
+      { enonce: "Pour assembler deux tôles d'acier, quelles vis éviter?", type: "choix", options: ["des vis en zinc ou galvanisées", "des vis en cuivre", "des vis en acier inoxydable"], rep: 0,
         solution: "Des vis en zinc seraient de petites anodes reliées à une grande cathode d'acier: elles seraient détruites très vite. (Des vis plus nobles sont de petites cathodes: risque faible.)" },
     ] };
 }

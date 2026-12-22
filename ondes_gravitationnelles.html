@@ -379,7 +379,7 @@ const ETAPES = [
   { t: "Deux étoiles à neutrons", sys: "gw170817", a0: 14, L: 260, obs: "plan", d: 14, a: u => { if (u === 0) setTimeout(jouer, 300); },
     x: "<b>GW170817</b> (17 août 2017): deux étoiles à neutrons, plus légères, spiralent beaucoup plus longtemps (une centaine de secondes dans la bande de LIGO) et atteignent des fréquences plus élevées. Au contact, la matière éjectée forme une <b>kilonova</b>, observée aussi par les télescopes: une partie de l'or de l'Univers vient de ces collisions." },
   { t: "Comment détecter une telle onde?", sys: "gw150914", a0: 12, L: 300, obs: "plan", d: 12,
-    x: "Sur Terre, à plus d'un milliard d'années-lumière, la déformation relative ne vaut que <b>h ≈ 10<sup>−21</sup></b>: un bras de 4 km varie de 4·10<sup>−18</sup> m, mille fois moins que la taille d'un proton! LIGO et Virgo mesurent cette variation avec des <b>interféromètres de Michelson</b> géants: chaque bras est perpendiculaire à l'autre, l'un s'allonge quand l'autre raccourcit." },
+    x: "Sur Terre, à plus d'un milliard d'années-lumière, la déformation relative ne vaut que <b>h ≈ 10<sup>−21</sup></b>: un bras de 4 km varie de 4·10<sup>−18</sup> m, plusieurs centaines de fois moins que la taille d'un proton! LIGO et Virgo mesurent cette variation avec des <b>interféromètres de Michelson</b> géants: chaque bras est perpendiculaire à l'autre, l'un s'allonge quand l'autre raccourcit." },
 ];
 function appliquer(e) {
   if (e.sys || e.a0) {
@@ -424,9 +424,9 @@ q("Pourquoi une fréquence double?",
 q("Ordres de grandeur",
   "L'amplitude reçue à la distance D vaut environ <span class='f'>h ≈ 4 (Gℳ)<sup>5/3</sup>(πf)<sup>2/3</sup>/(c⁴D)</span>. Pour GW150914 (D ≈ 410 Mpc ≈ 1,3 milliard d'années-lumière): h ≈ 10<sup>−21</sup>. " +
   "Pendant les derniers millièmes de seconde, la puissance rayonnée a atteint 3,6·10<sup>49</sup> W, plus que toutes les étoiles de l'Univers observable réunies. " +
-  "Un système comme Terre–Soleil rayonne aussi, mais seulement 200 W: il lui faudrait 10<sup>23</sup> fois l'âge de l'Univers pour s'effondrer.");
+  "Un système comme Terre–Soleil rayonne aussi, mais seulement 200 W: il lui faudrait environ 10<sup>23</sup> ans pour s'effondrer, soit près de 10<sup>13</sup> fois l'âge de l'Univers.");
 q("Le détecteur: un interféromètre de Michelson",
-  "Une onde de polarisation + arrivant perpendiculairement au plan du détecteur allonge un bras de ΔL = hL/2 pendant que l'autre raccourcit d'autant: la différence de marche entre les deux bras varie de hL. " +
+  "Une onde de polarisation + arrivant perpendiculairement au plan du détecteur allonge un bras de ΔL = hL/2 pendant que l'autre raccourcit d'autant: la différence de longueur entre les deux bras varie de hL (soit 2hL pour la différence de marche, à chaque aller-retour). " +
   "LIGO (bras de 4 km) et Virgo (3 km) replient la lumière dans des cavités Fabry-Perot (environ 300 allers-retours), avec un laser de forte puissance, des miroirs suspendus isolés des vibrations sismiques et un vide poussé: ils mesurent des variations de longueur de 10<sup>−19</sup> m.");
 q("Ce que montre la simulation",
   "Le modèle est celui du quadrupôle (newtonien) pour la phase spiralante, raccordé à une oscillation amortie pour le trou noir final: c'est l'allure du signal, pas un calcul de relativité numérique. La carte montre h₊ dans le plan de l'orbite, dont l'amplitude décroît en 1/r (option pour la compenser). " +

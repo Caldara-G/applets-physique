@@ -824,7 +824,7 @@ function dateJD(J) {
 }
 const MNOMS = { voyager2: "Voyager 2 (1977)", cassini: "Cassini-Huygens (1997)", rosetta: "Rosetta (2004)", newhorizons: "New Horizons (2006)", bepicolombo: "BepiColombo (2018)", parker: "Parker Solar Probe (2018)" };
 const MTEXTES = {
-  voyager2: "Le « grand tour »: un alignement favorable de Jupiter, Saturne, Uranus et Neptune, qui ne se produit que tous les 175 ans, a permis de les survoler toutes avec une seule sonde. Chaque survol augmente la vitesse héliocentrique: Voyager 2 quitte le système solaire.",
+  voyager2: "Le « grand tour »: un alignement favorable de Jupiter, Saturne, Uranus et Neptune, qui ne se produit que tous les 175 ans, a permis de les survoler toutes avec une seule sonde. Les survols de Jupiter, Saturne et Uranus augmentent sa vitesse héliocentrique; celui de Neptune, choisi pour passer près de Triton, la diminue un peu. Voyager 2 a largement dépassé la vitesse de libération: elle quitte le système solaire.",
   cassini: "Pour atteindre Saturne, Cassini (5,7 tonnes) était trop lourde pour un lancement direct. Elle a d'abord tourné autour du Soleil pour survoler deux fois Vénus, puis la Terre et enfin Jupiter, gagnant à chaque fois de la vitesse héliocentrique (trajectoire VVEJGA).",
   rosetta: "Rosetta a survolé trois fois la Terre et une fois Mars pour rejoindre la comète 67P/Tchourioumov-Guérassimenko, sur laquelle elle a déposé l'atterrisseur Philae en 2014.",
   newhorizons: "Lancée à très grande vitesse, New Horizons a utilisé Jupiter pour gagner environ 4 km/s et raccourcir son voyage vers Pluton de trois ans.",
@@ -1066,7 +1066,7 @@ const ETAPES = [
   { t: "Pour aller plus loin: le référentiel tournant", vue: "systeme", r: { referentiel: "tournant" }, a: u => { P.t = TRAJ.t0 + (TRAJ.t1 - TRAJ.t0) * u; }, d: 12,
     x: "Dans un référentiel qui tourne avec Jupiter autour du Soleil, Jupiter est immobile. Ce référentiel n'est pas galiléen (forces d'inertie d'entraînement et de Coriolis), et la trajectoire y prend une forme surprenante. C'est dans ce référentiel qu'apparaissent les points de Lagrange." },
   { t: "Voyager 2: le grand tour", vue: "missions", r: { mission: "voyager2" }, a: u => { chargerMission(); const p = MS.pts; MS.jd = p[0][0] + (p[p.length - 1][0] - p[0][0]) * u; }, d: 16,
-    x: "Lancée en 1977, Voyager 2 a profité d'un alignement rare des quatre planètes géantes. Chaque survol (Jupiter, Saturne, Uranus, Neptune) relance sa vitesse héliocentrique: voir les sauts du graphique du bas. Elle quitte aujourd'hui le système solaire." },
+    x: "Lancée en 1977, Voyager 2 a profité d'un alignement rare des quatre planètes géantes. Les survols de Jupiter, Saturne et Uranus relancent sa vitesse héliocentrique: voir les sauts du graphique du bas. Celui de Neptune, choisi pour passer près de Triton, la freine un peu. Elle quitte aujourd'hui le système solaire." },
   { t: "Cassini: Vénus, Vénus, Terre, Jupiter", vue: "missions", r: { mission: "cassini" }, a: u => { chargerMission(); const p = MS.pts; MS.jd = p[0][0] + (p[p.length - 1][0] - p[0][0]) * u; }, d: 16,
     x: "Trop lourde pour un lancement direct vers Saturne, Cassini a d'abord tourné autour du Soleil pour survoler deux fois Vénus, puis la Terre et Jupiter. Quatre assistances gravitationnelles pour atteindre Saturne en 2004." },
   { t: "BepiColombo: freiner pour atteindre Mercure", vue: "missions", r: { mission: "bepicolombo" }, a: u => { chargerMission(); const p = MS.pts; MS.jd = p[0][0] + (p[p.length - 1][0] - p[0][0]) * u; }, d: 20,

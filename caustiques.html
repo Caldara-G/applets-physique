@@ -205,7 +205,7 @@ C.curseur(s2, "Nombre de rayons", P, "nRayons", 50, 1500, 50, v => v);
 C.curseur(s2, "Nombre de réflexions", P, "reflexions", 1, 3, 1, v => v);
 C.caseC(s2, "Courbe théorique (après une réflexion)", P, "theorie");
 const s3 = C.section("Ce qu'on observe");
-const tP = C.texte(s3, "La surface ondulée agit comme une multitude de lentilles convergentes (creux) et divergentes (bosses). Au fond, la lumière se concentre sur des lignes brillantes: les <b>caustiques</b>, enveloppes des rayons réfractés. Plus l'eau est profonde, plus les rayons ont le temps de se croiser: le réseau devient plus net puis plus fin.");
+const tP = C.texte(s3, "La surface ondulée agit comme une multitude de lentilles convergentes (bosses) et divergentes (creux). Au fond, la lumière se concentre sur des lignes brillantes: les <b>caustiques</b>, enveloppes des rayons réfractés. Plus l'eau est profonde, plus les rayons ont le temps de se croiser: le réseau devient plus net puis plus fin.");
 const tT = C.texte(s3, "Les rayons réfléchis par la paroi circulaire de la tasse ne passent pas par un foyer unique (aberration de sphéricité): leur <b>enveloppe</b> est une courbe brillante avec une pointe, une néphroïde pour un Soleil lointain, une cardioïde si la source est sur le bord.");
 C.note(s3, "Une caustique est le lieu où l'éclairement est maximal: c'est l'équivalent du rayon de Descartes de l'arc-en-ciel.");
 C.temps(null, { vmin: 0.25, vmax: 3 });

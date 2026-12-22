@@ -505,7 +505,7 @@ function Etapes(parent, liste, surChange) {
    arrondi au niveau le plus proche, saturation hors plage. CNA: bloqueur d'ordre 0 (marches d'escalier), puis
    filtre passe-bas de lissage du premier ordre. Erreur de quantification uniforme sur [−q/2, q/2]:
    écart-type q/√12, rapport signal sur bruit ≈ 6,02 N + 1,76 dB pour une sinusoïde pleine échelle. */
-const etat = { N: 4, Vref: 5, A: 4, off: 0, f: 50, Fe: 1000, duree: 0.04, lissage: true, fc: 150, voir: [true, true, true], pret: false };
+const etat = { N: 4, Vref: 5, A: 4, off: 0, f: 47, Fe: 1000, duree: 0.04, lissage: true, fc: 150, voir: [true, true, true], pret: false };
 const C_X = "#1565c0", C_Q = "#c62828", C_R = "#2e7d32", C_G = "#9aa7b8";
 const q = () => 2 * etat.Vref / Math.pow(2, etat.N);
 const sig = (t) => etat.off + etat.A * Math.sin(2 * Math.PI * etat.f * t);

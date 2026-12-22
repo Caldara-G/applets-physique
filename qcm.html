@@ -1888,23 +1888,23 @@ Q("elch", "Par convention, sur une courbe courant-potentiel, le courant anodique
   ["positivement", "négativement", "nul", "en valeur absolue"],
   "Courant anodique positif, courant cathodique négatif. Un point de fonctionnement d'une électrode est un point de la courbe <i>i</i>(<i>E</i>) totale, somme des contributions des différents couples.");
 Q("elch", "Un système électrochimique est dit rapide si:",
-  ["le courant devient notable dès que le potentiel s'écarte un peu du potentiel d'équilibre (surtension quasi nulle)", "il faut une forte surtension pour obtenir un courant notable", "le courant est limité par la diffusion dès le départ", "il n'y a pas de transfert d'électrons"],
-  "Pour un système lent, il faut appliquer une surtension (de l'ordre de quelques centaines de millivolts) avant d'observer un courant notable. La rapidité dépend du couple et de la nature de l'électrode.");
+  ["le courant devient notable dès que le potentiel s'écarte un peu du potentiel d'équilibre (surpotentiel quasi nul)", "il faut un fort surpotentiel pour obtenir un courant notable", "le courant est limité par la diffusion dès le départ", "il n'y a pas de transfert d'électrons"],
+  "Pour un système lent, il faut appliquer un surpotentiel (de l'ordre de quelques centaines de millivolts) avant d'observer un courant notable. La rapidité dépend du couple et de la nature de l'électrode.");
 Q("elch", "Un palier de diffusion sur une courbe courant-potentiel apparaît lorsque:",
   ["le courant est limité par l'apport, par diffusion, de l'espèce électroactive jusqu'à l'électrode", "le solvant s'oxyde", "le système est lent", "la solution est très concentrée en toutes les espèces"],
   "Le courant limite est proportionnel à la concentration de l'espèce en solution (principe des dosages ampérométriques). Il n'y a pas de palier pour le solvant ni pour un métal de l'électrode, qui sont disponibles en grande quantité.");
 Q("elch", "Le « mur du solvant » sur une courbe courant-potentiel correspond:",
   ["à l'oxydation ou à la réduction du solvant (pour l'eau: dégagement de O<sub>2</sub> ou de H<sub>2</sub>), qui borne le domaine d'électroactivité", "à un palier de diffusion", "à la passivation de l'électrode", "à l'oxydation des ions spectateurs"],
   "Le solvant étant en très grand excès, le courant croît sans limite. Les espèces dont les vagues se situent au-delà de ces murs ne peuvent pas être étudiées dans ce solvant.");
-QX("elch", "La surtension cathodique du couple H<sup>+</sup>/H<sub>2</sub> est particulièrement grande sur une électrode de:",
-  ["mercure (ou de plomb, de zinc)", "platine platiné", "platine poli", "aucune: elle ne dépend pas de l'électrode"],
+QX("elch", "Le surpotentiel cathodique du couple H<sup>+</sup>/H<sub>2</sub> est particulièrement grand sur une électrode de:",
+  ["mercure (ou de plomb, de zinc)", "platine platiné", "platine poli", "aucune: il ne dépend pas de l'électrode"],
   "Ce blocage cinétique explique qu'on puisse réduire en solution aqueuse acide des ions comme Zn<sup>2+</sup> (électrozingage) alors que la thermodynamique prévoirait plutôt la réduction de l'eau.");
 Q("elch", "L'électrolyse est une transformation:",
   ["forcée par un générateur extérieur, qui réalise la réaction inverse de la réaction spontanée", "spontanée", "qui produit de l'énergie électrique", "qui ne nécessite aucune tension"],
-  "Le générateur doit imposer une tension supérieure à la différence des potentiels d'équilibre, augmentée des surtensions et de la chute ohmique. Exemples: production de l'aluminium, du dichlore, du zinc.");
-Q("elch", "La tension minimale à appliquer pour réaliser une électrolyse est:",
-  ["la différence des potentiels d'équilibre augmentée des surtensions anodique et cathodique (et de la chute ohmique)", "la différence des potentiels standard", "nulle", "égale à la f.é.m. de la pile correspondante diminuée des surtensions"],
-  "<i>U</i> = <i>E</i><sub>a</sub> − <i>E</i><sub>c</sub> + <i>η</i><sub>a</sub> + |<i>η</i><sub>c</sub>| + <i>RI</i>. Dans une pile qui débite, au contraire, les surtensions et la résistance diminuent la tension disponible.");
+  "Le générateur doit imposer une tension supérieure à la différence des potentiels d'équilibre, augmentée des surpotentiels et de la chute ohmique. Exemples: production de l'aluminium, du dichlore, du zinc.");
+Q("elch", "La tension à appliquer pour qu'une électrolyse se fasse avec un courant notable est:",
+  ["la différence des potentiels d'équilibre augmentée des surpotentiels anodique et cathodique (et de la chute ohmique)", "la différence des potentiels standard", "nulle", "égale à la f.é.m. de la pile correspondante diminuée des surpotentiels"],
+  "<i>U</i> = <i>E</i><sub>a</sub> − <i>E</i><sub>c</sub> + <i>η</i><sub>a</sub> + |<i>η</i><sub>c</sub>| + <i>RI</i>. Dans une pile qui débite, au contraire, les surpotentiels et la résistance diminuent la tension disponible.");
 Q("elch", "La quantité d'électricité nécessaire pour déposer une mole de zinc par électrolyse d'une solution de Zn<sup>2+</sup> vaut:",
   ["2ℱ ≈ 1,9 × 10<sup>5</sup> C", "ℱ ≈ 9,6 × 10<sup>4</sup> C", "1 C", "<i>e</i> = 1,6 × 10<sup>−19</sup> C"],
   "Zn<sup>2+</sup> + 2e<sup>−</sup> = Zn: deux moles d'électrons par mole de zinc. La constante de Faraday ℱ = <i>N</i><sub>A</sub><i>e</i> ≈ 96 500 C·mol<sup>−1</sup> est la charge d'une mole d'électrons.");
@@ -1940,7 +1940,7 @@ Q("elch", "Dans un accumulateur au plomb en charge:",
   "En décharge, l'accumulateur fonctionne en pile (réaction spontanée). En charge, on inverse la réaction en imposant une tension supérieure à sa f.é.m.");
 Q("elch", "Un système électrochimique lent se caractérise, sur une courbe courant-potentiel, par:",
   ["une zone de courant quasi nul de part et d'autre du potentiel d'équilibre, avant que le courant ne croisse", "une pente infinie au potentiel d'équilibre", "un palier de diffusion immédiat", "un courant indépendant du potentiel"],
-  "Le transfert d'électrons à l'électrode est lent: il faut une surtension anodique ou cathodique pour obtenir un courant notable. C'est le cas du couple O<sub>2</sub>/H<sub>2</sub>O sur la plupart des électrodes.");
+  "Le transfert d'électrons à l'électrode est lent: il faut un surpotentiel anodique ou cathodique pour obtenir un courant notable. C'est le cas du couple O<sub>2</sub>/H<sub>2</sub>O sur la plupart des électrodes.");
 Q("elch", "Pour une pile Daniell (Zn | Zn<sup>2+</sup> || Cu<sup>2+</sup> | Cu), la réaction de fonctionnement est:",
   ["Zn + Cu<sup>2+</sup> = Zn<sup>2+</sup> + Cu", "Cu + Zn<sup>2+</sup> = Cu<sup>2+</sup> + Zn", "Zn + Cu = Zn<sup>2+</sup> + Cu<sup>2+</sup>", "Zn<sup>2+</sup> + Cu<sup>2+</sup> = Zn + Cu"],
   "<i>E</i>°(Cu<sup>2+</sup>/Cu) = 0,34 V &gt; <i>E</i>°(Zn<sup>2+</sup>/Zn) = −0,76 V: le cuivre est le pôle +, le zinc est oxydé. La f.é.m. standard vaut 1,10 V.");

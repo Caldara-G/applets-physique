@@ -709,7 +709,7 @@ el("div", { class: "note", html: "Modèle: loi de Butler-Volmer avec surpotentie
 function exoFaraday() {
   const i = alea(10, 200, 5), t = alea(5, 60, 5), M = choisir([["cuivre", "Cu²⁺", 63.5, 2], ["argent", "Ag⁺", 107.9, 1], ["zinc", "Zn²⁺", 65.4, 2], ["nickel", "Ni²⁺", 58.7, 2]]);
   const q = i * 1e-3 * t * 60, v = i * 1e-3 / (M[3] * 96500), m = q / (M[3] * 96500) * M[2] * 1e3;
-  return { contexte: `Une électrode de ${M[0]} est oxydée en ${M[1]} sous une intensité constante i = ${i} mA pendant ${t} min.`,
+  return { contexte: `Une électrode ${/^[aeiouéh]/i.test(M[0]) ? "d'" : "de "}${M[0]} est oxydée en ${M[1]} sous une intensité constante i = ${i} mA pendant ${t} min.`,
     questions: [
       { enonce: "Vitesse de la réaction (en mol/s).", type: "num", rep: v, unite: "mol/s", indice: "v = i/(nF).", solution: `v = ${fmt(i * 1e-3, 3)}/(${M[3]} × 96 500) = ${sci(v)} mol/s.` },
       { enonce: "Charge échangée (en C).", type: "num", rep: q, unite: "C", solution: `Q = i Δt = ${fmt(i * 1e-3, 3)} × ${t * 60} = ${fmt(q, 1)} C.` },
