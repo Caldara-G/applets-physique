@@ -55,7 +55,7 @@ s = section(pC, "Comprendre");
 comprendre(s, "Discrétisation", "On remplace ∂T/∂t par (T<sup>n+1</sup> − T<sup>n</sup>)/Δt et ∂²T/∂x² par (T<sub>i+1</sub> − 2T<sub>i</sub> + T<sub>i−1</sub>)/Δx². La nouvelle température d'un point est une moyenne pondérée de ses voisins.");
 comprendre(s, "Condition de stabilité", "Le schéma explicite n'est stable que si <i>r</i> ≤ 1/2: au-delà, le coefficient de <i>T</i><sub>i</sub><sup>n</sup> (1 − 2<i>r</i>) devient négatif et les oscillations de courte longueur d'onde sont amplifiées à chaque pas. Essayer <i>r</i> = 0,55 avec la condition initiale aléatoire. Les schémas implicite et de Crank-Nicolson sont stables quel que soit <i>r</i>, au prix de la résolution d'un système linéaire tridiagonal à chaque pas.");
 comprendre(s, "Temps caractéristique", "La diffusion sur une longueur <i>L</i> prend un temps de l'ordre de <i>L</i>²/<i>D</i>. Un mode sinusoïdal de nombre d'onde <i>k</i> décroît en exp(−<i>Dk</i>²<i>t</i>): les détails fins disparaissent les premiers.");
-comprendre(s, "En Python", "<pre style='font-size:11px;background:#0f1720;color:#dbe7f3;padding:6px;border-radius:6px;overflow-x:auto'>for n in range(Nt):\n    Tn = T[:]\n    for i in range(1, N - 1):\n        T[i] = Tn[i] + r * (Tn[i+1] - 2*Tn[i] + Tn[i-1])</pre>");
+comprendre(s, "En Python", "<pre style='font-size:11px;background:#0f1720;color:#dbe7f3;padding:6px;border-radius:6px;overflow-x:auto'># T: liste (avec numpy: Tn = T.copy())\nfor n in range(Nt):\n    Tn = T[:]\n    for i in range(1, N - 1):\n        T[i] = Tn[i] + r * (Tn[i+1] - 2*Tn[i] + Tn[i-1])</pre>");
 
 function initCh() {
   const N = CH.N; CH.T = new Float64Array(N); CH.t = 0; CH.histo = []; CH.n = 0;

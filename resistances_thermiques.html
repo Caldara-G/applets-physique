@@ -369,11 +369,11 @@ function interfaceEtapes(titre) {
 /* Résistances thermiques: paroi multicouche en régime stationnaire, analogie électrique,
    loi de Newton aux interfaces solide-fluide, association en parallèle (paroi + vitrage). */
 
-const MAT = { "béton": 1.5, "brique": 0.8, "laine de verre": 0.04, "bois": 0.15, "verre": 1.0, "air immobile": 0.025, "polystyrène": 0.035 };
-const COULMAT = { "béton": "#b0bec5", "brique": "#d7a07a", "laine de verre": "#fff59d", "bois": "#c8a26e", "verre": "#b3e5fc", "air immobile": "#f5f5f5", "polystyrène": "#eeeeee" };
+const MAT = { "béton": 1.5, "brique": 0.8, "laine de verre": 0.04, "bois": 0.15, "plâtre": 0.25, "verre": 1.0, "air immobile": 0.025, "polystyrène": 0.035 };
+const COULMAT = { "béton": "#b0bec5", "brique": "#d7a07a", "laine de verre": "#fff59d", "bois": "#c8a26e", "plâtre": "#e8dcc8", "verre": "#b3e5fc", "air immobile": "#f5f5f5", "polystyrène": "#eeeeee" };
 const MODELES = [
   { nom: "Mur en béton", couches: [["béton", 0.20]] },
-  { nom: "Mur isolé (béton + laine de verre + plâtre)", couches: [["béton", 0.20], ["laine de verre", 0.10], ["bois", 0.013]] },
+  { nom: "Mur isolé par l'intérieur (plâtre + laine de verre + béton)", couches: [["plâtre", 0.013], ["laine de verre", 0.10], ["béton", 0.20]] },
   { nom: "Mur en brique", couches: [["brique", 0.25]] },
   { nom: "Simple vitrage", couches: [["verre", 0.004]] },
   { nom: "Double vitrage (verre, air, verre)", couches: [["verre", 0.004], ["air immobile", 0.016], ["verre", 0.004]] },
@@ -403,7 +403,7 @@ cases(sP, null, [["Paroi percée d'une fenêtre (résistances en parallèle)", f
 curseur(sP, { label: "Fraction de la surface vitrée", min: 0.05, max: 0.8, val: p.frac, pas: 0.01, dec: 2, onchange: (v) => { p.frac = v; } });
 radios(sP, "Fenêtre", ["Simple vitrage", "Double vitrage"], 0, (v, i) => { p.fen = i ? 4 : 3; });
 const res = el("div", { class: "info" }, section(panneau, "Résultats"));
-el("div", { class: "note", html: "Régime stationnaire, problème unidimensionnel: R = e/(λS) par couche, 1/(hS) par interface (loi de Newton); en série les résistances s'ajoutent, en parallèle les conductances s'ajoutent." }, panneau);
+el("div", { class: "note", html: "Régime stationnaire, problème unidimensionnel: R = e/(λS) par couche, 1/(hS) par interface (loi de Newton); en série les résistances s'ajoutent, en parallèle les conductances s'ajoutent. <b>Double vitrage</b>: la lame d'air est supposée immobile (conduction seule); en réalité, la convection et surtout le rayonnement entre les vitres augmentent nettement le flux." }, panneau);
 
 // ---------------------------------------------------------------- calcul
 function paroi(couches, ep, S) {

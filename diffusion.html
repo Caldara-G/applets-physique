@@ -678,12 +678,15 @@ function sequentielle(u) {
      - échange conducto-convectif avec l'air (nombre de Biot Bi = hL/λ):
        −λ ∂T/∂n = h (T − Ta).
    Schéma de Crank-Nicolson (inconditionnellement stable), N = 201 points.
+   Après chaque discontinuité (départ, changement de conditions aux limites), quatre pas
+   d'Euler implicite: Crank-Nicolson amortit mal les courtes longueurs d'onde.
    ====================================================================== */
 const N = 201, DX = 1 / (N - 1);
 const MATERIAUX = { "Cuivre": 1.1e-4, "Aluminium": 9.7e-5, "Acier": 1.2e-5, "Verre": 3.4e-7, "Eau": 1.4e-7, "Bois": 1.5e-7 };
 const CL = ["Température imposée", "Isolée (flux nul)", "Échange avec l'air (Biot)"];
 const etat = { init: 1, T1: 20, T2: 100, clG: 0, TG: 100, clD: 0, TD: 20, Bi: 1, Ta: 20, ailette: false, Ld: 3,
                vitesse: 0.05, pause: false, materiau: "Cuivre", Lcm: 20, cliches: true };
+let demarrage = 0;   // nombre de pas d'Euler implicite restants (amortit les discontinuités)
 let th = new Float64Array(N), t = 0, cliches = [], histoire = [], prochain = 0;
 
 function initialiser() {
@@ -697,7 +700,7 @@ function initialiser() {
     }
   }
   appliquerDirichlet(th);
-  t = 0; cliches = [th.slice()]; histoire = [th.slice()]; prochain = 0.02;
+  t = 0; cliches = [th.slice()]; histoire = [th.slice()]; prochain = 0.02; demarrage = 4;
 }
 function appliquerDirichlet(v) {
   if (etat.clG === 0) v[0] = etat.TG;
@@ -734,14 +737,16 @@ function thomas(a, d, c, r) {    // résout un système tridiagonal (a: sous, c:
   return x;
 }
 function pas(dt) {
+  const im = demarrage > 0 ? 1 : 0.5;   // poids de l'implicite: 1 = Euler implicite, 0,5 = Crank-Nicolson
+  if (demarrage > 0) demarrage--;
   const { a, d, c, b } = systeme();
   const r = new Float64Array(N), la = new Float64Array(N), ld = new Float64Array(N), lc = new Float64Array(N);
   for (let i = 0; i < N; i++) {
     let Ath = d[i] * th[i];
     if (i > 0) Ath += a[i] * th[i - 1];
     if (i < N - 1) Ath += c[i] * th[i + 1];
-    r[i] = th[i] + 0.5 * dt * Ath + dt * b[i];
-    la[i] = -0.5 * dt * a[i]; ld[i] = 1 - 0.5 * dt * d[i]; lc[i] = -0.5 * dt * c[i];
+    r[i] = th[i] + (1 - im) * dt * Ath + dt * b[i];
+    la[i] = -im * dt * a[i]; ld[i] = 1 - im * dt * d[i]; lc[i] = -im * dt * c[i];
   }
   th = thomas(la, ld, lc, r);
   appliquerDirichlet(th);
@@ -808,7 +813,7 @@ initialiser();
 const cvP = canevas(document.getElementById("z_profil"), dessinerProfil);
 const cvC = canevas(document.getElementById("z_carte"), dessinerCarte);
 const mk = (sec, cle, label, min, max, pasv, reinit) => curseur(sec, { label, min, max, val: etat[cle], pas: pasv,
-  onchange: (v) => { etat[cle] = v; if (reinit) initialiser(); else appliquerDirichlet(th); } });
+  onchange: (v) => { etat[cle] = v; if (reinit) initialiser(); else { appliquerDirichlet(th); demarrage = 4; } } });
 radios(panneau, "Température initiale", ["Uniforme (T<sub>1</sub>)", "Moitié gauche à T<sub>2</sub>, moitié droite à T<sub>1</sub>",
   "Impulsion de chaleur au centre", "Profil linéaire de T<sub>1</sub> à T<sub>2</sub>"], 1, (_, i) => { etat.init = i; initialiser(); });
 const sI = section(panneau, null);
@@ -834,15 +839,16 @@ const bPause = bouton(bb, "Pause", () => { etat.pause = !etat.pause; bPause.text
 bouton(bb, "Recommencer", initialiser);
 cases(sA, null, [["profils antérieurs", true]], (i, b) => { etat.cliches = b; });
 el("p", { class: "note", html:
-  "Le temps caractéristique de diffusion sur la longueur L est τ = L²/D: le régime permanent est " +
-  "atteint au bout de quelques dixièmes de τ. Ailette: en régime permanent, T − T<sub>a</sub> décroît " +
+  "Le temps caractéristique de diffusion sur la longueur L est τ = L²/D. Si les deux températures sont " +
+  "imposées, le régime permanent est atteint au bout de quelques dixièmes de τ; avec une extrémité isolée, il faut environ 2 τ; " +
+  "si l'échange avec l'air est lent (Bi ≪ 1), c'est lui qui fixe la durée, bien plus longue que τ. Ailette: en régime permanent, T − T<sub>a</sub> décroît " +
   "sur la longueur δ = √(λS/(hP)) (barre de section S et de périmètre P)." }, panneau);
 
 function majCL() {
   cTG.montrer(etat.clG === 0); cTD.montrer(etat.clD === 0);
   cBi.montrer(etat.clG === 2 || etat.clD === 2);
   cLd.montrer(etat.ailette);
-  appliquerDirichlet(th);
+  appliquerDirichlet(th); demarrage = 4;
 }
 majCL();
 boucle((dt) => {
@@ -851,8 +857,8 @@ boucle((dt) => {
     for (let k = 0; k < n; k++) {
       pas(duree / n); t += duree / n;
       if (t >= prochain) { cliches.push(th.slice()); if (cliches.length > 12) cliches.shift(); prochain += 0.02; }
+      if (histoire.length < 500 && t >= histoire.length * 0.01 - 1e-12) histoire.push(th.slice());
     }
-    if (histoire.length < 500 && t >= histoire.length * 0.01) histoire.push(th.slice());
   }
   dessinerProfil(cvP); dessinerCarte(cvC);
 });

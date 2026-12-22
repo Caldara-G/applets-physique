@@ -371,7 +371,8 @@ function interfaceEtapes(titre) {
    étalement en √(Dt), régime permanent. Résolution numérique par différences finies (schéma explicite). */
 
 const COUL = { T: "#c62828", j: "#e67e22", tranche: "#1565c0", env: "#7b2d8e" };
-const p = { etape: 0, tau: 0, t: 0, vitesse: 1, D: 0.002, ts: 0 };
+const p = { etape: 0, tau: 0, t: 0, vitesse: 1, D: 0.002, ts: 0, Dt: 0, attente: 0 };
+const SIGMA_MAX = 0.17;   // au-delà, le pic atteint les extrémités (T = 0 imposée): l'étalement n'est plus en √(Dt)
 
 const ETAPES = [
   { titre: "Bilan sur une tranche", texte:
@@ -387,7 +388,7 @@ const ETAPES = [
     "Lecture: là où le profil est <b>concave</b> (∂²T/∂x² &lt; 0, sommet), T diminue; là où il est <b>convexe</b>, T augmente. " +
     "Le profil s'aplatit. Équation d'ordre 1 en temps: <b>irréversible</b>." },
   { titre: "Étalement en √(Dt)", texte:
-    "Le pic s'étale: sa largeur croît comme <span style='color:" + COUL.env + "'><b>√(D t)</b></span> et non comme t (pas de propagation à vitesse constante).<br>" +
+    "Le pic s'étale: sa largeur croît comme <span style='color:" + COUL.env + "'><b>√(D t)</b></span> et non comme t (pas de propagation à vitesse constante). L'animation repart avant que le pic n'atteigne les extrémités de la barre.<br>" +
     "Analyse dimensionnelle: sur une longueur L, le temps caractéristique de diffusion est <b>τ ≈ L² / D</b>. Doubler la distance quadruple le temps." },
   { titre: "Régime permanent", texte:
     "Extrémités maintenues à T<sub>1</sub> (gauche) et T<sub>2</sub> (droite). Aux temps longs (t ≫ L²/D), ∂T/∂t = 0: ∂²T/∂x² = 0, le profil devient <b>affine</b>.<br>" +
@@ -405,7 +406,7 @@ curseur(sReg, { label: "Vitesse de l'animation", min: 0.2, max: 3, val: 1, pas: 
 const N = 161, dx = 1 / (N - 1), S0 = 0.05;
 let T = new Float64Array(N);
 function initialiser() {
-  p.ts = 0;
+  p.ts = 0; p.Dt = 0; p.attente = 0;
   for (let i = 0; i < N; i++) {
     const x = i * dx;
     T[i] = p.etape === 4 ? 0 : Math.exp(-((x - 0.5) ** 2) / (2 * S0 * S0));
@@ -419,9 +420,11 @@ function avancer(duree) {
     const h = Math.min(dtm, reste);
     for (let i = 1; i < N - 1; i++) U[i] = T[i] + p.D * h / (dx * dx) * (T[i + 1] - 2 * T[i] + T[i - 1]);
     U[0] = p.etape === 4 ? 1 : 0; U[N - 1] = 0;
-    T.set(U); reste -= h; p.ts += h;
+    T.set(U); reste -= h; p.ts += h; p.Dt += p.D * h;
   }
 }
+/** Écart-type du pic gaussien dans un milieu infini: σ² = σ₀² + 2∫D dt. */
+const largeur = () => Math.sqrt(S0 * S0 + 2 * p.Dt);
 function aller(k) { if (k < 0 || k >= ETAPES.length) return; p.etape = k; p.tau = 0; initialiser(); maj(); }
 
 // ---------------------------------------------------------------- dessin
@@ -486,7 +489,7 @@ function dessiner() {
   }
   // étape 4: largeur
   if (e === 3) {
-    const sg = Math.sqrt(S0 * S0 + 2 * p.D * p.ts), yy = Y(0.55);
+    const sg = largeur(), yy = Y(0.55);
     fleche(ctx, X(0.5), yy, X(0.5 - sg), yy, COUL.env, 2); fleche(ctx, X(0.5), yy, X(0.5 + sg), yy, COUL.env, 2);
     txt(ctx, X(0.5 + sg) + 8, yy + 5, "largeur ∝ √(D t)", COUL.env, "bold 14px system-ui", "g");
   }
@@ -519,7 +522,11 @@ requestAnimationFrame(tickEnch);
 
 boucle((dt) => {
   p.tau += dt * 0.3 * p.vitesse;
-  if (p.etape >= 2) avancer(Math.min(0.1, dt) * p.vitesse * (p.etape === 4 ? 40 : 1.5));
+  if (p.etape === 4) avancer(Math.min(0.1, dt) * p.vitesse * 40);
+  else if (p.etape >= 2) {
+    if (largeur() < SIGMA_MAX) avancer(Math.min(0.1, dt) * p.vitesse * 0.8);
+    else if ((p.attente += dt) > 1.5) initialiser();   // courte pause, puis on recommence
+  }
   dessiner();
 });
 

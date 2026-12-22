@@ -700,14 +700,14 @@ Q("diff", "L'équation de diffusion n'est pas invariante par le changement <i>t<
   ["l'irréversibilité du phénomène de diffusion", "la conservation de l'énergie", "le caractère linéaire de l'équation", "le caractère ondulatoire du phénomène"],
   "Elle contient une dérivée première en temps. La diffusion crée de l'entropie: on n'a jamais vu une barre de température uniforme devenir spontanément chaude à un bout et froide à l'autre.");
 Q("diff", "La loi de Fourier s'écrit:",
-  ["<b>j</b><sub>th</sub> = −<i>λ</i> <b>grad</b> <i>T</i>", "<b>j</b><sub>th</sub> = <i>λ</i> <b>grad</b> <i>T</i>", "<b>j</b><sub>th</sub> = −<i>h</i>(<i>T</i> − <i>T</i><sub>ext</sub>)", "<b>j</b><sub>th</sub> = −<i>λ</i> Δ<i>T</i>"],
+  ["<b>j</b><sub>Q</sub> = −<i>λ</i> <b>grad</b> <i>T</i>", "<b>j</b><sub>Q</sub> = <i>λ</i> <b>grad</b> <i>T</i>", "<b>j</b><sub>Q</sub> = −<i>h</i>(<i>T</i> − <i>T</i><sub>ext</sub>)", "<b>j</b><sub>Q</sub> = −<i>λ</i> Δ<i>T</i>"],
   "Le flux thermique va des zones chaudes vers les zones froides. <i>λ</i> est la conductivité thermique, en W·m<sup>−1</sup>·K<sup>−1</sup>.");
 Q("diff", "Les conductivités thermiques du cuivre et de l'air sont respectivement de l'ordre de:",
   ["400 et 0,025 W·m<sup>−1</sup>·K<sup>−1</sup>", "0,025 et 400 W·m<sup>−1</sup>·K<sup>−1</sup>", "4 et 2,5 W·m<sup>−1</sup>·K<sup>−1</sup>", "4×10<sup>7</sup> et 25 W·m<sup>−1</sup>·K<sup>−1</sup>"],
   "Les métaux sont de bons conducteurs thermiques (électrons libres), l'air immobile est un excellent isolant: les isolants usuels (laine de verre, polystyrène) emprisonnent de l'air. Verre et béton: environ 1 W·m<sup>−1</sup>·K<sup>−1</sup>.");
 Q("diff", "L'équation de la chaleur dans un solide homogène, sans source interne, s'écrit:",
   ["<i>ρc</i> ∂<i>T</i>/∂<i>t</i> = <i>λ</i> Δ<i>T</i>", "<i>λ</i> ∂<i>T</i>/∂<i>t</i> = <i>ρc</i> Δ<i>T</i>", "<i>ρc</i> ∂<sup>2</sup><i>T</i>/∂<i>t</i><sup>2</sup> = <i>λ</i> Δ<i>T</i>", "Δ<i>T</i> = 0"],
-  "La diffusivité thermique vaut <i>a</i> = <i>λ</i>/(<i>ρc</i>). En régime stationnaire, on obtient Δ<i>T</i> = 0.");
+  "La diffusivité thermique vaut <i>D</i> = <i>λ</i>/(<i>ρc</i>). En régime stationnaire, on obtient Δ<i>T</i> = 0.");
 Q("diff", "La résistance thermique d'une paroi plane d'épaisseur <i>e</i>, d'aire <i>S</i> et de conductivité <i>λ</i> vaut:",
   ["<i>e</i>/(<i>λS</i>)", "<i>λS</i>/<i>e</i>", "<i>λe</i>/<i>S</i>", "<i>S</i>/(<i>λe</i>)"],
   "En régime stationnaire, <i>T</i><sub>1</sub> − <i>T</i><sub>2</sub> = <i>R</i><sub>th</sub>Φ, analogue de <i>U</i> = <i>RI</i> avec <i>R</i> = <i>L</i>/(<i>γS</i>).");
@@ -1672,11 +1672,11 @@ Q("to", "Dans un cycle de réfrigérateur à compression de vapeur, le fluide re
   "Cycle: compresseur (vapeur comprimée), condenseur (cession de chaleur à la source chaude), détendeur (détente isenthalpique), évaporateur (vaporisation en prélevant la chaleur à la source froide).");
 
 // ------------------------------------------------------------------ diff
-Q("diff", "Le flux thermique à travers une surface <i>S</i> s'exprime à partir du vecteur densité de courant thermique <b>j</b><sub>th</sub> par:",
-  ["Φ = ∬<sub><i>S</i></sub> <b>j</b><sub>th</sub>·d<b>S</b>, en watts", "Φ = <b>j</b><sub>th</sub> × <i>S</i> en J/m<sup>2</sup>", "Φ = div <b>j</b><sub>th</sub>", "Φ = <i>λ</i><i>S</i>"],
-  "<b>j</b><sub>th</sub> s'exprime en W·m<sup>−2</sup>. Le flux est la puissance thermique qui traverse la surface dans le sens de son orientation.");
+Q("diff", "Le flux thermique à travers une surface <i>S</i> s'exprime à partir du vecteur densité de flux thermique <b>j</b><sub>Q</sub> par:",
+  ["Φ = ∬<sub><i>S</i></sub> <b>j</b><sub>Q</sub>·d<b>S</b>, en watts", "Φ = <b>j</b><sub>Q</sub> × <i>S</i> en J/m<sup>2</sup>", "Φ = div <b>j</b><sub>Q</sub>", "Φ = <i>λ</i><i>S</i>"],
+  "<b>j</b><sub>Q</sub> s'exprime en W·m<sup>−2</sup>. Le flux est la puissance thermique qui traverse la surface dans le sens de son orientation.");
 Q("diff", "Le bilan d'énergie sur une tranche [<i>x</i>, <i>x</i> + d<i>x</i>] d'un milieu unidimensionnel (masse volumique <i>ρ</i>, capacité thermique massique <i>c</i>, sans source) conduit à:",
-  ["<i>ρc</i> ∂<i>T</i>/∂<i>t</i> = −∂<i>j</i><sub>th</sub>/∂<i>x</i>", "<i>ρc</i> ∂<i>T</i>/∂<i>t</i> = ∂<i>j</i><sub>th</sub>/∂<i>x</i>", "∂<i>T</i>/∂<i>t</i> = <i>j</i><sub>th</sub>", "<i>ρc</i> ∂<i>T</i>/∂<i>x</i> = −∂<i>j</i><sub>th</sub>/∂<i>t</i>"],
+  ["<i>ρc</i> ∂<i>T</i>/∂<i>t</i> = −∂<i>j</i><sub>Q</sub>/∂<i>x</i>", "<i>ρc</i> ∂<i>T</i>/∂<i>t</i> = ∂<i>j</i><sub>Q</sub>/∂<i>x</i>", "∂<i>T</i>/∂<i>t</i> = <i>j</i><sub>Q</sub>", "<i>ρc</i> ∂<i>T</i>/∂<i>x</i> = −∂<i>j</i><sub>Q</sub>/∂<i>t</i>"],
   "La variation d'énergie interne de la tranche est égale au flux entrant en <i>x</i> moins le flux sortant en <i>x</i> + d<i>x</i>. Avec la loi de Fourier, on obtient l'équation de la chaleur.");
 Q("diff", "La diffusivité thermique <i>D</i> = <i>λ</i>/(<i>ρc</i>) permet d'estimer le temps caractéristique de diffusion sur une distance <i>L</i>:",
   ["<i>τ</i> ≈ <i>L</i><sup>2</sup>/<i>D</i>", "<i>τ</i> ≈ <i>L</i>/<i>D</i>", "<i>τ</i> ≈ <i>D</i>/<i>L</i><sup>2</sup>", "<i>τ</i> ≈ <i>DL</i>"],
