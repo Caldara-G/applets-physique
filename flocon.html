@@ -1,0 +1,482 @@
+<!doctype html>
+<html lang="fr" data-domaine="complements">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Naissance d'un flocon de neige — MP* Malherbe</title>
+<link rel="stylesheet" href="complements.css">
+<link rel="stylesheet" href="domaines.css">
+<style>
+#nuage { width: 100%; height: 214px; display: block; border: 1px solid #3d3360; border-radius: 6px; margin-top: 6px; touch-action: none; cursor: crosshair; }
+.formes { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; margin-top: 6px; }
+.formes button { font-size: 12px; padding: 4px 5px; }
+.themes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.themes button { height: 34px; border-radius: 6px; border: 2px solid #3d3360; color: #fff; font: inherit; font-size: 11.5px; font-weight: 700; cursor: pointer;
+  text-shadow: 0 0 4px #000, 0 0 3px #000, 0 1px 2px #000; }
+.themes button.actif { border-color: #fff; box-shadow: 0 0 12px rgba(255, 255, 255, 0.55); }
+#collection { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; }
+#collection button { padding: 0; border: 1px solid #3d3360; border-radius: 5px; background: #000; cursor: pointer; aspect-ratio: 1; overflow: hidden; }
+#collection button:hover { border-color: #ff2bd6; }
+#collection canvas { width: 100%; height: 100%; display: block; }
+</style>
+</head>
+<body>
+<script src="complements.js"></script>
+<script src="visite.js"></script>
+<script>
+"use strict";
+/* Naissance d'un flocon de neige.
+   Croissance: modèle mésoscopique de J. Gravner et D. Griffeath (Physica D, 2008) sur un réseau hexagonal.
+   À chaque pas: 1. diffusion de la vapeur (moyenne sur la maille et ses six voisines, flux nul à travers la glace);
+   2. la vapeur au contact du cristal passe dans une couche quasi liquide (b) et, pour une petite part, dans la glace (c);
+   3. une maille du bord rejoint le cristal si elle a assez de voisines gelées et assez de matière (seuil beta);
+   4. une petite partie de la couche repart en vapeur.
+   beta dépend de la température (anisotropie de l'attachement), la densité de vapeur rho de l'humidité: correspondance qualitative.
+   Par défaut, on ne calcule qu'un douzième du cristal; sans symétrie imposée, on calcule tout avec un petit bruit. */
+// noyau : modèle de Gravner et Griffeath sur un réseau hexagonal, 1/12 du cristal ou cristal entier
+function Flocon(R, sym) {
+  const L = 2 * R + 1, carte = new Int32Array(L * L).fill(-1), qs = [], rs = [];
+  const canon = (q, r) => { // coordonnées cubiques triées en valeur absolue : représentant du 1/12
+    if (!sym) return [q, r];
+    const a = Math.abs(q), b = Math.abs(r), c = Math.abs(q + r), M = Math.max(a, b, c), m = Math.min(a, b, c);
+    return [M, -m];
+  };
+  const dans = (q, r) => Math.abs(q) <= R && Math.abs(r) <= R && Math.abs(q + r) <= R;
+  let n = 0;
+  for (let r = -R; r <= R; r++) for (let q = -R; q <= R; q++) {
+    if (!dans(q, r)) continue;
+    const [a, b] = canon(q, r); if (a === q && b === r) { carte[(r + R) * L + q + R] = n++; qs.push(q); rs.push(r); }
+  }
+  if (sym) for (let r = -R; r <= R; r++) for (let q = -R; q <= R; q++) if (dans(q, r)) { const [a, b] = canon(q, r); carte[(r + R) * L + q + R] = carte[(b + R) * L + a + R]; }
+  const V = new Int32Array(6 * n), D6 = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, -1], [-1, 1]], bord = new Uint8Array(n), ray = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    const q = qs[i], r = rs[i]; ray[i] = Math.max(Math.abs(q), Math.abs(r), Math.abs(q + r));
+    if (ray[i] === R) bord[i] = 1;
+    for (let k = 0; k < 6; k++) { const a = q + D6[k][0], b = r + D6[k][1]; V[6 * i + k] = dans(a, b) ? carte[(b + R) * L + a + R] : i; }
+  }
+  const F = { R, L, n, carte, V, ray, sym, d: new Float32Array(n), d2: new Float32Array(n), b: new Float32Array(n), c: new Float32Array(n), a: new Uint8Array(n), nb: new Uint8Array(n), age: new Float32Array(n), tag: new Float32Array(n), env: 0.5, t: 0, rmax: 0, nIce: 0, rho: 0.5 };
+  function coller(i) { F.a[i] = 1; F.c[i] += F.b[i]; F.b[i] = 0; F.d[i] = 0; F.age[i] = Math.max(F.rmax, ray[i]); F.tag[i] = F.env; F.nIce++; if (ray[i] > F.rmax) F.rmax = ray[i]; }
+  F.recommencer = (rho) => { F.d.fill(rho); F.b.fill(0); F.c.fill(0); F.a.fill(0); F.age.fill(0); F.tag.fill(0); F.t = 0; F.rmax = 0; F.nIce = 0; F.rho = rho; const o = carte[R * L + R]; F.c[o] = 1; coller(o); };
+  F.humidite = (rho) => { const k = rho / F.rho; if (Math.abs(k - 1) < 1e-6) return; for (let i = 0; i < n; i++) F.d[i] *= k; F.rho = rho; };
+  const liste = new Int32Array(n), aColler = [];
+  F.pas = (p, bruit) => {
+    const { d, d2, a, b, c } = F; let nf = 0; F.t++;
+    for (let i = 0, j = 0; i < n; i++, j += 6) {
+      if (a[i]) { d2[i] = 0; continue; }
+      const x = d[i]; let s = x, m = 0;
+      for (let k = j; k < j + 6; k++) { const v = V[k]; if (a[v]) { s += x; m++; } else s += d[v]; }
+      d2[i] = bord[i] ? F.rho : s / 7;
+      if (m) { liste[nf++] = i; F.nb[i] = m; }
+    }
+    if (bruit) for (let i = 0; i < n; i++) d2[i] *= Math.random() < 0.5 ? 1 + bruit : 1 - bruit;
+    F.d = d2; F.d2 = d; const e = F.d; aColler.length = 0;
+    for (let q = 0; q < nf; q++) { const i = liste[q]; b[i] += (1 - p.kappa) * e[i]; c[i] += p.kappa * e[i]; e[i] = 0; }
+    for (let q = 0; q < nf; q++) {
+      const i = liste[q], m = F.nb[i];
+      if (m <= 2) { if (b[i] >= p.beta) aColler.push(i); }
+      else if (m === 3) {
+        if (b[i] >= 1) aColler.push(i);
+        else if (b[i] >= p.alpha) { let s = 0; for (let k = 6 * i; k < 6 * i + 6; k++) s += e[V[k]]; if (s < p.theta) aColler.push(i); }
+      } else aColler.push(i);
+    }
+    for (const i of aColler) coller(i);
+    for (let q = 0; q < nf; q++) { const i = liste[q]; if (a[i]) continue; e[i] = p.mu * b[i] + p.gamma * c[i]; b[i] *= 1 - p.mu; c[i] *= 1 - p.gamma; }
+  };
+  return F;
+}
+const C = Cadre("Naissance d'un flocon de neige", "Flocon");
+const ctx = C.ctx, el = C.el;
+const TMIN = -21, TMAX = -9;
+const params = (T, H) => ({ alpha: 0.08, theta: 0.025, kappa: 0.003, mu: 0.07, gamma: 0.00005, beta: 1.08 + 0.042 * (T + 15) ** 2, rho: 0.35 + 0.45 * H });
+const P = { mode: "hasard", T: -15, H: 0.5, theme: "aurore", couleur: "age", relief: 3, vapeur: 0.55, sym: true, bruit: 0.02, auto: true, suivre: true, tourne: true, averse: false, cycles: 1.6, eclat: 1.3 };
+
+// ---------------------------------------------------------------- cristal
+let F = null, trace = [], nuage = null, rCible = 0, fini = false, tFini = 0, num = 0, charge = false;
+const rFin = () => Math.round(F.R * 0.815);
+function alea(s) { return () => { s |= 0; s = s + 0x6D2B79F5 | 0; let t = Math.imul(s ^ s >>> 15, 1 | s); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+function nouveauNuage(graine) {
+  const r = alea(graine), n = 7, Ts = [], Hs = [];
+  for (let i = 0; i <= n; i++) { Ts.push(-15 + (r() < 0.5 ? -1 : 1) * 4.6 * Math.sqrt(r())); Hs.push(0.05 + 0.95 * r()); }
+  const at = (A, x) => { const y = Math.max(0, Math.min(n - 1e-6, x * n)), i = Math.floor(y), f = y - i, g = f * f * (3 - 2 * f); return A[i] + (A[i + 1] - A[i]) * g; };
+  return (x) => [at(Ts, x), at(Hs, x)];
+}
+function creer() { F = Flocon(P.sym ? 300 : 170, P.sym); majCarteGL(); }
+function recommencer() {
+  if (!F || F.sym !== P.sym) creer();
+  nuage = nouveauNuage((Math.random() * 1e9) | 0);
+  if (P.mode === "hasard") [P.T, P.H] = nuage(0);
+  F.recommencer(params(P.T, P.H).rho); F.tagT = 0;
+  trace = []; rCible = 0; fini = false; charge = false; num++; vue = 40; donneesNeuves = true; majCurseurs();
+}
+function croitre(dt) {
+  if (fini || charge) return;
+  const fin = rFin(), t0 = performance.now();
+  rCible = Math.min(rCible + 15 * (F.R / 300) * dt, F.rmax + 1.5);
+  let k = 0;
+  while (k < 3 || (F.rmax < rCible && performance.now() - t0 < 10)) {
+    if (P.mode === "hasard") [P.T, P.H] = nuage(F.rmax / fin);
+    const p = params(P.T, P.H); F.humidite(p.rho); F.env = (P.T - TMIN) / (TMAX - TMIN);
+    F.pas(p, F.sym ? 0 : P.bruit); k++;
+    if (F.rmax >= fin) { fini = true; tFini = 0; break; }
+  }
+  const u = trace[trace.length - 1];
+  if (!u || Math.abs(u[0] - P.T) + 8 * Math.abs(u[1] - P.H) > 0.05) trace.push([P.T, P.H, F.rmax / fin]);
+  donneesNeuves = true;
+  if (P.mode === "hasard") majCurseurs();
+  if (fini) archiver();
+}
+function forme() {
+  const e = Math.abs(P.T + 15), h = P.H;
+  if (e < 1.6) return h < 0.25 ? "branches fines" : h > 0.75 ? "fougère très serrée" : "dendrite en fougère";
+  if (e < 3.2) return h < 0.3 ? "plaquette à secteurs" : "étoile à larges branches";
+  if (e < 4.4) return "plaquette à secteurs";
+  return "plaquette hexagonale épaisse";
+}
+
+// ---------------------------------------------------------------- rendu WebGL
+const glc = document.createElement("canvas");
+const gl = glc.getContext("webgl2", { antialias: false, alpha: false, preserveDrawingBuffer: true });
+const HDR = gl && gl.getExtension("EXT_color_buffer_float") && gl.getExtension("OES_texture_float_linear") ? true : !!(gl && gl.getExtension("EXT_color_buffer_half_float"));
+const VS = `#version 300 es
+in vec2 a; out vec2 uv; void main(){ uv = a*.5+.5; gl_Position = vec4(a,0.,1.); }`;
+const FS = `#version 300 es
+precision highp float; precision highp int; precision highp isampler2D; precision highp sampler2D;
+in vec2 uv; out vec4 sortie;
+uniform isampler2D uCarte; uniform sampler2D uDat; uniform int uR; uniform vec2 uRes; uniform float uVue, uTemps, uRelief, uVap, uFondOn, uRho, uCycles, uEclat, uFlocon;
+uniform mat3 uRot; uniform vec3 uPal[6]; uniform vec3 uFond[3];
+const float S3 = 0.8660254;
+vec4 lire(ivec2 h){
+  if (abs(h.x) > uR || abs(h.y) > uR || abs(h.x+h.y) > uR) return vec4(0.,0.,uRho,0.);
+  int i = texelFetch(uCarte, h+uR, 0).r; return texelFetch(uDat, ivec2(i & 255, i >> 8), 0);
+}
+vec4 S(vec2 p){ // interpolation sur le triangle de mailles qui contient p
+  float r = p.y/S3; vec2 f = vec2(p.x-r*.5, r), b = floor(f); f -= b; ivec2 k = ivec2(b);
+  vec4 A = lire(k+ivec2(1,0)), B = lire(k+ivec2(0,1)), O; vec3 w;
+  if (f.x+f.y < 1.) { O = lire(k); w = vec3(1.-f.x-f.y, f.x, f.y); } else { O = lire(k+ivec2(1,1)); w = vec3(f.x+f.y-1., 1.-f.y, 1.-f.x); }
+  vec4 s = O*w.x + A*w.y + B*w.z; s.y /= max(s.x,.001); s.w /= max(s.x,.001); return s;
+}
+float epais(vec2 p){ vec4 s = S(p); return uRelief*min(s.y,3.)*smoothstep(.0,1.,s.x); }
+vec3 pal(float x){ x = fract(x)*6.; int i = int(floor(x)); float f = x-float(i); f = f*f*(3.-2.*f); return mix(uPal[i%6], uPal[(i+1)%6], f); }
+float h21(vec2 p){ p = fract(p*vec2(123.34,456.21)); p += dot(p,p+45.32); return fract(p.x*p.y); }
+float bruit(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.-2.*f);
+  return mix(mix(h21(i),h21(i+vec2(1,0)),f.x), mix(h21(i+vec2(0,1)),h21(i+vec2(1,1)),f.x), f.y); }
+float fbm(vec2 p){ float a = .5, s = 0.; for (int i = 0; i < 4; i++) { s += a*bruit(p); p = p*2.03+vec2(17.1,9.2); a *= .5; } return s; }
+vec3 decor(vec2 q){ // rideaux d'aurore et nuit
+  float t = uTemps*.05;
+  vec3 c = mix(uFond[0], uFond[1], .35*smoothstep(-1.,1.2,q.y+.4*fbm(q*1.3+t)));
+  float n = fbm(vec2(q.x*1.5+.8*fbm(q*1.1-t), q.y*.55+t*2.));
+  float r = pow(smoothstep(.38,.85,n),2.);
+  c += r*mix(uFond[1], uFond[2], smoothstep(-.8,.9,q.x+.6*sin(q.y*1.5+t*3.)))*2.1;
+  return c;
+}
+vec3 neige(vec2 q){ vec3 c = vec3(0.);
+  for (int k = 0; k < 3; k++) { float e = 3.+3.*float(k); vec2 p = q*e; p.y += uTemps*(.55+.15*float(k)); p.x += .4*sin(uTemps*.2+float(k)*2.);
+    vec2 i = floor(p), f = fract(p)-.5; float a = h21(i+31.7*float(k)); vec2 o = .32*vec2(sin(a*40.),cos(a*71.)); float d = length(f-o), r = .03+.07*a;
+    c += pal(a+.1*uTemps*.1)*smoothstep(r,r*.2,d)*step(.62,a)*(.10+.20*sin(uTemps*(.6+a)+a*20.)*sin(uTemps*(.6+a)+a*20.)); }
+  return c; }
+vec3 envi(vec3 r){ // lumières colorées réfléchies par la glace
+  float t = uTemps*.25; vec3 c = vec3(0.);
+  for (int i = 0; i < 5; i++) { float a = float(i)*1.2566+t*(.5+.13*float(i)); vec3 l = normalize(vec3(cos(a),sin(a),.75+.35*sin(t+float(i)*2.)));
+    float k = max(dot(r,l),0.); c += pal(float(i)*.2+.02*uTemps)*(.55*pow(k,6.)+2.6*pow(k,70.)); }
+  return c + .10*uPal[1]*max(r.z,0.); }
+void main(){
+  vec2 q = (uv*2.-1.)*vec2(uRes.x/uRes.y,1.);
+  vec3 col = uFondOn > .5 ? decor(q)+neige(q) : vec3(0.);
+  if (uFlocon < .5) { sortie = vec4(col,1.); return; }
+  float D = 3.4*uVue; vec3 o = uRot*vec3(0.,0.,D), dir = uRot*normalize(vec3(q*uVue,-D));
+  float R = float(uR), signe = dir.z < 0. ? 1. : -1.;
+  // vapeur dans le plan du cristal
+  vec2 p0 = o.xy-dir.xy*o.z/dir.z; float L0 = length(p0)/(R*.86);
+  if (uVap > 0. && L0 < 1.) {
+    vec4 s = S(p0); float u = clamp(s.z/uRho,0.,1.), bordv = smoothstep(1.,.55,L0), g = 1.-u;
+    vec3 cv = pal(.12+u*.75-.02*uTemps);
+    float lig = abs(fract(u*9.)-.5), w = fwidth(u*9.)+.001; float iso = smoothstep(1.6*w,0.,.5-lig)*smoothstep(.6,.1,w);
+    col = mix(col, col*.35, uVap*bordv*smoothstep(0.,.5,g));
+    col += uVap*bordv*cv*(.50*pow(g,1.25)*u*2.2+.55*iso*g);
+  }
+  // cristal: relief symétrique, parcouru par tranches
+  float zm = uRelief*3.02, touche = 0.; vec3 p; float zp = zm;
+  const int N = 14;
+  for (int i = 0; i <= N; i++) {
+    float z = mix(zm,-zm,float(i)/float(N)); vec3 x = o+dir*((signe*z-o.z)/dir.z);
+    if (max(abs(x.x),abs(x.y)) > R) continue;
+    if (abs(z) < epais(x.xy)-.05) { touche = 1.; float a = zp, b = z;
+      for (int k = 0; k < 4; k++) { float m = .5*(a+b); vec3 y = o+dir*((signe*m-o.z)/dir.z); if (abs(m) < epais(y.xy)-.05) b = m; else a = m; }
+      p = o+dir*((signe*b-o.z)/dir.z); break; }
+    zp = z;
+  }
+  if (touche > .5) {
+    vec4 s = S(p.xy); float e = 1.1, e2 = 3.;
+    vec2 g = vec2(epais(p.xy+vec2(e,0))-epais(p.xy-vec2(e,0)), epais(p.xy+vec2(0,e))-epais(p.xy-vec2(0,e)))/(2.*e);
+    vec2 g2 = vec2(epais(p.xy+vec2(e2,0))-epais(p.xy-vec2(e2,0)), epais(p.xy+vec2(0,e2))-epais(p.xy-vec2(0,e2)))/(2.*e2);
+    vec3 n = normalize(vec3(-(.6*g+.6*g2)*1.15, signe)), v = -dir;
+    float nv = max(dot(n,v),0.), fr = .06+.94*pow(1.-nv,4.);
+    vec3 r = transpose(uRot)*reflect(dir,n), nm = transpose(uRot)*n;
+    vec3 base = pal(s.w*uCycles-.03*uTemps+.05*s.y);
+    vec3 film = pal(s.w*uCycles+.42+.9*(1.-nv)+.22*s.y);
+    vec3 refr; refr.r = decor(q+.22*nm.xy).r; refr.g = decor(q+.28*nm.xy).g; refr.b = decor(q+.34*nm.xy).b;
+    float lum = .5+.5*dot(nm,normalize(vec3(-.45,.65,.6)));
+    float arete = smoothstep(.25,1.4,length(g)), crete = clamp((s.y-1.1)*.8,0.,1.);
+    vec3 c = base*(.16+.62*lum*lum)+refr*base*.9;
+    c = mix(c, film*(.30+.75*lum), .38);
+    c += envi(r)*(.35+fr)*mix(vec3(1.),base,.35);
+    c += film*arete*.55+mix(base,vec3(1.),.55)*crete*.22;
+    float sc = h21(floor(p.xy*.9)); c += vec3(1.,.97,.95)*pow(max(sin(uTemps*(1.+sc*2.)+sc*90.),0.),40.)*step(.985,sc)*1.8;
+    col = c*uEclat;
+  }
+  sortie = vec4(col,1.);
+}`;
+const FLOU = `#version 300 es
+precision highp float; in vec2 uv; out vec4 s; uniform sampler2D uT; uniform vec2 uD; uniform float uSeuil;
+void main(){ vec3 c = vec3(0.); float w = 0.; for (int i = -6; i <= 6; i++) { float k = exp(-float(i*i)/14.); vec3 x = texture(uT, uv+uD*float(i)).rgb; if (uSeuil > 0.) { float l = max(x.r,max(x.g,x.b)); x *= smoothstep(uSeuil,uSeuil+.7,l); } c += k*x; w += k; } s = vec4(c/w,1.); }`;
+const FINAL = `#version 300 es
+precision highp float; in vec2 uv; out vec4 s; uniform sampler2D uT, uB1, uB2; uniform float uVig;
+void main(){ vec3 c = texture(uT,uv).rgb+.55*texture(uB1,uv).rgb+.8*uVig*texture(uB2,uv).rgb;
+  float l = max(c.r,max(c.g,c.b)); c *= (1.-exp(-1.25*l))/max(l,1e-4); c = pow(c,vec3(.80)); float g = dot(c,vec3(.3,.59,.11)); c = max(vec3(0.),mix(vec3(g),c,1.28));
+  vec2 q = uv-.5; c *= 1.-uVig*dot(q,q)*1.1; s = vec4(c,1.); }`;
+let prog, pFlou, pFinal, texCarte, texDat, cibles = null, larg = 0, haut = 0, donneesNeuves = true, bufDat = null;
+const locs = new Map();
+function U(p, n) { let m = locs.get(p); if (!m) locs.set(p, m = {}); return n in m ? m[n] : (m[n] = gl.getUniformLocation(p, n)); }
+function programme(fs) {
+  const p = gl.createProgram();
+  for (const [t, s] of [[gl.VERTEX_SHADER, VS], [gl.FRAGMENT_SHADER, fs]]) { const o = gl.createShader(t); gl.shaderSource(o, s); gl.compileShader(o);
+    if (!gl.getShaderParameter(o, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(o)); gl.attachShader(p, o); }
+  gl.bindAttribLocation(p, 0, "a"); gl.linkProgram(p); return p;
+}
+function initGL() {
+  prog = programme(FS); pFlou = programme(FLOU); pFinal = programme(FINAL);
+  gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+  texCarte = gl.createTexture(); texDat = gl.createTexture();
+}
+function proche() { for (const k of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, k, gl.NEAREST); for (const k of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, k, gl.CLAMP_TO_EDGE); }
+function majCarteGL() {
+  if (!gl) return;
+  gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, texCarte); gl.texImage2D(gl.TEXTURE_2D, 0, gl.R32I, F.L, F.L, 0, gl.RED_INTEGER, gl.INT, F.carte); proche();
+}
+function remplir(G, cle) {
+  const h = Math.ceil(G.n / 256), B = !bufDat || bufDat.length !== 1024 * h ? (bufDat = new Float32Array(1024 * h)) : bufDat;
+  const q = 1 / (G.R * 0.815);
+  for (let i = 0, j = 0; i < G.n; i++, j += 4) {
+    if (G.a[i]) { const e = 0.35 + G.c[i]; B[j] = 1; B[j + 1] = e; B[j + 2] = 0; B[j + 3] = cle === "age" ? G.age[i] * q : cle === "nuage" ? G.tag[i] * 0.75 / 1.6 : cle === "epais" ? e * 0.32 : 0.2; }
+    else { B[j] = 0; B[j + 1] = 0; B[j + 2] = G.d[i]; B[j + 3] = 0; }
+  }
+  gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, texDat); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, 256, h, 0, gl.RGBA, gl.FLOAT, B); proche();
+}
+function cible(w, h) {
+  const t = gl.createTexture(), f = gl.createFramebuffer(); gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, t);
+  if (HDR) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, w, h, 0, gl.RGBA, gl.HALF_FLOAT, null); else gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+  proche(); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, f); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0);
+  return { t, f, w, h };
+}
+function tailleGL(w, h) {
+  w = Math.max(16, Math.round(w)); h = Math.max(16, Math.round(h)); if (w === larg && h === haut) return;
+  if (cibles) for (const c of cibles) { gl.deleteTexture(c.t); gl.deleteFramebuffer(c.f); }
+  larg = w; haut = h; glc.width = w; glc.height = h;
+  const m = (k) => [Math.max(4, w >> k), Math.max(4, h >> k)];
+  cibles = [cible(w, h), cible(...m(2)), cible(...m(2)), cible(...m(4)), cible(...m(4))];
+}
+const hexRGB = (c) => { const n = parseInt(c.slice(1), 16); return [(n >> 16) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255].map((x) => Math.pow(x, 1.6)); };
+const THEMES = {
+  aurore: ["Aurore", ["#00ffa8", "#00d8ff", "#3a5bff", "#a33bff", "#ff3bd0", "#48ffd0"], ["#01030f", "#045a5e", "#5a148c"]],
+  arc: ["Arc-en-ciel", ["#ff1f4b", "#ff8a00", "#ffe600", "#1fff7a", "#00b4ff", "#9a3bff"], ["#04020f", "#10246e", "#7a1060"]],
+  neon: ["Néon", ["#ff10d0", "#00f0ff", "#8a3cff", "#ffe600", "#ff2b70", "#20ff60"], ["#05000f", "#3a0a78", "#00507a"]],
+  braise: ["Feu et glace", ["#ffd23a", "#ff7a00", "#ff1f2d", "#ff2ba8", "#3a6bff", "#35e0ff"], ["#0a0208", "#6e1430", "#143a8c"]],
+  opale: ["Opale", ["#ffa8ea", "#8ff0ff", "#b0ffc8", "#fff0a0", "#ffb0a0", "#b8a8ff"], ["#0a0a1c", "#3a3a78", "#7a3a68"]],
+  cristal: ["Glacier", ["#e8fbff", "#7fd4ff", "#1f78ff", "#a8e4ff", "#ffffff", "#4a9cff"], ["#01050f", "#08386e", "#0a6a8c"]],
+};
+let ang = 0.2, incl = 0.5, vue = 60, tps = 0, geste = 0;
+function rotation(a, b) { // plan du cristal vu incliné de b, tourné de a (passage écran -> cristal)
+  const ca = Math.cos(a), sa = Math.sin(a), cb = Math.cos(b), sb = Math.sin(b);
+  return new Float32Array([ca, -sa, 0, sa * cb, ca * cb, -sb, sa * sb, ca * sb, cb]);
+}
+function image(o) { // o: w, h, vue, a, b, fond, vapeur, flocon
+  tailleGL(o.w, o.h);
+  const th = THEMES[P.theme], pal = new Float32Array(th[1].flatMap(hexRGB)), fd = new Float32Array(th[2].flatMap(hexRGB));
+  gl.bindFramebuffer(gl.FRAMEBUFFER, cibles[0].f); gl.viewport(0, 0, larg, haut); gl.useProgram(prog);
+  gl.uniform1i(U(prog, "uCarte"), 0); gl.uniform1i(U(prog, "uDat"), 1); gl.uniform1i(U(prog, "uR"), F.R); gl.uniform2f(U(prog, "uRes"), larg, haut);
+  const f1 = { uVue: o.vue, uTemps: tps, uRelief: P.relief * (F.sym ? 1 : 0.7), uVap: o.vapeur, uFondOn: o.fond, uRho: Math.max(F.rho, 0.05), uCycles: P.cycles, uEclat: P.eclat, uFlocon: o.flocon };
+  for (const k in f1) gl.uniform1f(U(prog, k), f1[k]);
+  gl.uniformMatrix3fv(U(prog, "uRot"), false, rotation(o.a, o.b)); gl.uniform3fv(U(prog, "uPal"), pal); gl.uniform3fv(U(prog, "uFond"), fd);
+  gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, texCarte); gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, texDat);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+  gl.useProgram(pFlou); gl.uniform1i(U(pFlou, "uT"), 2); gl.activeTexture(gl.TEXTURE2);
+  const flou = (s, d, x, y, seuil) => { gl.bindFramebuffer(gl.FRAMEBUFFER, d.f); gl.viewport(0, 0, d.w, d.h); gl.bindTexture(gl.TEXTURE_2D, s.t); gl.uniform2f(U(pFlou, "uD"), x / d.w, y / d.h); gl.uniform1f(U(pFlou, "uSeuil"), seuil); gl.drawArrays(gl.TRIANGLES, 0, 3); };
+  flou(cibles[0], cibles[1], 1, 0, 0.45); flou(cibles[1], cibles[2], 0, 1, 0); flou(cibles[2], cibles[3], 1, 0, 0); flou(cibles[3], cibles[4], 0, 1, 0);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, larg, haut); gl.useProgram(pFinal);
+  [["uT", 0], ["uB1", 2], ["uB2", 4]].forEach(([n, k], i) => { gl.activeTexture(gl.TEXTURE2 + i); gl.bindTexture(gl.TEXTURE_2D, cibles[k].t); gl.uniform1i(U(pFinal, n), 2 + i); });
+  gl.uniform1f(U(pFinal, "uVig"), o.fond); gl.drawArrays(gl.TRIANGLES, 0, 3); gl.activeTexture(gl.TEXTURE2);
+}
+
+// ---------------------------------------------------------------- collection et averse
+const lutins = []; // images de flocons terminés
+function vignette(G, taille) {
+  const F0 = F; F = G; if (G !== F0) majCarteGL(); remplir(G, P.couleur);
+  image({ w: taille, h: taille, vue: Math.max(12, G.rmax * 1.22), a: 0, b: 0, fond: 0, vapeur: 0, flocon: 1 });
+  const c = document.createElement("canvas"); c.width = c.height = taille; const g = c.getContext("2d"), m = taille / 2, d = g.createRadialGradient(m, m, 0.80 * m, m, m, m); d.addColorStop(0, "rgba(0,0,0,0)"); d.addColorStop(1, "#000"); g.drawImage(glc, 0, 0); g.fillStyle = d; g.fillRect(0, 0, taille, taille);
+  F = F0; if (G !== F0) majCarteGL(); donneesNeuves = true; return c;
+}
+const CHAMPS = ["d", "b", "c", "a", "age", "tag"];
+function archiver() {
+  if (!gl) return;
+  const im = vignette(F, 256); lutins.unshift(im); if (lutins.length > 24) lutins.pop();
+  const e = { sym: F.sym, t: F.t, rmax: F.rmax, rho: F.rho, nIce: F.nIce, trace }; for (const k of CHAMPS) e[k] = F[k].slice();
+  const b = el("button", { title: "Revoir ce flocon" }); b.appendChild(im); boiteCol.prepend(b); while (boiteCol.children.length > 10) boiteCol.lastChild.remove();
+  noteCol.style.display = "none";
+  b.addEventListener("click", () => { if (P.averse) cAverse.click(); if (F.sym !== e.sym) { P.sym = e.sym; cSym.checked = e.sym; blocBruit.style.display = P.sym ? "none" : ""; creer(); }
+    for (const k of CHAMPS) F[k].set(e[k]); F.t = e.t; F.rmax = e.rmax; F.rho = e.rho; F.nIce = e.nIce; trace = e.trace; fini = true; charge = true; tFini = -1e9; donneesNeuves = true; });
+}
+let G2 = null, prog2 = null; const pluie = [];
+function preparerAverse() { // petits flocons calculés en tâche de fond pendant l'averse
+  if (lutins.length >= 14) return;
+  if (!G2) G2 = Flocon(130, true);
+  if (!prog2) { prog2 = nouveauNuage((Math.random() * 1e9) | 0); const [T, H] = prog2(0); G2.recommencer(params(T, H).rho); }
+  const t0 = performance.now(), fin = 106;
+  while (performance.now() - t0 < 9) {
+    const [T, H] = prog2(G2.rmax / fin), p = params(T, H); G2.humidite(p.rho); G2.env = (T - TMIN) / (TMAX - TMIN); G2.pas(p, 0);
+    if (G2.rmax >= fin || G2.t > 22000) { lutins.push(vignette(G2, 256)); prog2 = null; break; }
+  }
+}
+function dessinerAverse(dt) {
+  const n = Math.round(Math.min(110, C.W * C.H / 8500));
+  while (pluie.length < n) { const z = Math.random(); pluie.push({ x: Math.random(), y: Math.random() * 1.2 - 0.1, z: z * z, a: Math.random() * 6, w: (Math.random() - 0.5) * 0.8, i: Math.random(), p: Math.random() * 6, q: Math.random() * 6 }); }
+  pluie.length = n; pluie.sort((a, b) => a.z - b.z);
+  if (!lutins.length) return;
+  ctx.globalCompositeOperation = "lighter";
+  for (const s of pluie) {
+    const v = 0.035 + 0.12 * s.z; if (C.lecture) { s.y += v * dt * C.vitesse; s.a += s.w * dt * C.vitesse; s.p += dt * C.vitesse * 0.7; }
+    if (s.y > 1.15) { s.y = -0.15; s.x = Math.random(); s.i = Math.random(); }
+    const T = 26 + 190 * s.z, X = (s.x + 0.03 * Math.sin(s.p * 0.6 + s.q)) * C.W, Y = s.y * C.H, im = lutins[Math.floor(s.i * lutins.length)];
+    ctx.save(); ctx.translate(X, Y); ctx.rotate(0.5 * Math.sin(s.p * 0.3 + s.q)); ctx.scale(1, 0.25 + 0.75 * Math.abs(Math.cos(s.p * 0.5 + s.q))); ctx.rotate(s.a);
+    ctx.globalAlpha = 0.45 + 0.55 * Math.sqrt(s.z); ctx.drawImage(im, -T / 2, -T / 2, T, T); ctx.restore();
+  }
+  ctx.globalAlpha = 1; ctx.globalCompositeOperation = "source-over";
+}
+
+// ---------------------------------------------------------------- interface
+const sV = C.section("");
+const sM = C.section("Dans quel nuage?");
+const rMode = C.radios(sM, [["hasard", "Traversée d'un nuage tiré au hasard"], ["pilote", "Je pilote la température et l'humidité"]], P, "mode", () => { if (P.mode === "hasard") recommencer(); });
+const carte = el("canvas", { id: "nuage" }, sM);
+C.note(sM, "Chaque petit cristal a poussé dans des conditions constantes. Cliquer ou glisser dans la carte pour changer de nuage, même en pleine croissance: la trace montre l'histoire du flocon.");
+const cT = C.curseur(sM, "Température", P, "T", -20, -10, 0.1, (x) => C.fr(x, 1) + " °C", piloter);
+const cH = C.curseur(sM, "Humidité (sursaturation)", P, "H", 0, 1, 0.01, (x) => Math.round(100 * x) + " %", piloter);
+function piloter() { if (P.mode !== "pilote") rMode.fixer("pilote"); }
+function majCurseurs() { cT.fixer(P.T); cH.fixer(P.H); }
+const fm = el("div", { class: "formes" }, sM);
+for (const [n, T, H] of [["Plaquette", -19.7, 0.72], ["Étoile large", -17.3, 0.62], ["Fougère", -15.2, 0.4], ["Étoile fine", -16.5, 0.85]])
+  C.bouton(fm, n, () => { rMode.fixer("pilote"); P.T = T; P.H = H; recommencer(); });
+const sC = C.section("Couleurs");
+const th = el("div", { class: "themes" }, sC), bTh = {};
+for (const k in THEMES) { const b = el("button", { text: THEMES[k][0], onclick: () => { P.theme = k; majTheme(); } }, th); b.style.background = "linear-gradient(90deg," + THEMES[k][1].join(",") + ")"; bTh[k] = b; }
+function majTheme() { for (const k in bTh) bTh[k].classList.toggle("actif", k === P.theme); vigneMini = 0; carteMini.length = 0; }
+el("div", { class: "texte", html: "La couleur indique:" }, sC).style.marginTop = "8px";
+C.radios(sC, [["age", "l'histoire: quand la glace s'est formée"], ["nuage", "la température du nuage à ce moment-là"], ["epais", "l'épaisseur du cristal"]], P, "couleur", () => { donneesNeuves = true; });
+C.curseur(sC, "Nombre de cycles de couleurs", P, "cycles", 0.4, 5, 0.1, (x) => C.fr(x, 1));
+C.curseur(sC, "Vapeur autour du flocon", P, "vapeur", 0, 1, 0.05, (x) => x ? Math.round(100 * x) + " %" : "cachée");
+C.curseur(sC, "Relief", P, "relief", 0.8, 7, 0.1, (x) => "×" + C.fr(x, 1));
+const sN = C.section("Averse et collection");
+const bA = C.boutons(sN);
+const cAverse = C.bouton(bA, "❄ Averse de flocons", () => { P.averse = !P.averse; cAverse.classList.toggle("actif", P.averse); });
+C.bouton(bA, "Enregistrer l'image", () => { const a = el("a", { download: "flocon.png", href: C.canvas.toDataURL("image/png") }); a.click(); });
+const boiteCol = el("div", { id: "collection" }, sN);
+const noteCol = C.note(sN, "Les flocons terminés se rangent ici. Cliquer sur l'un d'eux pour le revoir.");
+const sT = C.temps(recommencer, { vmin: 0.25, vmax: 4 });
+C.caseC(sT, "Enchaîner les flocons", P, "auto");
+C.caseC(sT, "Rotation lente", P, "tourne");
+C.caseC(sT, "La vue suit la croissance", P, "suivre");
+C.note(sT, "Glisser sur l'image pour incliner et faire tourner le cristal, molette pour zoomer.");
+const sS = C.section("Symétrie");
+const cSym = C.caseC(sS, "Symétrie parfaite imposée (on ne calcule qu'un douzième)", P, "sym", () => { blocBruit.style.display = P.sym ? "none" : ""; recommencer(); });
+const blocBruit = el("div", {}, sS); blocBruit.style.display = "none";
+C.curseur(blocBruit, "Fluctuations de la vapeur", P, "bruit", 0, 0.1, 0.005, (x) => C.fr(100 * x, 1) + " %");
+C.note(sS, "Décocher pour laisser chaque branche pousser avec ses propres fluctuations: le flocon reste à six branches, mais elles ne sont plus identiques, comme dans la nature.");
+
+// carte du nuage, avec un petit cristal par case
+const NX = 5, NY = 4, carteMini = []; let vigneMini = 0, G3 = null;
+const caseTH = (k) => [-19.4 + 8.8 * (k % NX) / (NX - 1), 0.1 + 0.8 * Math.floor(k / NX) / (NY - 1)];
+function preparerMini() {
+  if (vigneMini >= NX * NY) return;
+  if (!G3) G3 = Flocon(62, true);
+  const [T, H] = caseTH(vigneMini), p = params(T, H), t0 = performance.now();
+  if (!G3.enCours) { G3.recommencer(p.rho); G3.env = (T - TMIN) / (TMAX - TMIN); G3.enCours = true; }
+  while (performance.now() - t0 < 5) { G3.pas(p, 0); if (G3.rmax >= 49 || G3.t > 9000) { G3.enCours = false; carteMini[vigneMini] = [vignette(G3, 96), G3.rmax / 49]; vigneMini++; break; } }
+}
+const gn = carte.getContext("2d");
+const marges = [34, 8, 6, 26];
+function posC(T, H, W, h) { return [marges[0] + (T + 20.6) / 11.2 * (W - marges[0] - marges[1]), h - marges[3] - (H + 0.06) / 1.12 * (h - marges[2] - marges[3])]; }
+function dessinerNuage() {
+  const r = carte.getBoundingClientRect(), W = r.width, h = r.height; if (W < 20) return; const k = C.dpr;
+  if (carte.width !== Math.round(W * k)) { carte.width = Math.round(W * k); carte.height = Math.round(h * k); }
+  gn.setTransform(k, 0, 0, k, 0, 0); gn.fillStyle = "#07040f"; gn.fillRect(0, 0, W, h);
+  gn.globalCompositeOperation = "lighter"; const t = (W - marges[0] - marges[1]) / 5.6;
+  carteMini.forEach((m, i) => { const [x, y] = posC(...caseTH(i), W, h), s = Math.min(t, 46) * (0.35 + 0.65 * m[1]); gn.globalAlpha = 0.8; gn.drawImage(m[0], x - s / 2, y - s / 2, s, s); });
+  gn.globalAlpha = 1; gn.globalCompositeOperation = "source-over";
+  gn.strokeStyle = "#4a3d73"; gn.lineWidth = 1; gn.strokeRect(marges[0], marges[2], W - marges[0] - marges[1], h - marges[2] - marges[3]);
+  gn.fillStyle = "#cfc8e8"; gn.font = "11px system-ui"; gn.textAlign = "center";
+  for (const T of [-20, -17.5, -15, -12.5, -10]) gn.fillText(C.fr(T, T % 1 ? 1 : 0) + (T === -10 ? " °C" : ""), posC(T, 0, W, h)[0] - (T === -10 ? 8 : 0), h - 10);
+  gn.save(); gn.translate(12, h / 2 - 8); gn.rotate(-Math.PI / 2); gn.fillText("humidité →", 0, 0); gn.restore(); gn.textAlign = "left";
+  gn.lineJoin = "round"; for (const [l, c] of [[5, "rgba(0,0,0,.7)"], [2.4, "#fff"]]) { gn.lineWidth = l; gn.strokeStyle = c; gn.beginPath(); trace.forEach((q, i) => { const [x, y] = posC(q[0], q[1], W, h); i ? gn.lineTo(x, y) : gn.moveTo(x, y); }); gn.stroke(); }
+  const [x, y] = posC(P.T, P.H, W, h), th = THEMES[P.theme][1]; gn.fillStyle = "#fff"; gn.beginPath(); gn.arc(x, y, 5, 0, 7); gn.fill(); gn.strokeStyle = th[4]; gn.lineWidth = 3; gn.beginPath(); gn.arc(x, y, 8 + 1.5 * Math.sin(tps * 4), 0, 7); gn.stroke();
+}
+function viser(e) { const r = carte.getBoundingClientRect(), W = r.width, h = r.height;
+  const T = (e.clientX - r.left - marges[0]) / (W - marges[0] - marges[1]) * 11.2 - 20.6, H = (h - marges[3] - (e.clientY - r.top)) / (h - marges[2] - marges[3]) * 1.12 - 0.06;
+  piloter(); P.T = Math.max(-20, Math.min(-10, T)); P.H = Math.max(0, Math.min(1, H)); majCurseurs(); }
+carte.addEventListener("pointerdown", (e) => { carte.setPointerCapture(e.pointerId); viser(e); if (fini) recommencer(); });
+carte.addEventListener("pointermove", (e) => { if (e.buttons) viser(e); });
+
+let x0 = 0, y0 = 0, zoom = 1, inclCible = 0.5;
+C.pointeur({ bas: (x, y) => { x0 = x; y0 = y; }, glisse: (x, y) => { ang += (x - x0) * 0.008; inclCible = Math.max(-1.35, Math.min(1.35, inclCible + (y - y0) * 0.008)); incl = inclCible; x0 = x; y0 = y; geste = 6; },
+  molette: (d) => { zoom = Math.max(0.3, Math.min(6, zoom * Math.exp(-d * 0.0012))); } });
+// ---------------------------------------------------------------- visite guidée et explications
+const pilote = (T, H, o) => () => { rMode.fixer("pilote"); P.T = T; P.H = H; Object.assign(P, { averse: false, vapeur: 0.55 }, o || {}); cAverse.classList.remove("actif"); inclCible = o && o.incl != null ? o.incl : 0.45; recommencer(); };
+const ETAPES = [
+  { t: "Un germe dans un nuage", d: 13, f: pilote(-19.7, 0.72), x: "Tout commence par une poussière gelée de quelques micromètres. Dans un nuage froid, la vapeur d'eau est <b>sursaturée</b> par rapport à la glace: elle se dépose sur le germe. La glace a une structure cristalline <b>hexagonale</b>: la plaquette l'est aussi." },
+  { t: "La vapeur vient par diffusion", d: 14, f: pilote(-15.2, 0.45, { vapeur: 1, incl: 0 }), x: "Les bandes de couleur autour du cristal sont des lignes d'égale densité de vapeur. Près de la glace, la vapeur est épuisée: elle arrive de plus loin par <b>diffusion</b>. Les lignes sont serrées aux pointes: le <b>gradient</b> y est fort, donc le flux aussi (loi de Fick)." },
+  { t: "Les pointes gagnent", d: 14, f: pilote(-16.4, 0.6, { vapeur: 0.8 }), x: "Un angle qui dépasse un peu rencontre une vapeur plus dense: il pousse plus vite, dépasse encore plus, et devient une branche. C'est une <b>instabilité</b>. La branche en produit d'autres sur ses côtés." },
+  { t: "Changer de nuage en route", d: 17, f: pilote(-19.6, 0.8), a: (u) => { if (u > 0.42 && P.T < -16) { P.T = -15; P.H = 0.35; majCurseurs(); } if (u > 0.75 && P.T > -16) { P.T = -18.2; P.H = 0.8; majCurseurs(); } }, x: "Le cristal commence en plaquette. Le vent l'emporte vers -15 °C: des branches jaillissent aux six coins. Puis il retourne au froid, et des plaquettes se forment au bout des branches. <b>La forme raconte le voyage</b>: Nakaya appelait les flocons des lettres envoyées du ciel." },
+  { t: "Pourquoi six branches semblables?", d: 17, f: () => { P.sym = false; cSym.checked = false; blocBruit.style.display = ""; pilote(-16.2, 0.55, { incl: 0.2 })(); }, x: "Ici, chaque branche pousse seule, avec ses propres fluctuations. Les six se ressemblent quand même: elles sont si proches qu'elles traversent <b>les mêmes conditions au même moment</b>. Aucune ne « sait » ce que font les autres, et la symétrie n'est jamais parfaite." },
+  { t: "Tous différents", d: 16, f: () => { P.sym = true; cSym.checked = true; blocBruit.style.display = "none"; rMode.fixer("hasard"); recommencer(); if (!P.averse) cAverse.click(); }, x: "Deux flocons ne suivent jamais le même trajet dans le nuage. Avec une histoire différente, chacun a sa forme: le nombre de possibilités est immense." },
+];
+const V = Visite(C, ETAPES, (e) => { zoom = 1; C.lecture = true; C.majLecture(); e.f(); });
+V.bouton(sV);
+const q = Comprendre(C);
+q("Quel est le modèle?", "Le plan est découpé en mailles hexagonales. À chaque pas, la vapeur diffuse de maille en maille:<span class='fbloc'>∂n/∂t = D Δn</span>Au contact de la glace, elle se dépose. Une maille du bord ne rejoint le cristal que si elle a reçu assez de matière; il en faut beaucoup moins dans un creux que sur une face plane. C'est le modèle de Gravner et Griffeath (2008).");
+q("Que règlent la température et l'humidité?", "L'humidité fixe la quantité de vapeur disponible: plus il y en a, plus la croissance est rapide et ramifiée. La température change la façon dont les molécules s'accrochent aux faces. Près de -15 °C les faces sont instables et les branches apparaissent; en s'en éloignant, les faces restent planes. La correspondance entre ces réglages et les paramètres du modèle est <b>qualitative</b>.");
+q("Qu'est-ce qui n'est pas dans le modèle?", "Le modèle est plan: seuls les cristaux plats sont montrés, entre -20 et -10 °C environ. Vers -5 °C, les vrais cristaux sont des aiguilles et des colonnes. L'épaisseur vient du calcul, mais le relief est agrandi. La chaleur libérée par le dépôt n'est pas prise en compte. La croissance est accélérée: un flocon de quelques millimètres met plutôt une demi-heure à se former, et le facteur d'accélération varie ici d'un moment à l'autre.");
+q("Les flocons sont-ils colorés?", "Non, la glace est transparente. Les couleurs servent ici à lire l'histoire du cristal: avec le premier réglage, une même couleur marque la glace formée au même moment, comme les cernes d'un arbre. La neige paraît blanche car ses innombrables facettes diffusent toutes les couleurs de la même façon.");
+q("Quel rapport avec le givre et les éclairs?", "La diffusion et l'instabilité des pointes se retrouvent dans le givre des vitres, les dépôts métalliques d'électrolyse ou les <a href='decharge.html' style='color:#ff8cf0'>figures de Lichtenberg</a>. La glace ajoute les six directions privilégiées de son réseau.");
+
+// ---------------------------------------------------------------- boucle
+majTheme();
+let qualite = 1, lent = 0;
+if (!gl) { C.hud.innerHTML = "Cette simulation a besoin de WebGL 2 (Chrome, Firefox ou Edge récent)."; }
+else {
+  initGL(); creer(); recommencer();
+  C.demarrer((dt, reel) => {
+    V.avancer(reel);
+    if (!P.averse) croitre(dt);
+    if (fini && !P.averse) { tFini += reel; if (P.auto && !charge && !V.active() && tFini > 7) recommencer(); }
+  }, (dt) => {
+    if (C.lecture) tps += dt;
+    if (P.averse) preparerAverse(); else preparerMini();
+    geste = Math.max(0, geste - dt);
+    if (P.tourne && C.lecture && !geste) { ang += 0.10 * dt; incl += (inclCible + 0.10 * Math.sin(tps * 0.35) - incl) * Math.min(1, dt * 1.5); }
+    const cibleV = P.suivre ? Math.max(26, F.rmax * 1.28) : F.R * 0.95; vue += (cibleV - vue) * Math.min(1, dt * 1.6);
+    if (donneesNeuves) { remplir(F, P.couleur); donneesNeuves = false; }
+    // résolution adaptée à la carte graphique
+    if (dt > 0.034) lent++; else lent = Math.max(0, lent - 0.25); if (lent > 25 && qualite > 0.45) { qualite *= 0.82; lent = 0; }
+    const e = Math.min(C.dpr, 1.5) * qualite, minD = Math.min(C.W / C.H, 1);
+    image({ w: C.W * e, h: C.H * e, vue: vue / zoom / minD, a: ang, b: incl, fond: 1, vapeur: P.vapeur, flocon: P.averse ? 0 : 1 });
+    ctx.globalCompositeOperation = "source-over"; ctx.globalAlpha = 1; ctx.imageSmoothingQuality = "high"; ctx.drawImage(glc, 0, 0, C.W, C.H);
+    if (P.averse) dessinerAverse(dt);
+    dessinerNuage();
+    C.hud.innerHTML = P.averse ? "<span class='grand'>Averse de flocons</span><br>" + lutins.length + " cristaux différents" :
+      "<span class='grand'>" + (fini ? "Flocon terminé" : forme()[0].toUpperCase() + forme().slice(1)) + "</span><br>T = <span class='v'>" + C.fr(P.T, 1) + " °C</span>  humidité = <span class='v'>" + Math.round(100 * P.H) + " %</span>";
+  });
+}
+</script>
+<script src="mobile.js"></script>
+</body>
+</html>
