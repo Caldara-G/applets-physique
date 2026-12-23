@@ -1,0 +1,381 @@
+<!doctype html>
+<html lang="fr" data-domaine="complements">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Les échelles de l'Univers — MP* Malherbe</title>
+<link rel="stylesheet" href="complements.css">
+<link rel="stylesheet" href="domaines.css">
+<style>
+#hud { font-variant-numeric: tabular-nums; max-width: 480px; }
+.etapes { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; margin: 6px 0; }
+.etapes button { text-align: left; font: inherit; font-size: 12px; padding: 5px 7px; border-radius: 5px; border: 1px solid #3a2f5c; background: #15101f; color: #e8e2f6; cursor: pointer; }
+.etapes button:hover { border-color: #ff2bd6; } .etapes button.actif { background: linear-gradient(90deg, #5b1d78, #1d3f86); border-color: #ff8cf0; color: #fff; }
+.fiche { border: 1px solid rgba(255,255,255,0.15); border-radius: 10px; padding: 10px; background: rgba(255,255,255,0.04); }
+.fiche h3 { margin: 0 0 4px; font-size: 16px; color: #ffe27a; }
+.fiche img { width: 100%; border-radius: 8px; margin: 6px 0; background: #111; display: none; }
+.fiche table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.fiche td { padding: 3px 4px; border-bottom: 1px solid rgba(255,255,255,0.08); vertical-align: top; } .fiche td:first-child { color: #9fb4cc; width: 42%; }
+.fiche .txt { font-size: 12.5px; line-height: 1.55; color: #dcd6ee; margin-top: 6px; } .fiche .txt b { color: #7ff9ff; }
+.fiche .credit { font-size: 10.5px; color: #8aa; margin-top: 4px; }
+</style>
+</head>
+<body>
+<script src="complements.js"></script>
+<script src="visite.js"></script>
+<script src="planetarium/donnees.js"></script>
+<script src="planetarium/distances.js"></script>
+<script src="planetarium/astro.js"></script>
+<script src="planetarium/rendu.js"></script>
+<script src="planetarium/musique.js"></script>
+<script src="echelles/donnees.js"></script>
+<script>
+"use strict";
+/* Les échelles de l'Univers: un seul zoom logarithmique, de la Terre (10^7 m) à l'univers observable (10^27 m).
+   Toutes les positions sont en mètres, relatives au Soleil, dans le repère équatorial J2000. */
+const C = Cadre("Les échelles de l'Univers", "Échelles de l'Univers");
+const ctx = C.ctx, A = ASTRO, D2R = A.D2R, TAU = 2 * Math.PI, fr = C.fr;
+const c0 = 299792458, UA = 1.495978707e11, AL = 9.4607304725808e15, AN = 31557600;
+RENDU.charger("terre", "textures/terre_couleur.jpg"); RENDU.charger("fond", "echelles/fond_diffus.jpg");
+const PHOTOS = {}; for (const n of ["m31", "m33", "m83", "m104"]) { PHOTOS[n] = new Image(); PHOTOS[n].src = "echelles/" + n + ".jpg"; }
+
+const S = { lg: 7.35, yaw: 0.6, pitch: 0.3, tourne: true, noms: true, orbites: true, musique: false, vol: 0.5, reelles: false, date: new Date() };
+let ANIM = null, etape = 0, limites = 0;
+
+// =================================================================== outils mathématiques
+const V = { dot: (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], cross: (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], mix: (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t], k: (a, s) => [a[0] * s, a[1] * s, a[2] * s], add: (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]] };
+const lisse = (x, a, b) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+/** fenêtre: apparition entre a et b, disparition entre c et d (en log10 de la largeur du champ) */
+const fen = (a, b, c, d) => (a == null ? 1 : lisse(S.lg, a, b)) * (c == null ? 1 : 1 - lisse(S.lg, c, d));
+let graine = 12345; const alea = () => (graine = (graine * 48271) % 2147483647) / 2147483647, gauss = () => Math.sqrt(-2 * Math.log(alea() + 1e-12)) * Math.cos(TAU * alea());
+
+// repères: écliptique et galactique, exprimés dans le repère équatorial
+const ECL = [A.eclVersEq([1, 0, 0]), A.eclVersEq([0, 1, 0]), A.eclVersEq([0, 0, 1])];
+const GN = A.radec(192.859, 27.128), GX = A.radec(266.405, -28.936), GAL = [GX, V.cross(GN, GX), GN];
+const gal2eq = g => [0, 1, 2].map(i => g[0] * GAL[0][i] + g[1] * GAL[1][i] + g[2] * GAL[2][i]);
+const RC = 26700;                                    // distance au centre galactique (al)
+const CENTRE_GAL = V.k(GX, RC * AL);
+
+// =================================================================== corps du système solaire
+const PL = [["mercure", "Mercure", "#c9b8a6", 88], ["venus", "Vénus", "#fff2c8", 224.7], ["terre", "Terre", "#6fb7ff", 365.26], ["mars", "Mars", "#ff8a5c", 687], ["jupiter", "Jupiter", "#f3d3a3", 4332.6], ["saturne", "Saturne", "#f0dc9a", 10759], ["uranus", "Uranus", "#a9e6f0", 30687], ["neptune", "Neptune", "#7aa6ff", 60190]];
+const ecl2 = v => V.k(A.eclVersEq(v), UA);
+let SOL = null;
+function pluton(M0) { const e = 0.2488, i = 17.16 * D2R, O = 110.30 * D2R, w = 113.77 * D2R, a = 39.48; let E = M0; for (let k = 0; k < 12; k++) E -= (E - e * Math.sin(E) - M0) / (1 - e * Math.cos(E)); const x = a * (Math.cos(E) - e), y = a * Math.sqrt(1 - e * e) * Math.sin(E), cw = Math.cos(w), sw = Math.sin(w), cO = Math.cos(O), sO = Math.sin(O), ci = Math.cos(i), si = Math.sin(i);
+  return ecl2([(cw * cO - sw * sO * ci) * x + (-sw * cO - cw * sO * ci) * y, (cw * sO + sw * cO * ci) * x + (-sw * sO + cw * cO * ci) * y, sw * si * x + cw * si * y]); }
+(function () {
+  const J = A.jd(S.date), corps = {}, orb = {};
+  for (const [k, , , T] of PL) { corps[k] = ecl2(A.helio(k, J)); orb[k] = []; for (let q = 0; q <= 180; q++) orb[k].push(ecl2(A.helio(k, J + T * q / 180))); }
+  const Mp = (14.86 + (J - 2451545) / 90560 * 360) * D2R; corps.pluton = pluton(Mp); orb.pluton = []; for (let q = 0; q <= 180; q++) orb.pluton.push(pluton(Mp + TAU * q / 180));
+  const l = V.k(A.lune(J).eq, 1000); corps.lune = V.add(corps.terre, l); orb.lune = []; for (let q = 0; q <= 90; q++) orb.lune.push(V.add(corps.terre, V.k(A.lune(J + 27.32 * q / 90).eq, 1000)));
+  const an = 2000 + (J - 2451545) / 365.25; corps.v1 = V.k(A.radec(258, 12.4), (173.1 + 3.57 * (an - 2026.87)) * UA); corps.v2 = V.k(A.radec(303, -59.5), (145 + 3.2 * (an - 2026.87)) * UA);
+  SOL = { J, corps, orb, dLune: Math.hypot(...l) };
+})();
+const RAY = { terre: 6.371e6, lune: 1.7374e6, soleil: 6.957e8, mercure: 2.4397e6, venus: 6.0518e6, mars: 3.3895e6, jupiter: 6.9911e7, saturne: 5.8232e7, uranus: 2.5362e7, neptune: 2.4622e7, pluton: 1.1883e6 };
+
+// =================================================================== galaxies et amas (positions réelles: α, δ, distance)
+// nom, α, δ, distance (millions d'al), taille (milliers d'al), teinte, photo, largeur de la photo (milliers d'al), priorité
+const GALAXIES = [["Grand Nuage de Magellan", 80.9, -69.8, 0.163, 32, "b", null, 0, 9], ["Petit Nuage de Magellan", 13.2, -72.8, 0.2, 19, "b", null, 0, 8], ["Naine du Sagittaire", 283.8, -30.5, 0.07, 10, "j", null, 0, 4], ["Naine du Fourneau", 40, -34.4, 0.46, 6, "j", null, 0, 2], ["Naine du Sculpteur", 15, -33.7, 0.29, 5, "j", null, 0, 2], ["Leo I", 152.1, 12.3, 0.82, 3, "j", null, 0, 2],
+  ["Galaxie d'Andromède", 10.68, 41.27, 2.54, 152, "j", "m31", 124, 10], ["Galaxie du Triangle", 23.46, 30.66, 2.73, 61, "b", "m33", 86, 8], ["NGC 6822", 296.2, -14.8, 1.63, 7, "b", null, 0, 3], ["IC 10", 5.1, 59.3, 2.2, 5, "b", null, 0, 3], ["IC 1613", 16.2, 2.1, 2.38, 10, "b", null, 0, 3], ["WLM", 0.5, -15.5, 3.04, 8, "b", null, 0, 3], ["NGC 185", 9.7, 48.3, 2.08, 8, "j", null, 0, 1], ["NGC 147", 8.3, 48.5, 2.53, 9, "j", null, 0, 1],
+  ["NGC 3109", 150.8, -26.2, 4.3, 20, "b", null, 0, 3], ["Maffei 1", 39.1, 59.7, 11, 75, "j", null, 0, 4], ["IC 342", 56.7, 68.1, 10.7, 75, "b", null, 0, 4], ["NGC 253", 11.9, -25.3, 11.4, 90, "b", null, 0, 5], ["NGC 300", 13.7, -37.7, 6.1, 45, "b", null, 0, 3], ["Galaxie de Bode (M81)", 148.9, 69.1, 11.8, 95, "j", null, 0, 6], ["Centaurus A", 201.4, -43, 12.4, 100, "j", null, 0, 6], ["M83", 204.25, -29.9, 15, 60, "b", "m83", 85, 6], ["M94", 192.7, 41.1, 16, 50, "j", null, 0, 3], ["M101 (Moulinet)", 210.8, 54.35, 21, 170, "b", null, 0, 6], ["M51 (Tourbillon)", 202.5, 47.2, 27, 77, "b", null, 0, 6], ["M104 (Sombrero)", 190, -11.6, 31, 50, "j", "m104", 110, 5], ["M66 (triplet du Lion)", 170.1, 13, 31, 95, "b", null, 0, 4], ["NGC 1023", 40.1, 39.1, 34, 85, "j", null, 0, 2], ["M74", 24.2, 15.8, 32, 95, "b", null, 0, 3], ["NGC 2903", 143, 21.5, 30, 80, "b", null, 0, 2], ["NGC 6946", 308.7, 60.15, 25, 40, "b", null, 0, 3], ["M106", 184.7, 47.3, 24, 135, "b", null, 0, 3]].map(([nom, ra, dec, d, t, c, ph, lp, pr]) => ({ nom, p: V.k(A.radec(ra, dec), d * 1e6 * AL), d: d * 1e6, t: t * 1e3 * AL, c, ph, lp: lp * 1e3 * AL, pr }));
+// nom, α, δ, distance (millions d'al), rayon (millions d'al), nombre de points, priorité
+const AMAS = [["Amas de la Vierge", 187.7, 12.4, 54, 7, 900, 10], ["Amas du Fourneau", 54.6, -35.5, 62, 4, 260, 7], ["Amas de l'Éridan", 52, -21, 75, 5, 160, 4], ["Amas de la Machine pneumatique", 157.5, -35.3, 133, 6, 220, 4], ["Amas de l'Hydre", 159.2, -27.5, 175, 7, 380, 6], ["Amas du Centaure", 192.2, -41.3, 170, 8, 480, 7], ["Amas de la Règle (Grand Attracteur)", 243.6, -60.9, 220, 9, 700, 9], ["Amas de Persée", 49.95, 41.5, 240, 9, 800, 8], ["Amas des Poissons", 17, 32.4, 225, 9, 350, 5], ["Amas du Paon", 281.8, -63.3, 200, 8, 260, 3], ["Amas de la Chevelure (Coma)", 195, 27.98, 321, 11, 1100, 9], ["Amas du Lion", 176.1, 19.8, 295, 9, 500, 6], ["Amas d'Ophiuchus", 258.1, -23.4, 380, 9, 400, 4], ["Superamas d'Hercule", 241.3, 17.7, 500, 22, 700, 7], ["Superamas de Shapley", 202, -31.5, 650, 34, 1700, 9]].map(([nom, ra, dec, d, r, n, pr]) => ({ nom, p: V.k(A.radec(ra, dec), d), d: d * 1e6, r, n, pr }));
+
+// =================================================================== points: WebGL (repli en 2D si indisponible)
+const cg = document.createElement("canvas"); let gl = null, prg = null, U = {};
+const VS = "attribute vec3 p;attribute vec4 c;attribute float t;uniform vec3 o,ou,ex,ey,ez;uniform float ep;uniform vec2 f,oc;uniform float s,E,a,g,rmax,tmax,mode,upc;varying vec4 v;void main(){vec3 q=p*s+o;float x=dot(q,ex),y=dot(q,ey),z=dot(q,ez),d=E-z;float al=a*c.a;vec3 w=p+ou;if(rmax>0.)al*=1.-smoothstep(rmax*.8,rmax,length(w));if(ep>0.)al*=1.-smoothstep(ep*.7,ep,abs(dot(w,ez)));if(d<.02||al<.002){gl_Position=vec4(9.,9.,9.,1.);gl_PointSize=1.;v=vec4(0.);return;}gl_Position=vec4(x*f.x+oc.x*d,y*f.y+oc.y*d,0.,d);float z0=t*g*clamp(E/d,.45,2.6);if(mode>.5){float m=t+5.*log(max(d*upc,1e-6)*.1)/2.302585;float e=6.6-m;float pres=1.-smoothstep(.55,1.1,length(q));z0=max(g*(1.6+.85*e)*step(0.,e),pres*g*(5.+max(0.,3.-t*.35)));al*=clamp(max(.25+e*.3,pres*.85),0.,1.);if(e<0.&&pres<.02){gl_Position=vec4(9.,9.,9.,1.);}}gl_PointSize=clamp(z0,1.,tmax);if(z0<1.)al*=max(z0,.15);v=vec4(c.rgb*al,al);}";
+const FS = "precision mediump float;varying vec4 v;void main(){vec2 u=gl_PointCoord*2.-1.;float r=dot(u,u);if(r>1.)discard;float k=exp(-3.2*r)*(1.-r*.6);gl_FragColor=vec4(v.rgb*k,1.);}";
+function initGL() {
+  gl = cg.getContext("webgl", { alpha: false, antialias: false, premultipliedAlpha: true, preserveDrawingBuffer: true }); if (!gl) return;
+  const sh = (t, s) => { const x = gl.createShader(t); gl.shaderSource(x, s); gl.compileShader(x); if (!gl.getShaderParameter(x, gl.COMPILE_STATUS)) console.error(gl.getShaderInfoLog(x)); return x; };
+  prg = gl.createProgram(); gl.attachShader(prg, sh(gl.VERTEX_SHADER, VS)); gl.attachShader(prg, sh(gl.FRAGMENT_SHADER, FS)); gl.linkProgram(prg); gl.useProgram(prg);
+  for (const n of ["o", "ou", "ep", "ex", "ey", "ez", "f", "oc", "s", "E", "a", "g", "rmax", "tmax", "mode", "upc"]) U[n] = gl.getUniformLocation(prg, n);
+  gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); gl.clearColor(0, 0, 0, 1);
+}
+try { initGL(); } catch (e) { gl = null; }
+/** nuage de points: unité (m), tableaux; attribut c: couleur + opacité */
+function nuage(unite, L, opt) {
+  const n = L.length, P = new Float32Array(n * 3), K = new Uint8Array(n * 4), T = new Float32Array(n);
+  L.forEach((q, i) => { P[3 * i] = q[0]; P[3 * i + 1] = q[1]; P[3 * i + 2] = q[2]; K[4 * i] = q[3]; K[4 * i + 1] = q[4]; K[4 * i + 2] = q[5]; K[4 * i + 3] = q[6] * 255; T[i] = q[7]; });
+  const N = Object.assign({ unite, n, P, K, T, g: 1, rmax: 0, tmax: 40, mode: 0, upc: 0, o: [0, 0, 0] }, opt || {});
+  if (gl) { const b = d => { const x = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, x); gl.bufferData(gl.ARRAY_BUFFER, d, gl.STATIC_DRAW); return x; }; N.b = [b(P), b(K), b(T)]; }
+  return N;
+}
+function tracerNuage(N, a, o) {
+  if (a < 0.004) return; const org = o || N.o, s = N.unite / CAM.L, off = [0, 1, 2].map(i => (org[i] - CAM.c[i]) / CAM.L);
+  if (gl) {
+    ["p", "c", "t"].forEach((n, i) => { const l = gl.getAttribLocation(prg, n); gl.bindBuffer(gl.ARRAY_BUFFER, N.b[i]); gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, [3, 4, 1][i], i === 1 ? gl.UNSIGNED_BYTE : gl.FLOAT, i === 1, 0, 0); });
+    gl.uniform3fv(U.o, off); gl.uniform1f(U.s, s); gl.uniform3fv(U.ou, V.k(org, 1 / N.unite)); gl.uniform1f(U.ep, N.ep || 0); gl.uniform1f(U.a, a); gl.uniform1f(U.g, N.g * CAM.dp * (N.mode ? 1 : Math.max(0.5, Math.min(1.3, CAM.min / 720)))); gl.uniform1f(U.rmax, N.rmax); gl.uniform1f(U.tmax, N.tmax * CAM.dp); gl.uniform1f(U.mode, N.mode); gl.uniform1f(U.upc, N.mode ? CAM.L / (3.2616 * AL) : 0); gl.drawArrays(gl.POINTS, 0, N.n);
+  } else { const pas = Math.max(1, Math.ceil(N.n / 6000)); ctx.save(); ctx.globalCompositeOperation = "lighter"; for (let i = 0; i < N.n; i += pas) { const q = [N.P[3 * i] * s + off[0], N.P[3 * i + 1] * s + off[1], N.P[3 * i + 2] * s + off[2]], d = CAM.E - V.dot(q, CAM.ez); if (d < 0.05) continue; ctx.fillStyle = "rgba(" + N.K[4 * i] + "," + N.K[4 * i + 1] + "," + N.K[4 * i + 2] + "," + Math.min(1, a * N.K[4 * i + 3] / 255 * 1.5) + ")"; ctx.fillRect(CAM.cx + V.dot(q, CAM.ex) * CAM.F / d, CAM.cy - V.dot(q, CAM.ey) * CAM.F / d, 1.6, 1.6); } ctx.restore(); }
+}
+
+// =================================================================== construction des nuages
+function couleurBV(bv) { const T = 4600 * (1 / (0.92 * bv + 1.7) + 1 / (0.92 * bv + 0.62)), t = Math.max(15, Math.min(400, T / 100)); const r = t <= 66 ? 255 : 329.7 * Math.pow(t - 60, -0.1332), g = t <= 66 ? 99.47 * Math.log(t) - 161.12 : 288.12 * Math.pow(t - 60, -0.0755), b = t >= 66 ? 255 : t <= 19 ? 0 : 138.52 * Math.log(t - 10) - 305.04; return [r, g, b].map(x => Math.max(0, Math.min(255, x))); }
+const N = {};
+(function () {
+  let L = VOISINES.map(e => [e[0], e[1], e[2], ...couleurBV(Math.min(2, e[4])), 1, e[3]]); L.push([0, 0, 0, 255, 240, 200, 1, 4.83]);
+  DATA.stars.forEach(([ra, dec, m, bv], i) => { const d = DIST_AL[i]; if (!d || d < 40) return; const v = A.radec(ra, dec); L.push([v[0] * d, v[1] * d, v[2] * d, ...couleurBV(bv), 1, m - 5 * Math.log10(d / 32.616)]); });
+  N.etoiles = nuage(AL, L, { mode: 1, tmax: 16 });
+  // ceinture d'astéroïdes et ceinture de Kuiper (distributions schématiques)
+  const ceinture = (n, r1, r2, ep, c, t) => { const Q = []; for (let k = 0; k < n; k++) { const r = r1 + (r2 - r1) * (0.5 + 0.22 * gauss()), a = TAU * alea(), v = A.eclVersEq([r * Math.cos(a), r * Math.sin(a), r * ep * gauss()]); Q.push([...v, ...c, 0.35 + 0.5 * alea(), t]); } return Q; };
+  N.asteroides = nuage(UA, ceinture(2600, 2.0, 3.4, 0.08, [200, 175, 150], 1.9)); N.kuiper = nuage(UA, ceinture(5200, 36, 52, 0.09, [150, 195, 255], 2.1));
+  // nuage d'Oort: coquille presque sphérique de 2 000 à 100 000 UA
+  L = []; for (let k = 0; k < 9000; k++) { const u = alea(), r = 2000 * Math.pow(50, Math.pow(u, 0.75)), z = 2 * alea() - 1, a = TAU * alea(), q = Math.sqrt(1 - z * z), pl = r < 12000 ? 0.35 : 1, w = A.norm([q * Math.cos(a), q * Math.sin(a), z * pl]), v = A.eclVersEq(V.k(w, r)); L.push([...v, 160, 205, 255, 0.3 + 0.5 * alea(), 2.2]); } N.oort = nuage(UA, L);
+  // Voie lactée vue de l'extérieur: barre, quatre bras spiraux principaux, disque, amas globulaires (al, origine au centre galactique)
+  L = []; const mw = (x, y, z, c, a, t) => L.push([...gal2eq([x, y, z]), ...c, a, t]);
+  for (let k = 0; k < 11000; k++) { const b = alea() < 0.55, x0 = gauss() * (b ? 6200 : 2600), y0 = gauss() * (b ? 1900 : 2600), z = gauss() * (b ? 1100 : 1700), t = (180 - 28) * D2R; mw(x0 * Math.cos(t) - y0 * Math.sin(t), x0 * Math.sin(t) + y0 * Math.cos(t), z, [255, 214 + 20 * alea(), 150 + 40 * alea()], 0.045 + 0.055 * alea(), 2.6); }
+  for (let k = 0; k < 24000; k++) { const r = -9500 * Math.log(alea() * alea() + 1e-9) * 0.62, a = TAU * alea(); if (r > 56000) continue; mw(r * Math.cos(a), r * Math.sin(a), gauss() * 500, [225, 215, 215], 0.09 + 0.07 * alea(), 2.6); }
+  const tp = Math.tan(12.5 * D2R), bras = [[6.7, 1], [9.5, 1.25], [13.4, 0.8], [4.75, 1.3]];
+  for (let k = 0; k < 47000; k++) { let q = alea() * 4.35, i = 0; while (i < 3 && q > bras[i][1]) { q -= bras[i][1]; i++; } const r = 3.6 + 14.5 * Math.pow(alea(), 0.8), th = Math.PI + Math.log(r / bras[i][0]) / tp, et = 0.36 + 0.03 * r, dr = gauss() * et + (alea() < 0.3 ? et * 0.8 : 0), a = th + gauss() * 0.02 + 0.07 * Math.sin(2.3 * th + i * 2), R = (r + dr) * 3261.6, h = Math.exp(-r / 9), ty = alea();
+    const c = ty < 0.045 ? [255, 95, 150] : ty < 0.62 ? [165 + 40 * alea(), 195 + 30 * alea(), 255] : [255, 236, 214]; mw(R * Math.cos(a), R * Math.sin(a), gauss() * 260, c, (ty < 0.045 ? 0.42 : 0.12 + 0.14 * alea()) * (0.4 + h), ty < 0.045 ? 3.4 : ty > 0.985 ? 3 : 2.3); }
+  for (let k = 0; k < 1500; k++) { const q = gauss(), r = 8.2 + 0.55 * q, a = Math.PI + Math.log(r / 8.3) / tp * 0.8 + 0.05 * gauss(), s = r + 0.4 * gauss(); mw(s * 3261.6 * Math.cos(a), s * 3261.6 * Math.sin(a), gauss() * 200, [185, 210, 255], 0.2, 2.3); }
+  for (let k = 0; k < 160; k++) { const r = 9000 * Math.pow(alea(), -0.55), z = 2 * alea() - 1, a = TAU * alea(), q = Math.sqrt(1 - z * z); if (r < 130000) mw(r * q * Math.cos(a), r * q * Math.sin(a), r * z, [255, 226, 170], 0.8, 3); }
+  N.voie = nuage(AL, L, { o: CENTRE_GAL });
+  // amas voisins: positions réelles des amas; les galaxies de chaque amas et des filaments qui les relient sont tirées au hasard (millions d'al)
+  L = []; const teinte = () => alea() < 0.55 ? [255, 222, 180] : [180, 208, 255];
+  for (const a of AMAS) for (let k = 0; k < a.n; k++) { const r = a.r * 0.45 * Math.pow(alea() + 0.02, -0.35) * 0.55, g = [gauss(), gauss(), gauss()]; L.push([a.p[0] + r * g[0], a.p[1] + r * g[1], a.p[2] + r * g[2], ...teinte(), 0.75, 2.5]); }
+  const NOUS = [0, 0, 0], LI = [[NOUS, 0, 700], [0, 5, 600], [5, 4, 350], [4, 3, 260], [5, 6, 800], [3, 5, 300], [1, 2, 220], [2, NOUS, 260], [6, 9, 320], [7, 8, 700], [10, 11, 900], [11, 0, 500], [5, 14, 1100], [10, 13, 900], [6, 12, 300], [8, NOUS, 350], [1, NOUS, 180]];
+  for (const [i, j, n] of LI) { const a = Array.isArray(i) ? i : AMAS[i].p, b = Array.isArray(j) ? j : AMAS[j].p, l = Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]), cb = [gauss() * l * 0.07, gauss() * l * 0.07, gauss() * l * 0.07]; for (let k = 0; k < n; k++) { const t = alea(), w = Math.sin(Math.PI * t), e = 2.5 + l * 0.016 * (0.4 + w); L.push([0, 1, 2].map(c => a[c] + (b[c] - a[c]) * t + cb[c] * w + gauss() * e).concat(teinte(), 0.5, 2.1)); } }
+  for (let k = 0; k < 2600; k++) { const r = 620 * Math.cbrt(alea()), z = 2 * alea() - 1, a = TAU * alea(), q = Math.sqrt(1 - z * z); L.push([r * q * Math.cos(a), r * q * Math.sin(a), r * z, ...teinte(), 0.3, 1.8]); }
+  N.amas = nuage(1e6 * AL, L);
+  // toile cosmique (simulation à N corps): cube périodique de 1,5 milliard d'al
+  const o = Uint8Array.from(atob(TOILE), x => x.charCodeAt(0)), X = new Uint16Array(o.buffer), D = Uint8Array.from(atob(TOILE_D), x => x.charCodeAt(0)), n = D.length, B = 1.5;
+  L = []; for (let i = 0; i < n; i++) { const d = D[i] / 32, u = Math.min(1, d / 6); L.push([X[i] / 65535 * B, X[n + i] / 65535 * B, X[2 * n + i] / 65535 * B, 120 + 135 * u, 130 + 95 * u, 255 - 75 * u, 0.2 + 0.45 * u, 1.35 + 1.3 * u]); }
+  N.toile = nuage(1e9 * AL, L, { rmax: 1.5, ep: 0.17, g: 1.25 }); N.toile.pts = L;
+  // univers observable: la même toile répétée au hasard, plus dense près de nous; couleur selon l'époque où nous la voyons
+  const Q = []; for (let k = 0; k < 150000; k++) { const i = Math.floor(alea() * n), r = 33.8 * Math.pow(alea(), 0.43), z = 2 * alea() - 1, a = TAU * alea(), q = Math.sqrt(1 - z * z), b = [r * q * Math.cos(a), r * q * Math.sin(a), r * z].map(v => Math.round(v / B) * B), p = [b[0] + X[i] / 65535 * B - B / 2, b[1] + X[n + i] / 65535 * B - B / 2, b[2] + X[2 * n + i] / 65535 * B - B / 2], rr = Math.hypot(...p); if (rr > 33.8) continue; const u = rr / 33.8, d = Math.min(1, D[i] / 160);
+    const c = u < 0.35 ? V.mix([190, 210, 255], [255, 240, 215], u / 0.35) : u < 0.7 ? V.mix([255, 240, 215], [255, 170, 95], (u - 0.35) / 0.35) : V.mix([255, 170, 95], [190, 45, 30], (u - 0.7) / 0.3); Q.push([...p, ...c, (0.3 + 0.5 * d) * (u > 0.85 ? 0.55 : 1), 1.7 + 0.8 * d]); }
+  N.univers = nuage(1e9 * AL, Q);
+})();
+
+// =================================================================== caméra
+let CAM = null, cyCour = null;
+function camera() {
+  const L = Math.pow(10, S.lg), boite = document.getElementById("visite"), rz = C.canvas.getBoundingClientRect(), rb = boite && V0.active() ? boite.getBoundingClientRect() : null, hb = rb && rb.height && rb.top < rz.bottom - 8 && rb.bottom > rz.bottom - 60 ? rz.bottom - rb.top + 6 : 0, hv = Math.max(C.H * 0.45, C.H - hb), cible = hv / 2; cyCour = cyCour == null ? cible : cyCour + (cible - cyCour) * 0.08;
+  const min = Math.min(C.W - (C.W > 700 ? 90 : 34), 2 * cyCour) * 0.96, E = 1.6;
+  let c = V.mix(SOL.corps.terre, [0, 0, 0], lisse(S.lg, 10.1, 11.4)); c = V.mix(c, CENTRE_GAL, lisse(S.lg, 20.1, 21)); c = V.mix(c, V.k(GALAXIES[6].p, 0.5), lisse(S.lg, 21.9, 22.7)); c = V.mix(c, V.k(AMAS[0].p, 1e6 * AL * 0.6), lisse(S.lg, 23.1, 23.9)); c = V.mix(c, V.k(AMAS[5].p, 1e6 * AL * 0.75), lisse(S.lg, 24.2, 24.7)); c = V.mix(c, [0, 0, 0], lisse(S.lg, 25.2, 26));
+  const t = lisse(S.lg, 17.5, 20.5), n = A.norm(V.mix(ECL[2], GAL[2], t)); let e1 = V.mix(ECL[0], GAL[0], t); e1 = A.norm(V.add(e1, V.k(n, -V.dot(e1, n)))); const e2 = V.cross(n, e1);
+  const cp = Math.cos(S.pitch), ez = [0, 1, 2].map(i => cp * (Math.cos(S.yaw) * e1[i] + Math.sin(S.yaw) * e2[i]) + Math.sin(S.pitch) * n[i]), ex = A.norm(V.cross(n, ez)), ey = V.cross(ez, ex);
+  CAM = { L, c, ex, ey, ez, E, F: E * min, min, cx: (C.W - (C.W > 700 ? 60 : 24)) / 2, cy: cyCour, dp: Math.min(1.5, C.dpr) };
+}
+/** projection d'une position (m): [x, y, pixels par mètre, profondeur] */
+function pr(p) { const q = [(p[0] - CAM.c[0]) / CAM.L, (p[1] - CAM.c[1]) / CAM.L, (p[2] - CAM.c[2]) / CAM.L], d = CAM.E - V.dot(q, CAM.ez); if (d < 0.03) return null; const k = CAM.F / d; return [CAM.cx + V.dot(q, CAM.ex) * k, CAM.cy - V.dot(q, CAM.ey) * k, k / CAM.L, d]; }
+const dedans = p => p && p[0] > -60 && p[0] < C.W + 60 && p[1] > -60 && p[1] < C.H + 60;
+
+// =================================================================== textes et nombres
+function texte(t, x, y, coul, al, taille, gras) { ctx.font = (gras ? "600 " : "") + (taille || 12) + "px system-ui, sans-serif"; ctx.textAlign = al || "left"; ctx.textBaseline = "middle"; ctx.lineJoin = "round"; ctx.lineWidth = 3; ctx.strokeStyle = "rgba(0,0,0,0.75)"; ctx.strokeText(t, x, y); ctx.fillStyle = coul; ctx.fillText(t, x, y); }
+let boites = [];
+function etiquette(t, x, y, coul, taille, gras, a, force) { if (!S.noms && !force || a < 0.06) return; ctx.font = (gras ? "600 " : "") + taille + "px system-ui, sans-serif"; const w = ctx.measureText(t).width, b = [x - 2, y - taille * 0.65, x + w + 2, y + taille * 0.65]; if (!force && (b[2] > C.W - 30 || boites.some(q => b[0] < q[2] && b[2] > q[0] && b[1] < q[3] && b[3] > q[1]))) return; boites.push(b); ctx.globalAlpha = Math.min(1, a); texte(t, x, y, coul, "left", taille, gras); ctx.globalAlpha = 1; }
+const sig = (x, n) => { if (!isFinite(x) || x === 0) return "0"; const e = Math.floor(Math.log10(Math.abs(x))), r = Math.round(x / 10 ** (e - n + 1)) * 10 ** (e - n + 1); return r >= 1000 ? Math.round(r).toLocaleString("fr-FR") : fr(r, Math.max(0, n - 1 - e)).replace(/(,\d*?)0+$/, "$1").replace(/,$/, ""); };
+const plur = (x, s) => s + (x >= 2 ? "s" : "");
+const millions = (x, u) => x >= 1e9 * 0.9995 ? sig(x / 1e9, 3) + plur(x / 1e9, " milliard") + " " + u : x >= 1e6 * 0.9995 ? sig(x / 1e6, 3) + plur(x / 1e6, " million") + " " + u : sig(x, 3) + " " + u;
+function dist(m) { if (m < 1e6) return sig(m / 1e3, 3) + " km"; if (m < 0.03 * UA) return millions(m / 1e3, m >= 1e9 ? "de km" : "km"); if (m < 0.1 * AL) return sig(m / UA, 3) + " UA"; const a = m / AL; return a >= 1e6 * 0.9995 ? millions(a, "d'années-lumière") : sig(a, 3) + " " + plur(a, "année") + "-lumière"; }
+const exposant = n => String(n).replace(/\d|-/g, c => "⁰¹²³⁴⁵⁶⁷⁸⁹"["0123456789".indexOf(c)] || "⁻");
+const puiss = x => { const e = Math.floor(Math.log10(x) + 1e-9); return fr(x / 10 ** e, 1) + "·10" + exposant(e) + " m"; };
+function duree(s) { if (s < 1) return sig(s * 1000, 2) + " ms"; if (s < 60) return sig(s, 3) + " s"; if (s < 3600) return Math.floor(s / 60) + " min " + (Math.round(s % 60) ? Math.round(s % 60) + " s" : ""); if (s < 86400 * 2) return Math.floor(s / 3600) + " h " + (Math.round(s % 3600 / 60) ? Math.round(s % 3600 / 60) + " min" : ""); if (s < AN) return sig(s / 86400, 3) + " jours"; return millions(s / AN, s / AN < 2 ? "an" : s / AN >= 1e6 ? "d'années" : "ans"); }
+// distance comobile (al) → temps de regard en arrière: ΛCDM, H0 = 67,7 km/s/Mpc, Ωm = 0,31
+const COSMO = (() => { const H = 67.7 / 977.8, T = [[0, 0]]; let d = 0, t = 0, z = 0; while (z < 1100) { const dz = 0.002 * (1 + z), zm = z + dz / 2, E = Math.sqrt(0.31 * (1 + zm) ** 3 + 9.1e-5 * (1 + zm) ** 4 + 0.69); d += dz / E / H; t += dz / E / H / (1 + zm); z += dz; T.push([d, t]); } return T; })();
+function regard(al) { const x = al / 1e9; if (x >= COSMO[COSMO.length - 1][0]) return 13.8e9; let a = 0, b = COSMO.length - 1; while (b - a > 1) { const m = (a + b) >> 1; if (COSMO[m][0] < x) a = m; else b = m; } return (COSMO[a][1] + (COSMO[b][1] - COSMO[a][1]) * (x - COSMO[a][0]) / (COSMO[b][0] - COSMO[a][0])) * 1e9; }
+
+// =================================================================== dessin du système solaire
+function ligne(P, coul, a, ep, tir) { if (a < 0.01) return; ctx.strokeStyle = coul; ctx.globalAlpha = a; ctx.lineWidth = ep; ctx.setLineDash(tir || []); ctx.beginPath(); let av = false; for (const p of P) { const q = pr(p); if (!q || Math.abs(q[0]) > 2e4 || Math.abs(q[1]) > 2e4) { av = false; continue; } av ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1]); av = true; } ctx.stroke(); ctx.setLineDash([]); ctx.globalAlpha = 1; }
+const cercle = (o, r, e1, e2, n) => { const L = []; for (let k = 0; k <= (n || 120); k++) { const t = TAU * k / (n || 120); L.push([0, 1, 2].map(i => o[i] + r * (Math.cos(t) * e1[i] + Math.sin(t) * e2[i]))); } return L; };
+const ID = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
+function globe(nom, p, r) {
+  const s = A.norm(V.k(SOL.corps[nom], -1)); let B;
+  if (nom === "terre") { const g = A.repere(SOL.J, 0, 0).lst * D2R, c = Math.cos(g), q = Math.sin(g); B = [[c, q, 0], [-q, c, 0], [0, 0, 1]]; } else if (nom === "lune") B = RENDU.orientationLune(SOL.J); else B = RENDU.orientation(nom, SOL.J);
+  return RENDU.sphere(ctx, p[0], p[1], r, CAM.ex, CAM.ey, CAM.ez, B, s, { nom, lune: nom === "lune", sombre: nom === "terre" ? 0.07 : 0.03, gain: nom === "lune" ? 1.4 : nom === "terre" ? 1.35 : 1.25, max: 520 });
+}
+function astre(nom, titre, coul, a, pt) {
+  const p = pr(SOL.corps[nom]); if (!dedans(p) || a < 0.02) return; const r = RAY[nom] * p[2]; ctx.globalAlpha = a;
+  if (nom === "terre" && r > 1 && r < 12) { ctx.save(); ctx.globalCompositeOperation = "lighter"; C.halo(p[0], p[1], r * 3.5 + 6, "#6fb7ff", 0.55 * a); ctx.restore(); ctx.globalAlpha = a; }
+  if (nom === "terre" && r > 6) { const g = ctx.createRadialGradient(p[0], p[1], r * 0.97, p[0], p[1], r * 1.09); g.addColorStop(0, "rgba(110,180,255,0.55)"); g.addColorStop(1, "rgba(110,180,255,0)"); ctx.fillStyle = g; ctx.beginPath(); ctx.arc(p[0], p[1], r * 1.09, 0, 7); ctx.fill(); }
+  if (!(r > 3 && nom !== "pluton" && globe(nom, p, r))) { const q = Math.max(r, S.reelles ? 0.6 : pt || 3); ctx.save(); ctx.globalCompositeOperation = "lighter"; C.halo(p[0], p[1], q * 3.5, coul, 0.45 * a); ctx.restore(); ctx.globalAlpha = a; ctx.fillStyle = coul; ctx.beginPath(); ctx.arc(p[0], p[1], q, 0, 7); ctx.fill(); }
+  ctx.globalAlpha = 1; etiquette(titre, p[0] + Math.max(r * 0.78, 4) + 6, p[1] - Math.max(r * 0.78, 5), coul, 12.5, true, a);
+}
+function systemeSolaire() {
+  const J = SOL.corps, lg = S.lg;
+  if (S.orbites) ligne(SOL.orb.lune, "#cfd8e6", 0.7 * fen(8.4, 8.8, 9.9, 10.5), 1.4);
+  const aO = fen(9.9, 10.8, 14.6, 15.3);
+  if (S.orbites && aO > 0.01) for (const [k, , c] of PL) ligne(SOL.orb[k], c, aO * 0.65, 1.3);
+  if (S.orbites) ligne(SOL.orb.pluton, "#d9b38c", 0.6 * fen(12, 12.6, 14.6, 15.3), 1.2, [5, 5]);
+  // Soleil
+  const ps = pr([0, 0, 0]) || [-1e6, -1e6, 0, 1], aSol = 1 - lisse(lg, 18.2, 19.2); if (dedans(ps) && aSol > 0.01) { const r = RAY.soleil * ps[2], h = Math.max(r * 4, 26 * (1 - 0.6 * lisse(lg, 14, 17))); ctx.save(); ctx.globalCompositeOperation = "lighter"; C.halo(ps[0], ps[1], h, "#ffe9a8", 0.8 * aSol); C.halo(ps[0], ps[1], h * 0.35, "#ffffff", 0.9 * aSol); ctx.restore(); ctx.globalAlpha = aSol; ctx.fillStyle = "#fff8dc"; ctx.beginPath(); ctx.arc(ps[0], ps[1], Math.max(r, S.reelles ? 0.8 : 3 - 1.5 * lisse(lg, 14, 17)), 0, 7); ctx.fill(); ctx.globalAlpha = 1; if (lg > 10.6) etiquette("Soleil", ps[0] + 9, ps[1] + 12, "#ffe27a", 13, true, aSol); }
+  // planètes, de la plus lointaine à la plus proche de l'observateur
+  const L = PL.map(p => [pr(J[p[0]]), p]).filter(x => x[0]).sort((a, b) => b[0][3] - a[0][3]);
+  for (const [p, [k, n, c]] of L) { const sep = Math.hypot(p[0] - ps[0], p[1] - ps[1]), a = k === "terre" ? (lg < 11.2 ? 1 : lisse(sep, 5, 14)) : (lg > 9.8 ? lisse(sep, 5, 14) : 0) * fen(9.8, 10.8, null); astre(k, n, c, a * (1 - lisse(lg, 14.6, 15.2)), k === "jupiter" || k === "saturne" ? 4 : 3); }
+  astre("pluton", "Pluton", "#e6c7a4", fen(12.5, 12.9, 14.4, 15), 2.2);
+  astre("lune", "Lune", "#dfe6ef", fen(8.3, 8.6, 9.95, 10.4), 2.6);
+  // satellites artificiels autour de la Terre
+  const aS = fen(null, null, 8.3, 8.8); if (aS > 0.01) { const i = 51.6 * D2R, iss = cercle(J.terre, 6.79e6, ID[0], [0, Math.cos(i), Math.sin(i)]); ligneAvecOcc(iss, "#7ff9ff", aS * lisse(-lg, -7.95, -7.75)); if (lg > 7.6) ligneAvecOcc(cercle(J.terre, 4.2164e7, ID[0], ID[1]), "#ffcf6b", aS * lisse(lg, 7.6, 7.85)); }
+  // héliosphère et sondes Voyager
+  const aH = fen(13.1, 13.5, 14.9, 15.5); if (aH > 0.01) { const r = 120 * UA * ps[2], g = ctx.createRadialGradient(ps[0], ps[1], r * 0.75, ps[0], ps[1], r); g.addColorStop(0, "rgba(90,130,255,0)"); g.addColorStop(1, "rgba(120,160,255," + 0.28 * aH + ")"); ctx.fillStyle = g; ctx.beginPath(); ctx.arc(ps[0], ps[1], r, 0, 7); ctx.fill(); ctx.globalAlpha = aH; ctx.strokeStyle = "rgba(150,185,255,0.9)"; ctx.lineWidth = 1.5; ctx.stroke(); ctx.globalAlpha = 1; etiquette("héliopause (≈ 120 UA)", ps[0] + r * 0.72, ps[1] - r * 0.74, "#a9c4ff", 12.5, true, aH);
+    for (const [k, n] of [["v1", "Voyager 1"], ["v2", "Voyager 2"]]) { const p = pr(J[k]); if (!dedans(p)) continue; ligne([[0, 0, 0], J[k]], "#9dffcf", aH * 0.35, 1, [3, 5]); ctx.globalAlpha = aH; ctx.fillStyle = "#9dffcf"; ctx.fillRect(p[0] - 2.5, p[1] - 2.5, 5, 5); ctx.globalAlpha = 1; etiquette(n + " (≈ " + Math.round(Math.hypot(...J[k]) / UA) + " UA)", p[0] + 7, p[1], "#9dffcf", 12, false, aH); } }
+  const aK = fen(12.7, 13, 13.7, 14.2); if (aK > 0.05) { const p = pr(V.k(A.eclVersEq([Math.cos(2.2), Math.sin(2.2), 0]), 44 * UA)); if (dedans(p)) etiquette("ceinture de Kuiper", p[0], p[1] + 14, "#9ec5ff", 12, false, aK); }
+  const aA = fen(11.6, 11.9, 12.4, 12.7); if (aA > 0.05) { const p = pr(V.k(A.eclVersEq([Math.cos(4), Math.sin(4), 0]), 2.7 * UA)); if (dedans(p)) etiquette("ceinture d'astéroïdes", p[0], p[1], "#d8bfa0", 12, false, aA); }
+  const aN = fen(15.3, 15.8, 17, 17.5); if (aN > 0.02) { const r = 1e5 * UA * ps[2]; ctx.globalAlpha = aN * 0.7; ctx.strokeStyle = "rgba(170,215,255,0.8)"; ctx.setLineDash([5, 7]); ctx.lineWidth = 1.3; ctx.beginPath(); ctx.arc(ps[0], ps[1], r, 0, 7); ctx.stroke(); ctx.setLineDash([]); ctx.globalAlpha = 1; etiquette("nuage d'Oort (jusqu'à ≈ 100 000 UA)", ps[0] - r * 0.6, ps[1] + r * 0.9, "#bfe0ff", 12.5, true, aN); }
+}
+/** cercle autour de la Terre, partie arrière masquée par le globe */
+function ligneAvecOcc(P, coul, a) { if (a < 0.02) return; const t = pr(SOL.corps.terre), R = RAY.terre * t[2]; ctx.strokeStyle = coul; ctx.lineWidth = 1.5; ctx.globalAlpha = a * 0.9; ctx.beginPath(); let av = false; for (const p of P) { const q = pr(p), cache = q && q[3] > t[3] && Math.hypot(q[0] - t[0], q[1] - t[1]) < R; if (!q || cache) { av = false; continue; } av ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1]); av = true; } ctx.stroke(); ctx.globalAlpha = 1; }
+
+// =================================================================== étoiles, galaxies, grandes structures
+const LUEUR = {}; for (const [k, c] of [["b", "175,200,255"], ["j", "255,222,175"]]) { const cv = document.createElement("canvas"); cv.width = cv.height = 64; const x = cv.getContext("2d"), g = x.createRadialGradient(32, 32, 0, 32, 32, 32); g.addColorStop(0, "rgba(255,250,235,1)"); g.addColorStop(0.16, "rgba(" + c + ",0.75)"); g.addColorStop(0.5, "rgba(" + c + ",0.22)"); g.addColorStop(1, "rgba(" + c + ",0)"); x.fillStyle = g; x.fillRect(0, 0, 64, 64); LUEUR[k] = cv; }
+const NOMS_ET = { "Proxima Centauri": "Proxima du Centaure", "Rigil Kentaurus": "Alpha du Centaure A et B", "Barnard's Star": "Étoile de Barnard", "Sirius": "Sirius", "Procyon": "Procyon", "Ran": "Epsilon de l'Éridan", "Altair": "Altaïr", "Vega": "Véga", "Fomalhaut": "Fomalhaut", "Pollux": "Pollux", "Arcturus": "Arcturus", "Wolf 359": "Wolf 359", "Lalande 21185": "Lalande 21185", "Ross 128": "Ross 128" };
+const REP = VOISINES.filter(e => NOMS_ET[e[5]]).map(e => ({ n: NOMS_ET[e[5]], p: [e[0] * AL, e[1] * AL, e[2] * AL], d: { "Proxima Centauri": 4.25, "Rigil Kentaurus": 4.34 }[e[5]] || Math.hypot(e[0], e[1], e[2]) }));
+for (const n of ["Bételgeuse", "Rigel", "Antarès", "Aldébaran", "Spica", "Deneb"]) { const i = DATA.stars.findIndex(s => DATA.names[s[4]] && DATA.names[s[4]][0] === n); if (i >= 0 && DIST_AL[i]) REP.push({ n, d: DIST_AL[i], p: V.k(A.radec(DATA.stars[i][0], DATA.stars[i][1]), DIST_AL[i] * AL) }); }
+function lointain() {
+  const aE = fen(16.1, 16.7, 19.4, 19.9); if (aE > 0.02) for (const e of REP) { if (e.d * AL > CAM.L * 1.1 || e.d * AL < CAM.L * 0.05) continue; const p = pr(e.p); if (dedans(p)) etiquette(e.n + (e.d < 1000 ? " (" + sig(e.d, 3) + " al)" : ""), p[0] + 7, p[1] - 6, "#ffe9b8", 12, e.n.startsWith("Proxima"), aE); }
+  // repères de la Voie lactée
+  const aV = fen(20.3, 20.8, 21.35, 21.6); if (aV > 0.02) { const s = pr([0, 0, 0]), g = pr(CENTRE_GAL); if (dedans(s)) { ctx.globalAlpha = aV; ctx.strokeStyle = "#ffe27a"; ctx.lineWidth = 1.8; ctx.beginPath(); ctx.arc(s[0], s[1], 7, 0, 7); ctx.stroke(); ctx.globalAlpha = 1; etiquette("le Soleil", s[0] + 11, s[1], "#ffe27a", 13.5, true, aV); } if (dedans(g)) etiquette("centre galactique (Sagittarius A*)", g[0] + 9, g[1] + 14, "#ffd9a0", 12, false, aV);
+    for (const [n, r, th] of [["bras de Persée", 10.6, 200], ["bras du Sagittaire", 6.1, 150], ["bras Écu-Centaure", 6.2, 40], ["bras externe", 13.2, 165]]) { const p = pr(V.add(CENTRE_GAL, V.k(gal2eq([Math.cos(th * D2R), Math.sin(th * D2R), 0]), r * 3261.6 * AL))); if (dedans(p)) etiquette(n, p[0], p[1], "rgba(190,215,255,0.85)", 11.5, false, aV * 0.85 * fen(20.6, 20.9, null)); } }
+  // galaxies individuelles
+  const aG = fen(21.2, 21.7, 24.4, 24.9); const gx = 1 + lisse(S.lg, 22, 22.5); if (aG > 0.02) { ctx.save(); ctx.globalCompositeOperation = "lighter";
+    for (const g of GALAXIES) { const p = pr(g.p); g.e = p; if (!dedans(p)) continue; const im = g.ph && PHOTOS[g.ph].naturalWidth ? PHOTOS[g.ph] : null, w = im ? g.lp * p[2] * gx : g.t * p[2] * 1.7 * gx;
+      if (im && w > 16) { ctx.globalAlpha = aG; ctx.drawImage(im, p[0] - w / 2, p[1] - w / 2 * im.naturalHeight / im.naturalWidth, w, w * im.naturalHeight / im.naturalWidth); } else { const r = Math.max(w, 5) / 2; ctx.globalAlpha = aG * (w < 5 ? 0.75 : 0.95); ctx.translate(p[0], p[1]); ctx.rotate(g.d % 3); ctx.scale(1, 0.6); ctx.drawImage(LUEUR[g.c], -r * 1.5, -r * 1.5, 3 * r, 3 * r); ctx.setTransform(C.dpr, 0, 0, C.dpr, 0, 0); } }
+    const v = pr(CENTRE_GAL), aM = fen(22.6, 23.2, null) * aG; if (dedans(v) && aM > 0.02) { ctx.globalAlpha = aM; ctx.drawImage(LUEUR.b, v[0] - 6, v[1] - 6, 12, 12); } ctx.restore();
+    const vv = pr(CENTRE_GAL); if (dedans(vv) && S.lg > 21.6) etiquette("Voie lactée", vv[0] + 9, vv[1] + 13, "#ffe27a", 13.5, true, aG);
+    for (const g of [...GALAXIES].sort((a, b) => b.pr - a.pr)) { if (!g.e || !dedans(g.e) || g.d * AL > CAM.L * 1.2 || g.d * AL < CAM.L * (g.pr > 7 ? 0.03 : 0.08)) continue; etiquette(g.nom + (g.pr > 5 && g.d > 1e5 ? " (" + (g.d >= 1e6 ? sig(g.d / 1e6, 2) + " Mal" : sig(g.d, 3) + " al") + ")" : ""), g.e[0] + Math.max(6, g.t * g.e[2] * 0.35), g.e[1] - 8, g.c === "b" ? "#cfe0ff" : "#ffe6c0", g.pr > 7 ? 13 : 11.5, g.pr > 7, aG); } }
+  // amas et superamas
+  const aA = fen(23.6, 24, 25.2, 25.6); if (aA > 0.02) { for (const a of [...AMAS].sort((x, y) => y.pr - x.pr)) { const p = pr(V.k(a.p, 1e6 * AL)); if (!dedans(p) || a.d * AL > CAM.L * 1.6) continue; etiquette(a.nom + (S.lg < 25 ? " (" + sig(a.d / 1e6, 3) + " Mal)" : ""), p[0] + 10, p[1] - 9, "#ffe6c0", a.pr > 7 ? 13 : 11.5, a.pr > 7, aA); }
+    const v = pr([0, 0, 0]); if (dedans(v)) { ctx.globalAlpha = aA; ctx.strokeStyle = "#ffe27a"; ctx.lineWidth = 1.6; ctx.beginPath(); ctx.arc(v[0], v[1], 6, 0, 7); ctx.stroke(); ctx.globalAlpha = 1; etiquette("Groupe local (nous)", v[0] + 10, v[1] + 10, "#ffe27a", 13, true, aA); }
+    const aL = fen(24.2, 24.6, 25.1, 25.5), o = pr(V.k(V.mix([0, 0, 0], AMAS[6].p, 0.8), 1e6 * AL)); if (aL > 0.02 && o) { const r = 260e6 * AL * o[2]; ctx.globalAlpha = aL; const g = ctx.createRadialGradient(o[0], o[1], r * 0.3, o[0], o[1], r); g.addColorStop(0, "rgba(255,120,220,0.02)"); g.addColorStop(1, "rgba(255,120,220,0.13)"); ctx.fillStyle = g; ctx.beginPath(); ctx.arc(o[0], o[1], r, 0, 7); ctx.fill(); ctx.strokeStyle = "rgba(255,140,225,0.7)"; ctx.setLineDash([6, 6]); ctx.lineWidth = 1.4; ctx.stroke(); ctx.setLineDash([]); ctx.globalAlpha = 1; etiquette("Laniakea (≈ 520 millions d'al, contour schématique)", o[0] - r * 0.55, o[1] - r * 0.88, "#ffa6e6", 13, true, aL); } }
+  const aT = fen(25.4, 25.7, 26.2, 26.5); if (aT > 0.02) { const v = pr([0, 0, 0]); if (v) { ctx.globalAlpha = aT; ctx.strokeStyle = "#ffe27a"; ctx.lineWidth = 1.6; ctx.beginPath(); ctx.arc(v[0], v[1], 7, 0, 7); ctx.stroke(); ctx.globalAlpha = 1; etiquette("nous sommes ici", v[0] + 11, v[1], "#ffe27a", 13, true, aT); } }
+}
+const cvF = document.createElement("canvas");
+function univers() {
+  const a = fen(26.3, 26.75, null); if (a < 0.02) return; const o = pr([0, 0, 0]), k = 1e9 * AL * o[2], R = 45.4 * k;
+  // surface de dernière diffusion: sphère vue de l'extérieur, évidée au centre pour laisser voir l'intérieur
+  const n = Math.ceil(Math.min(1400, 2 * R + 8)); if (cvF.width !== n) cvF.width = cvF.height = n; const x = cvF.getContext("2d"); x.globalCompositeOperation = "source-over"; x.clearRect(0, 0, n, n); const e = Math.min(1, (n - 8) / (2 * R)), r = R * e;
+  if (RENDU.sphere(x, n / 2, n / 2, r, CAM.ex, CAM.ey, CAM.ez, ID, CAM.ez, { nom: "fond", sombre: 1, max: 900 })) { x.globalCompositeOperation = "destination-out"; const g = x.createRadialGradient(n / 2, n / 2, r * 0.7, n / 2, n / 2, r); g.addColorStop(0, "rgba(0,0,0,1)"); g.addColorStop(0.3, "rgba(0,0,0,0.88)"); g.addColorStop(0.85, "rgba(0,0,0,0.25)"); g.addColorStop(1, "rgba(0,0,0,0)"); x.fillStyle = g; x.fillRect(0, 0, n, n); ctx.globalAlpha = a; ctx.drawImage(cvF, o[0] - n / 2 / e, o[1] - n / 2 / e, n / e, n / e); ctx.globalAlpha = 1; }
+  ctx.globalAlpha = a; ctx.strokeStyle = "rgba(255,190,120,0.8)"; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(o[0], o[1], R, 0, 7); ctx.stroke(); ctx.strokeStyle = "rgba(255,120,90,0.45)"; ctx.setLineDash([4, 6]); ctx.beginPath(); ctx.arc(o[0], o[1], 33.8 * k, 0, 7); ctx.stroke(); ctx.setLineDash([]); ctx.strokeStyle = "#ffe27a"; ctx.lineWidth = 1.8; ctx.beginPath(); ctx.arc(o[0], o[1], 6, 0, 7); ctx.stroke(); ctx.globalAlpha = 1;
+  etiquette("nous", o[0] + 10, o[1], "#ffe27a", 14, true, a); etiquette("fond diffus cosmologique: 380 000 ans après le Big Bang", o[0] - Math.min(R * 0.75, 190), Math.max(14, o[1] - R - 12) , "#ffd2a0", 12.5, true, a);
+  etiquette("premières galaxies observées", o[0] - 26 * k, o[1] + 22.5 * k, "#ff9d80", 12, false, a); etiquette("âges sombres", o[0] + 24 * k, o[1] - 29 * k, "#c9b6e8", 12, false, a);
+}
+
+// =================================================================== trajet de la lumière
+const FL = { on: false, r: 0, suit: false, der: "" };
+const JALONS = [[3.844e8, "la Lune"], [Math.hypot(...V.add(SOL.corps.venus, V.k(SOL.corps.terre, -1))), "Vénus"], [Math.hypot(...V.add(SOL.corps.mars, V.k(SOL.corps.terre, -1))), "Mars"], [Math.hypot(...SOL.corps.terre), "le Soleil"], [Math.hypot(...V.add(SOL.corps.jupiter, V.k(SOL.corps.terre, -1))), "Jupiter"], [Math.hypot(...V.add(SOL.corps.saturne, V.k(SOL.corps.terre, -1))), "Saturne"], [Math.hypot(...V.add(SOL.corps.neptune, V.k(SOL.corps.terre, -1))), "Neptune"], [120 * UA, "l'héliopause"], [Math.hypot(...SOL.corps.v1), "Voyager 1"], [1e5 * UA, "la limite du nuage d'Oort"], [4.246 * AL, "Proxima du Centaure"], [8.6 * AL, "Sirius"], [25 * AL, "Véga"], [498 * AL, "Bételgeuse"], [26700 * AL, "le centre de la Voie lactée"], [1.63e5 * AL, "le Grand Nuage de Magellan"], [2.54e6 * AL, "la galaxie d'Andromède"], [5.4e7 * AL, "l'amas de la Vierge"], [3.21e8 * AL, "l'amas de la Chevelure"]].sort((a, b) => a[0] - b[0]);
+function lancerFlash(suit) { FL.on = true; FL.suit = suit; FL.r = suit ? 6.4e6 : Math.max(6.4e6, CAM.L * 0.003); FL.der = ""; if (suit) { V0.fin(); allerLg(7.6, 1.2); } }
+function flash(dt) {
+  if (!FL.on) return; if (C.lecture) { if (FL.suit) FL.r *= Math.exp(dt * 0.62); else FL.r += CAM.L * 0.11 * dt; } if (FL.suit && !ANIM) S.lg += (Math.log10(FL.r * 2.7) - S.lg) * Math.min(1, dt * 1.5);
+  for (const [r, n] of JALONS) if (r <= FL.r && r > FL.r * 0.2) FL.der = n + " (" + duree(r / c0) + ")"; else if (r <= FL.r * 0.2 && FL.der.startsWith(n + " (")) FL.der = "";
+  const p = pr(SOL.corps.terre); if (p) { const R = FL.r * p[2]; ctx.save(); ctx.globalCompositeOperation = "lighter"; const g = ctx.createRadialGradient(p[0], p[1], Math.max(0, R * 0.86), p[0], p[1], Math.max(1, R)); g.addColorStop(0, "rgba(255,230,120,0)"); g.addColorStop(1, "rgba(255,230,120,0.35)"); ctx.fillStyle = g; ctx.beginPath(); ctx.arc(p[0], p[1], Math.max(1, R), 0, 7); ctx.fill(); ctx.strokeStyle = "rgba(255,240,160,0.95)"; ctx.lineWidth = 2; ctx.stroke(); ctx.restore(); }
+  if (FL.suit ? FL.r > 1.05e25 : FL.r > CAM.L * 0.95) { FL.on = false; if (FL.suit) FL.fin = "Au-delà d'un milliard d'années-lumière, l'expansion de l'Univers empêche d'identifier simplement distance et durée du trajet."; }
+}
+
+// =================================================================== règle logarithmique, barre d'échelle, encart des limites
+const REGLE = () => ({ x: C.W - (C.W > 700 ? 22 : 13), y0: C.H - 58, y1: 46 });
+const LGMIN = 7.1, LGMAX = 27.05, yLg = l => { const q = REGLE(); return q.y0 + (l - LGMIN) / (LGMAX - LGMIN) * (q.y1 - q.y0); };
+function regle() {
+  const q = REGLE(), large = C.W > 700, g = ctx.createLinearGradient(0, q.y0, 0, q.y1); g.addColorStop(0, "#4aa8ff"); g.addColorStop(0.35, "#ffe27a"); g.addColorStop(0.65, "#c9a0ff"); g.addColorStop(1, "#ff6a4a"); ctx.fillStyle = g; ctx.globalAlpha = 0.75; ctx.fillRect(q.x - 2, q.y1, 4, q.y0 - q.y1); ctx.globalAlpha = 1;
+  if (large) for (let e = 9; e <= 27; e += 3) { ctx.fillStyle = "rgba(255,255,255,0.7)"; ctx.fillRect(q.x - 6, yLg(e) - 0.5, 12, 1); texte("10" + exposant(e), q.x - 10, yLg(e), "rgba(225,230,245,0.75)", "right", 10.5); }
+  if (large) texte("m", q.x, q.y1 - 14, "rgba(225,230,245,0.75)", "center", 11);
+  const y = yLg(S.lg); ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(q.x, y, 6, 0, 7); ctx.fill(); ctx.strokeStyle = "#ff2bd6"; ctx.lineWidth = 2; ctx.stroke();
+}
+function barre() {
+  const cible = CAM.L * 0.24; let u = 1000; if (cible > 0.03 * UA) u = UA; if (cible > 0.1 * AL) u = AL; const v = cible / u, e = 10 ** Math.floor(Math.log10(v)), m = v / e >= 5 ? 5 : v / e >= 2 ? 2 : 1, d = m * e * u, w = d / CAM.L * CAM.min, x = 16, y = CAM.cy * 2 - 26 > C.H - 26 ? C.H - 26 : Math.min(C.H - 26, CAM.cy * 2 - 18);
+  ctx.strokeStyle = "#fff"; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(x, y - 5); ctx.lineTo(x, y); ctx.lineTo(x + w, y); ctx.lineTo(x + w, y - 5); ctx.stroke(); texte(dist(d), x, y - 26, "#fff", "left", 13.5, true); if (d < 1.2e9 * AL && u !== AL) texte("lumière: " + duree(d / c0), x, y - 11, "#ffe9a0", "left", 11.5);
+}
+function encartLimites() {
+  const a = limites; if (a < 0.02) return; const mob = C.W < 700, w = Math.min(760, C.W - (mob ? 40 : 110)), h = mob ? 128 : 138, x0 = (C.W - (mob ? 24 : 60) - w) / 2, y0 = mob ? 92 : 100; ctx.globalAlpha = a; ctx.fillStyle = "rgba(8,6,20,0.86)"; ctx.strokeStyle = "rgba(255,140,240,0.5)"; ctx.lineWidth = 1; ctx.fillRect(x0, y0, w, h); ctx.strokeRect(x0, y0, w, h);
+  const X = u => x0 + 18 + (Math.log10(u) + 0.6) / 6.25 * (w - 36), y = y0 + h * 0.56; texte("Distance au Soleil, échelle logarithmique (UA)", x0 + w / 2, y0 + 13, "#ffb3f4", "center", mob ? 11 : 12.5, true);
+  const bande = (a1, b1, c, t, haut) => { ctx.fillStyle = c; ctx.fillRect(X(a1), y - 9, X(b1) - X(a1), 18); texte(t, (X(a1) + X(b1)) / 2, haut ? y - 21 : y + 21, "#e8e2f6", "center", mob ? 9.5 : 11.5); };
+  bande(0.39, 30.1, "rgba(110,180,255,0.55)", mob ? "planètes" : "huit planètes", true); bande(30.1, 55, "rgba(130,230,255,0.75)", "Kuiper", false); bande(55, 120, "rgba(120,140,255,0.45)", "", true); bande(2000, 1e5, "rgba(190,215,255,0.4)", "nuage d'Oort", true);
+  for (const [u, t, c, dy] of [[1, "Terre", "#8fc7ff", 21], [120, "héliopause", "#a9c4ff", mob ? 34 : -21], [173, "Voyager 1", "#9dffcf", mob ? -34 : 36], [268500, "Proxima", "#ffe27a", 21]]) { ctx.strokeStyle = c; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(X(u), y - 12); ctx.lineTo(X(u), y + 12); ctx.stroke(); texte(t, Math.min(X(u), x0 + w - 26), y + dy, c, "center", mob ? 9.5 : 11.5); }
+  for (let e = 0; e <= 5; e++) texte("10" + exposant(e), X(10 ** e), y0 + h - 11, "#b9aed6", "center", 10.5); ctx.globalAlpha = 1;
+}
+
+// =================================================================== étapes
+// lg: largeur du champ; d: distance caractéristique (m); w: article de Wikipédia (photo)
+const LUM = m => duree(m / c0);
+const LS = (() => { const s = V.k(SOL.corps.terre, -1); return Math.atan2(V.dot(s, ECL[1]), V.dot(s, ECL[0])); })();   // longitude du Soleil vu de la Terre: pour voir le côté éclairé
+const ETAPES = [
+  { n: "La Terre", lg: 7.36, y: LS + 0.6, p: 0.3, d: 2 * RAY.terre, q: "Diamètre", w: "Terre", t: "La Terre", x: "Point de départ: notre planète, <b>12 742 km</b> de diamètre. La lumière en ferait plus de sept fois le tour en une seconde. La Station spatiale internationale (en bleu) tourne à 400 km d'altitude seulement: à cette échelle, elle frôle la surface." },
+  { n: "Terre-Lune", lg: 9.02, y: LS + 0.9, p: 0.55, d: 3.844e8, q: "Distance Terre-Lune", w: "Lune", t: "La distance Terre-Lune", x: () => "La Lune est à <b>384 400 km</b> en moyenne (" + Math.round(SOL.dLune / 1e6).toLocaleString("fr-FR") + " 000 km aujourd'hui), soit 30 diamètres terrestres: toutes les autres planètes du système solaire tiendraient presque côte à côte dans cet intervalle. Sa lumière met <b>1,28 s</b> à nous parvenir. C'est le lieu le plus lointain où des humains soient allés. L'orbite des satellites géostationnaires est en jaune." },
+  { n: "Terre-Soleil", lg: 11.62, y: 1.1, p: 0.75, d: UA, q: "Unité astronomique", w: "Soleil", t: "La distance Terre-Soleil", x: "Le Soleil est à <b>150 millions de km</b>, 390 fois plus loin que la Lune: c'est l'<b>unité astronomique</b> (UA), fixée à 149 597 870 700 m. Sa lumière met <b>8 min 19 s</b> pour arriver. Les planètes sont représentées par des points bien trop gros: à cette échelle, le Soleil lui-même serait à peine visible (cocher « Tailles réelles »)." },
+  { n: "Jupiter", lg: 12.3, y: 1.3, p: 0.7, d: 5.2 * UA, q: "Distance au Soleil", w: "Jupiter (planète)", t: "Jupiter", x: "Au-delà de Mars et de la ceinture d'astéroïdes, <b>Jupiter</b> tourne à 5,2 UA du Soleil, soit 780 millions de km: la lumière du Soleil met <b>43 minutes</b> à l'atteindre. Onze fois plus large que la Terre, elle a plus de deux fois la masse de toutes les autres planètes réunies." },
+  { n: "Les huit planètes", lg: 13.08, y: 1.5, p: 0.6, d: 30.07 * UA, q: "Distance de Neptune au Soleil", w: "Pluton (planète naine)", t: "Les planètes: la définition", x: "Depuis 2006, pour l'Union astronomique internationale, une <b>planète</b> du système solaire doit remplir trois conditions: tourner autour du Soleil, être assez massive pour que sa gravité lui donne une forme presque ronde, et avoir fait le ménage au voisinage de son orbite. Il y en a <b>huit</b>. <b>Pluton</b> (orbite en pointillés) échoue sur le troisième critère: elle partage sa région avec les nombreux corps de la ceinture de Kuiper. C'est une <b>planète naine</b>. Neptune est à 30 UA: 4 h 10 min de trajet pour la lumière." },
+  { n: "L'héliopause", lg: 13.85, y: 1.7, p: 0.5, d: 120 * UA, q: "Distance au Soleil", w: "Héliopause", t: "Une première frontière: l'héliopause", x: "Le Soleil souffle un vent de particules chargées. Vers <b>120 UA</b>, ce vent est arrêté par le gaz interstellaire: c'est l'<b>héliopause</b>. Voyager 1 l'a franchie en 2012, Voyager 2 en 2018. En ce sens, elles sont dans l'espace interstellaire. Voyager 1, l'objet humain le plus lointain, est désormais à environ un <b>jour-lumière</b> de nous." },
+  { n: "Nuage d'Oort", lg: 16.62, y: 2.0, p: 0.4, d: 1e5 * UA, q: "Rayon (ordre de grandeur)", w: "Nuage d'Oort", lim: true, t: "Où s'arrête le système solaire?", x: "Tout dépend du critère. <b>Planètes et ceinture de Kuiper</b>: environ 50 UA. <b>Héliopause</b>, limite du vent solaire: 120 UA. <b>Gravitation</b>: l'attraction du Soleil domine jusque vers 100 000 UA (1,6 année-lumière), où se trouverait le <b>nuage d'Oort</b>, réservoir de comètes jamais observé directement. Avec ce dernier critère, les Voyager n'atteindront le nuage que dans environ 300 ans, et mettront près de 30 000 ans à le traverser." },
+  { n: "Proxima", lg: 17.05, y: 2.35, p: 0.35, d: 4.246 * AL, q: "Distance", w: "Proxima Centauri", t: "Proxima du Centaure, l'étoile la plus proche", x: "La plus proche voisine du Soleil est une naine rouge, invisible à l'œil nu: <b>Proxima</b>, à <b>4,25 années-lumière</b>, soit 40 000 milliards de km ou 268 500 UA. Si le Soleil était une balle de 1 cm, la Terre serait un grain de poussière à 1 m, et Proxima serait à <b>290 km</b>. À la vitesse de Voyager 1 (17 km/s), il faudrait environ 75 000 ans pour parcourir cette distance." },
+  { n: "Étoiles voisines", lg: 17.75, y: 2.7, p: 0.4, d: 25 * AL, q: "Distance de Véga", w: "Véga", t: "Le voisinage du Soleil", x: "Chaque point est une étoile réelle, à sa position mesurée par les satellites d'astrométrie. La plupart sont des naines rouges, trop faibles pour l'œil nu. <b>Sirius</b> est à 8,6 années-lumière, <b>Véga</b> à 25. En moyenne, plusieurs années-lumière séparent deux étoiles: entre elles, l'espace est presque vide." },
+  { n: "La Voie lactée", lg: 21.12, y: 3.3, p: 0.95, d: 1e5 * AL, q: "Diamètre (ordre de grandeur)", w: "Voie lactée", t: "Notre galaxie, la Voie lactée", x: "Un disque d'environ <b>100 000 années-lumière</b>, contenant 100 à 400 milliards d'étoiles, avec une barre centrale et des bras spiraux. Le Soleil est à <b>26 700 années-lumière</b> du centre et fait un tour en environ 230 millions d'années. Toutes les étoiles visibles à l'œil nu tiennent dans le petit cercle jaune, ou presque. Personne n'a photographié la Galaxie de l'extérieur: cette vue est une reconstitution calculée." },
+  { n: "Nuages de Magellan", lg: 21.75, y: 3.7, p: 0.35, d: 1.63e5 * AL, q: "Distance du Grand Nuage", w: "Grand Nuage de Magellan", t: "Les galaxies satellites", x: "La Voie lactée est entourée de dizaines de petites galaxies. Les plus belles, visibles à l'œil nu dans le ciel austral, sont le <b>Grand Nuage de Magellan</b> (163 000 années-lumière) et le <b>Petit Nuage</b> (200 000 années-lumière)." },
+  { n: "Andromède", lg: 22.6, y: 4.1, p: 0.35, d: 2.54e6 * AL, q: "Distance", w: "Galaxie d'Andromède", t: "Andromède et le Groupe local", x: "La grande galaxie la plus proche, <b>Andromède</b>, est à <b>2,5 millions d'années-lumière</b>: 25 fois le diamètre de la Voie lactée seulement. (Les galaxies sont dessinées ici deux fois trop grandes.) À l'échelle de leur taille, les galaxies sont donc bien plus serrées que les étoiles. Avec le Triangle et une centaine de naines, elles forment le <b>Groupe local</b>, lié par la gravitation. La lumière que nous en recevons est partie quand apparaissaient les premiers représentants du genre <i>Homo</i>." },
+  { n: "Amas de la Vierge", lg: 24.05, y: 4.5, p: 0.4, d: 5.4e7 * AL, q: "Distance", w: "Amas de la Vierge", t: "L'amas de la Vierge", x: "À <b>54 millions d'années-lumière</b>, l'<b>amas de la Vierge</b> rassemble plus de mille galaxies autour de la géante M87, dont le trou noir central a été le premier photographié (2019). Sa lumière est partie une douzaine de millions d'années après la disparition des dinosaures. Ici, les positions des amas sont réelles; les galaxies qui les peuplent sont tirées au hasard." },
+  { n: "Laniakea", lg: 24.85, y: 4.9, p: 0.45, d: 5.2e8 * AL, q: "Diamètre", w: "Laniakea", t: "Notre superamas, Laniakea", x: "En mesurant les vitesses des galaxies, une équipe menée par R. B. Tully et H. Courtois a délimité en 2014 le bassin où tout s'écoule vers le même <b>Grand Attracteur</b>: c'est <b>Laniakea</b> (« horizon céleste immense » en hawaïen), environ <b>520 millions d'années-lumière</b> et 100 000 galaxies. Il n'est pas lié par la gravitation: l'expansion finira par le disperser." },
+  { n: "Toile cosmique", lg: 25.55, y: 5.3, p: 0.4, d: 1.5e9 * AL, q: "Côté du cube simulé", w: "Structure à grande échelle de l'Univers", t: "La toile cosmique", x: "À l'échelle du <b>milliard d'années-lumière</b>, les galaxies dessinent des filaments et des murs entourant de grands vides: la <b>toile cosmique</b>, née de minuscules irrégularités amplifiées par la gravitation. Ces points proviennent d'une petite simulation à N corps (7 millions de particules) faite pour cette applet. Au-delà, l'Univers devient <b>homogène</b>: il se ressemble partout." },
+  { n: "Univers observable", lg: 26.98, y: 5.8, p: 0.35, d: 46.5e9 * AL, q: "Rayon", w: "Univers observable", t: "L'Univers observable", x: "Tout ce que nous pouvons voir: une sphère de <b>46,5 milliards d'années-lumière</b> de rayon, centrée sur nous comme l'horizon l'est sur un marin. L'Univers n'a pourtant que <b>13,8 milliards d'années</b>: l'espace s'est dilaté pendant le trajet de la lumière. Regarder loin, c'est regarder tôt: galaxies proches (blanches), galaxies jeunes (rouges), âges sombres, puis le <b>fond diffus cosmologique</b>, émis 380 000 ans après le Big Bang. Image simulée; au-delà, l'Univers continue, peut-être à l'infini." }
+];
+function allerLg(lg, dur, y, p) { ANIM = { a: S.lg, b: lg, y0: S.yaw, y1: y == null ? S.yaw : S.yaw + Math.atan2(Math.sin(y - S.yaw), Math.cos(y - S.yaw)), p0: S.pitch, p1: p == null ? S.pitch : p, t: 0, d: dur || Math.max(2.5, Math.min(9, Math.abs(lg - S.lg) * 2.4)) }; }
+function appliquer(e) { FL.on = false; FL.fin = ""; etape = ETAPES.indexOf(e); limiteVoulue = !!e.lim; allerLg(e.lg, null, e.y, e.p); fiche(etape); }
+let limiteVoulue = false;
+const VIS = ETAPES.map(e => ({ t: e.t, x: typeof e.x === "function" ? e.x() : e.x, d: 9 + e.t.length * 0 + (typeof e.x === "function" ? 420 : e.x.length) / 26, e }));
+const V0 = Visite(C, VIS, v => appliquer(v.e));
+
+// =================================================================== panneau
+C.note(C.pan, "Un seul zoom, de la Terre au bout de l'Univers visible: 20 puissances de dix. Molette ou deux doigts pour changer d'échelle, glisser pour tourner autour de la scène.");
+const sV = V0.bouton(null, "▶ Voyage commenté (16 étapes)");
+C.bouton(C.boutons(sV), "★ Voyage automatique en musique", () => { if (!S.musique) basculer(); V0.aller(0); V0.etat.auto = false; const b = [...document.querySelectorAll("#visite button")].find(x => x.textContent.includes("Tout enchaîner")); if (b) b.click(); });
+const sE = C.section("Étapes"), gE = C.el("div", { class: "etapes" }, sE), BE = ETAPES.map((e, i) => C.el("button", { text: e.n, onclick: () => { V0.fin(); appliquer(e); } }, gE));
+const curL = C.curseur(sE, "Largeur du champ", S, "lg", LGMIN, LGMAX, 0.01, v => puiss(10 ** v), () => { ANIM = null; limiteVoulue = false; });
+const sL = C.section("À la vitesse de la lumière"), bL = C.boutons(sL); C.bouton(bL, "⚡ Envoyer un flash depuis la Terre", () => lancerFlash(false)); C.bouton(bL, "🚀 Chevaucher la lumière", () => lancerFlash(true));
+C.note(sL, "Le front de lumière part de la Terre dans toutes les directions; l'horloge donne la durée réelle du trajet. « Chevaucher » le suit de la Lune jusqu'aux amas de galaxies, en accéléré.");
+const sF = C.section("Où sommes-nous?"), bF = C.el("div", { class: "fiche" }, sF);
+const sA = C.section("Affichage"); C.caseC(sA, "Noms", S, "noms"); C.caseC(sA, "Orbites", S, "orbites"); C.caseC(sA, "Tailles réelles des astres (points minuscules)", S, "reelles"); C.caseC(sA, "Rotation lente de la scène", S, "tourne");
+const bA = C.boutons(sA); const bMus = C.bouton(bA, "♪ Musique douce", basculer); C.bouton(bA, "⛶ Plein écran", C.pleinEcran);
+C.curseur(sA, "Volume", S, "vol", 0, 1, 0.05, v => Math.round(v * 100) + " %", () => MUSIQUE.volume(S.vol));
+function basculer() { S.musique = !S.musique; if (S.musique) { MUSIQUE.volume(S.vol); MUSIQUE.demarrer(); } else MUSIQUE.arreter(); bMus.textContent = S.musique ? "♪ Couper la musique" : "♪ Musique douce"; bMus.classList.toggle("actif", S.musique); }
+const comp = Comprendre(C);
+comp("Unité astronomique, année-lumière, parsec", "1 UA = 149 597 870 700 m, distance moyenne Terre-Soleil. 1 année-lumière = 9,46·10¹⁵ m = 63 241 UA, distance parcourue par la lumière dans le vide en un an. 1 parsec = 3,26 années-lumière: distance d'où l'on verrait 1 UA sous un angle d'une seconde.");
+comp("Comment mesure-t-on ces distances?", "De proche en proche: écho laser ou radar jusqu'aux planètes; <b>parallaxe</b> pour les étoiles (satellites Hipparcos puis Gaia); <b>céphéides</b>, étoiles pulsantes dont la période donne la luminosité, pour les galaxies voisines; <b>supernovæ</b> de type Ia plus loin; enfin le <b>décalage vers le rouge</b> et la loi de Hubble-Lemaître. Chaque méthode étalonne la suivante.");
+comp("46 milliards d'années-lumière en 13,8 milliards d'années?", "La distance indiquée est la distance <b>actuelle</b> (comobile) des régions dont nous recevons la lumière. Pendant le trajet, l'espace s'est dilaté: ces régions se sont éloignées. Quand le fond diffus a été émis, la matière correspondante était à 42 millions d'années-lumière seulement.");
+comp("Qu'est-ce qui est réel, qu'est-ce qui est simulé?", "<b>Réel</b>: positions des planètes (à la date du jour), des étoiles à moins de quelques milliers d'années-lumière, des galaxies nommées et des amas. <b>Schématique</b>: ceintures, nuage d'Oort, contour de Laniakea, galaxies à l'intérieur des amas et filaments qui les relient. <b>Simulé</b>: la Voie lactée vue de l'extérieur, la toile cosmique et le fond diffus (tirage au sort suivant un spectre réaliste, et non la carte mesurée).");
+comp("Vue impossible", "Le zoom suppose un observateur qui verrait tout au même instant. En réalité, plus un objet est loin, plus nous le voyons dans le passé; l'étape finale représente l'Univers tel que nous le recevons, chaque couche à son époque.");
+C.note(C.pan, "Étoiles: base HYG v4.1 (D. Nash, CC BY-SA 4.0). Voie lactée en fond de ciel: panorama d'Axel Mellinger, modifié. Lune: R. Kabatsayev d'après LROC/NASA (CC BY-SA 4.0). Planètes: J. Hastings-Trew, O. Pluton (CC BY 4.0), NASA/JPL. M31 et M33: LEE ang HG731GZ (CC BY 3.0); M83: TRAPPIST/E. Jehin/ESO (CC BY 4.0); M104: Adam Block/Mount Lemmon SkyCenter/University of Arizona (CC BY-SA 3.0 US); images recadrées et détourées, via Stellarium. Photos de la fiche: Wikipédia. Toile cosmique et fond diffus: calculés pour cette applet.");
+const CACHE = {}; let jeton = 0;
+async function fiche(i) {
+  const e = ETAPES[i], j = ++jeton; bF.innerHTML = ""; BE.forEach((b, k) => b.classList.toggle("actif", k === i)); C.el("h3", { text: e.t }, bF); const im = C.el("img", { alt: "" }, bF), tb = C.el("table", {}, bF), L = [[e.q, dist(e.d)], ["En mètres", puiss(e.d)], [e.d > 4e9 * AL ? "Âge de la lumière reçue" : "Trajet de la lumière", e.d > 4e9 * AL ? "13,8 milliards d'années" : LUM(e.d)], ["Comparée à la Terre", sig(e.d / (2 * RAY.terre), 2).length > 12 ? "10" + exposant(Math.round(Math.log10(e.d / (2 * RAY.terre)))) + " diamètres terrestres" : sig(e.d / (2 * RAY.terre), 2) + plur(e.d / (2 * RAY.terre), " diamètre") + plur(e.d / (2 * RAY.terre), " terrestre")]];
+  for (const [a, b] of L) { const tr = C.el("tr", {}, tb); C.el("td", { text: a }, tr); C.el("td", { text: b }, tr); } C.el("div", { class: "txt", html: typeof e.x === "function" ? e.x() : e.x }, bF); const cr = C.el("div", { class: "credit" }, bF);
+  try { const s = CACHE[e.w] || await (await fetch("https://fr.wikipedia.org/api/rest_v1/page/summary/" + encodeURIComponent(e.w.replace(/ /g, "_")))).json(); CACHE[e.w] = s; if (j !== jeton) return; if (s.thumbnail && s.thumbnail.source) { im.onerror = () => { im.onerror = null; im.src = s.thumbnail.source; }; im.src = s.thumbnail.source.replace(/\/\d+px-/, "/500px-"); im.style.display = "block"; } if (s.content_urls) cr.innerHTML = "Photo et article: <a href='" + s.content_urls.desktop.page + "' target='_blank' rel='noopener' style='color:#9fc4ff'>Wikipédia, « " + s.title + " »</a>; auteur et licence de l'image sur sa page Wikimedia Commons."; } catch (x) { if (j === jeton) cr.textContent = "Photo indisponible (connexion internet nécessaire)."; }
+}
+
+// =================================================================== interactions et boucle
+let gl0 = null;
+const zoomer = d => { ANIM = null; limiteVoulue = false; S.lg = Math.max(LGMIN, Math.min(LGMAX, S.lg + d)); };
+const surRegle = x => x > C.W - (C.W > 700 ? 52 : 30), lgDe = y => { const q = REGLE(); return LGMIN + (y - q.y0) / (q.y1 - q.y0) * (LGMAX - LGMIN); };
+C.pointeur({
+  bas: (x, y) => { gl0 = { x, y, yaw: S.yaw, p: S.pitch, regle: surRegle(x) }; if (gl0.regle) { S.lg = Math.max(LGMIN, Math.min(LGMAX, lgDe(y))); zoomer(0); } },
+  glisse: (x, y) => { if (!gl0) return; if (gl0.regle) { S.lg = lgDe(y); zoomer(0); return; } if (ANIM) { ANIM.y1 = ANIM.y0 = S.yaw; ANIM.p1 = ANIM.p0 = S.pitch; } S.yaw = gl0.yaw - (x - gl0.x) * 0.006; S.pitch = Math.max(-1.5, Math.min(1.5, gl0.p + (y - gl0.y) * 0.006)); },
+  haut: () => { gl0 = null; }, molette: dy => zoomer(dy * 0.0011), pince: f => { zoomer(-Math.log10(f)); gl0 = null; }
+});
+window.addEventListener("keydown", e => { if (/INPUT|SELECT/.test(e.target.tagName) && !/range|checkbox/.test(e.target.type)) return; if (e.key === "+" || e.key === "ArrowUp" && e.target.type !== "range") zoomer(-0.08); else if (e.key === "-" || e.key === "ArrowDown" && e.target.type !== "range") zoomer(0.08); else if (e.key === "ArrowRight" && e.target.type !== "range") V0.active() ? V0.aller(V0.etat.i + 1) : appliquer(ETAPES[Math.min(ETAPES.length - 1, etape + 1)]); else if (e.key === "ArrowLeft" && e.target.type !== "range") V0.active() ? V0.aller(Math.max(0, V0.etat.i - 1)) : appliquer(ETAPES[Math.max(0, etape - 1)]); else if (e.key === "f" || e.key === "F") C.pleinEcran(); });
+let tH = 0;
+function hud() {
+  let k = 0; ETAPES.forEach((e, i) => { if (Math.abs(e.lg - S.lg) < Math.abs(ETAPES[k].lg - S.lg)) k = i; }); if (!ANIM && k !== etape) { etape = k; fiche(k); }
+  curL.fixer(S.lg);
+  let h = "<b style='font-size:17px'>Champ: " + dist(CAM.L) + "</b><br><span class='v'>" + puiss(CAM.L) + "</span>" + (S.lg < 25.2 ? " · traversé par la lumière en <span style='color:#ffe9a0'>" + LUM(CAM.L) + "</span>" : S.lg < 26.9 ? " · bord vu tel qu'il était il y a <span style='color:#ffe9a0'>" + duree(regard(CAM.L / 2 / AL) * AN) + "</span>" : "");
+  if (FL.on) h += "<br><b style='color:#ffe27a'>⚡ Flash parti il y a " + duree(FL.r / c0) + "</b> (" + dist(FL.r) + ")" + (FL.der ? "<br>vient de dépasser " + FL.der : ""); else if (FL.fin) h += "<br><span style='color:#ffe9a0'>" + FL.fin + "</span>"; C.hud.innerHTML = h;
+}
+function dessiner(dt) {
+  if (ANIM) { ANIM.t += dt; const u = Math.min(1, ANIM.t / ANIM.d), s = u * u * (3 - 2 * u); S.lg = ANIM.a + (ANIM.b - ANIM.a) * s; S.yaw = ANIM.y0 + (ANIM.y1 - ANIM.y0) * s; S.pitch = ANIM.p0 + (ANIM.p1 - ANIM.p0) * s; if (u >= 1) ANIM = null; } else if (S.tourne && C.lecture && !gl0) S.yaw += dt * 0.02;
+  limites += ((limiteVoulue && !ANIM ? 1 : 0) - limites) * Math.min(1, dt * 3);
+  camera(); boites = [[0, 0, C.W < 700 ? C.W : 380, 66]];
+  ctx.globalCompositeOperation = "source-over"; ctx.globalAlpha = 1; ctx.fillStyle = "#020208"; ctx.fillRect(0, 0, C.W, C.H);
+  // fond de ciel: panorama de la Voie lactée vue de l'intérieur, tant que l'on reste près du Soleil
+  const aP = 0.75 * (1 - lisse(S.lg, 17.6, 19.3)); if (aP > 0.02) RENDU.voieLactee(ctx, C.W, C.H, { f: V.k(CAM.ez, -1), r: CAM.ex, u: CAM.ey, k: CAM.F }, ID, aP, 60, false);
+  univers();
+  if (gl) { const w = Math.round(C.W * CAM.dp), h = Math.round(C.H * CAM.dp); if (cg.width !== w || cg.height !== h) { cg.width = w; cg.height = h; } gl.viewport(0, 0, w, h); gl.clear(gl.COLOR_BUFFER_BIT); gl.uniform3fv(U.ex, CAM.ex); gl.uniform3fv(U.ey, CAM.ey); gl.uniform3fv(U.ez, CAM.ez); gl.uniform1f(U.E, CAM.E); gl.uniform2f(U.f, 2 * CAM.F / C.W, 2 * CAM.F / C.H); gl.uniform2f(U.oc, 2 * CAM.cx / C.W - 1, 1 - 2 * CAM.cy / C.H); }
+  tracerNuage(N.etoiles, fen(null, null, 19.4, 20.3)); tracerNuage(N.asteroides, fen(11.3, 11.8, 12.8, 13.4)); tracerNuage(N.kuiper, fen(12.5, 13, 14.6, 15.3)); tracerNuage(N.oort, fen(14.8, 15.8, 17.1, 17.7));
+  const gx = 1 + lisse(S.lg, 22, 22.5); N.voie.unite = AL * gx; N.voie.g = 0.6 + 1.35 * lisse(-S.lg, -21.7, -20.9); tracerNuage(N.voie, 0.92 * fen(19.5, 20.6, 23, 23.7) * (1 - 0.72 * lisse(S.lg, 21.25, 21.8)) * (1 - 0.5 * lisse(S.lg, 21.9, 22.6))); tracerNuage(N.amas, fen(23, 23.7, 25.1, 25.5));
+  const aT = fen(24.95, 25.35, 25.85, 26.3); if (aT > 0.01) for (let i = -1; i < 1; i++) for (let j = -1; j < 1; j++) for (let k = -1; k < 1; k++) tracerNuage(N.toile, aT, [i * 1.5e9 * AL, j * 1.5e9 * AL, k * 1.5e9 * AL]);
+  N.univers.g = 0.9 + 0.6 * lisse(-S.lg, -26.8, -26.2); tracerNuage(N.univers, (0.62 + 0.3 * lisse(-S.lg, -26.8, -26.2)) * fen(25.8, 26.2, null));
+  if (gl) { ctx.save(); ctx.globalCompositeOperation = "lighter"; ctx.drawImage(cg, 0, 0, C.W, C.H); ctx.restore(); }
+  if (S.lg < 19.5) systemeSolaire(); lointain(); flash(dt); encartLimites(); barre(); regle();
+  tH += dt; if (tH > 0.1) { tH = 0; hud(); }
+}
+S.yaw = LS + 0.6; fiche(0);
+C.demarrer(dt => V0.avancer(dt), dessiner);
+</script>
+<script src="mobile.js"></script>
+</body>
+</html>

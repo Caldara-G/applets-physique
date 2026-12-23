@@ -96,5 +96,5 @@ const RENDU = (function () {
     return mul([[cw, sw, 0], [-sw, cw, 0], [0, 0, 1]], mul([[1, 0, 0], [0, cI, -sI], [0, sI, cI]], mul([[cO, sO, 0], [-sO, cO, 0], [0, 0, 1]], [[1, 0, 0], [0, Math.cos(e), Math.sin(e)], [0, -Math.sin(e), Math.cos(e)]])));
   }
   const transp = M => [0, 1, 2].map(i => [M[0][i], M[1][i], M[2][i]]);
-  return { tex, voieLactee, sphere, orientation, orientationLune, POLES, mul, transp };
+  return { tex, charger, voieLactee, sphere, orientation, orientationLune, POLES, mul, transp };
 })();
