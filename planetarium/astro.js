@@ -9,6 +9,7 @@ const ASTRO = (function () {
   const D2R = Math.PI / 180, R2D = 180 / Math.PI;
   const LAT = 49.1829, LON = -0.3707;   // Caen
   const EPS0 = 23.43928 * D2R;
+  let lat0 = LAT, anPrec = null;   // latitude courante; années écoulées depuis J2000 en mode précession
   const norm = v => { const n = Math.hypot(v[0], v[1], v[2]); return [v[0] / n, v[1] / n, v[2] / n]; };
   const jd = date => date.getTime() / 86400000 + 2440587.5;
   function eclVersEq(v) { const c = Math.cos(EPS0), s = Math.sin(EPS0); return [v[0], c * v[1] - s * v[2], s * v[1] + c * v[2]]; }
@@ -24,14 +25,25 @@ const ASTRO = (function () {
     const cz = Math.cos(z1), sz = Math.sin(z1), cZ = Math.cos(z2), sZ = Math.sin(z2), ct = Math.cos(th), st = Math.sin(th);
     return [[cz * cZ * ct - sz * sZ, -sz * cZ * ct - cz * sZ, -cZ * st], [cz * sZ * ct + sz * cZ, -sz * sZ * ct + cz * cZ, -sZ * st], [cz * st, -sz * st, ct]];
   }
+  /** Précession sur de longues durées: rotation uniforme de 50,29″ par an autour du pôle de l'écliptique (obliquité supposée constante). */
+  function precessionLongue(an) {
+    const p = 50.29 / 3600 * an * D2R, c = Math.cos(p), s = Math.sin(p);
+    const col = v => { const e = eqVersEcl(v); return eclVersEq([c * e[0] - s * e[1], s * e[0] + c * e[1], e[2]]); }, a = col([1, 0, 0]), b = col([0, 1, 0]), d = col([0, 0, 1]);
+    return [0, 1, 2].map(i => [a[i], b[i], d[i]]);
+  }
+  /** Équation du temps (minutes): temps solaire vrai − temps solaire moyen. */
+  function equationTemps(J) {
+    const T = (J - 2451545) / 36525, v = mulMV(precession(T), soleil(J).eq), ra = Math.atan2(v[1], v[0]) * R2D, ut = ((J + 0.5) % 1) * 360;
+    return 4 * ((((gmst(J) - ra - ut + 180) % 360) + 540) % 360 - 180);
+  }
   const mulMV = (M, v) => [M[0][0] * v[0] + M[0][1] * v[1] + M[0][2] * v[2], M[1][0] * v[0] + M[1][1] * v[1] + M[1][2] * v[2], M[2][0] * v[0] + M[2][1] * v[1] + M[2][2] * v[2]];
   const mulMM = (A, B) => A.map(r => [0, 1, 2].map(j => r[0] * B[0][j] + r[1] * B[1][j] + r[2] * B[2][j]));
   /** Matrice J2000 → horizontal (x est, y nord, z zénith) pour la date J, et temps sidéral local (°). */
   function repere(J, lat, lon) {
-    lat = lat == null ? LAT : lat; lon = lon == null ? LON : lon;
+    lat = lat == null ? lat0 : lat; lon = lon == null ? LON : lon;
     const T = (J - 2451545.0) / 36525, lst = ((gmst(J) + lon) % 360 + 360) % 360, L = lst * D2R, p = lat * D2R;
     const H = [[-Math.sin(L), Math.cos(L), 0], [-Math.sin(p) * Math.cos(L), -Math.sin(p) * Math.sin(L), Math.cos(p)], [Math.cos(p) * Math.cos(L), Math.cos(p) * Math.sin(L), Math.sin(p)]];
-    const P = precession(T);
+    const P = anPrec == null ? precession(T) : precessionLongue(anPrec);
     return { M: mulMM(H, P), H, P, lst, T, J };
   }
 
@@ -202,6 +214,6 @@ const ASTRO = (function () {
     }
     return { lever: lev, coucher: cou, culmination: culm, hmax, circumpolaire: lev === null && cou === null && hmax > h0, invisible: lev === null && cou === null && hmax <= h0 };
   }
-  return { D2R, R2D, LAT, LON, jd, radec, versRaDec, norm, mulMV, repere, geoPlanete, soleil, lune, luneHorizontale, infoPlanete, RAYONS, UA,
+  return { fixerLatitude: x => { lat0 = Math.max(-89.99, Math.min(89.99, x)); }, precessionLongue: x => { anPrec = x; }, equationTemps, D2R, R2D, LAT, LON, jd, radec, versRaDec, norm, mulMV, repere, geoPlanete, soleil, lune, luneHorizontale, infoPlanete, RAYONS, UA,
     refraction, eclipseLune, eclipseSoleil, evenements, phasesProchaines, prochaineSaison, prochainePhase, leverCoucher, eclVersEq, eqVersEcl, anglEntre, longitudeSoleil, helio };
 })();
