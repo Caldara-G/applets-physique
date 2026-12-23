@@ -138,7 +138,9 @@ let offImg = null;
 function vueEnreg(dt) {
   tOnde += dt * (C.lecture ? 1 : 0);
   ctx.fillStyle = "#020108"; ctx.fillRect(0, 0, C.W, C.H);
-  const x0 = 40, y0 = 130, w = C.W * 0.72, h = C.H - 190, xp = x0 + w * 0.78;
+  // petit écran: champ sur toute la largeur, schéma du montage dessous s'il y a la place (à droite en paysage)
+  const et = C.etroit(), emp = et && C.W < 620, hb = et ? C.basHud() + 22 : 0, dispo = C.H - hb - 42, avecSch = !emp || dispo > 255;
+  const x0 = et ? 10 : 40, y0 = et ? hb : 130, w = emp ? (C.W - 34) / 0.78 : C.W * 0.72, h = et ? (emp && avecSch ? dispo * 0.56 : dispo) : C.H - 190, xp = x0 + w * 0.78;
   // région du champ : de l'objet à la plaque
   const R = 3, nw = Math.floor(w / R), nh = Math.floor(h / R);
   if (OFF.width !== nw || OFF.height !== nh) { OFF.width = nw; OFF.height = nh; offImg = oc.createImageData(nw, nh); }
@@ -176,14 +178,15 @@ function vueEnreg(dt) {
   }
   ctx.strokeStyle = "#cfc8e8"; ctx.strokeRect(xp, y0, 14, nh * R);
   ctx.fillStyle = "#fff"; ctx.font = "600 13px system-ui"; ctx.textAlign = "center";
-  ctx.fillText("plaque photographique", xp + 7, y0 - 10);
+  if (emp) { ctx.textAlign = "right"; ctx.fillText("plaque photographique", C.W - 8, y0 - 8); ctx.textAlign = "center"; } else ctx.fillText("plaque photographique", xp + 7, y0 - 10);
   for (const [sx, sy] of pts) { C.halo(sx, sy, 14, "rgba(255,255,255,1)", 1); }
-  ctx.fillText("objet (points qui diffusent la lumière)", pts[0][0], y0 - 10);
+  ctx.fillText(et ? "objet" : "objet (points qui diffusent la lumière)", pts[0][0], y0 - (et ? 8 : 10));
+  if (avecSch) {
   // schéma du montage
-  const sx0 = x0 + w + 40, sw = C.W - sx0 - 20, sy0 = y0 + 30;
-  ctx.fillStyle = "rgba(5,3,14,0.85)"; ctx.strokeStyle = "rgba(255,43,214,0.55)"; ctx.beginPath(); ctx.roundRect(sx0, sy0, sw, 260, 8); ctx.fill(); ctx.stroke();
+  const sx0 = emp ? 8 : et ? xp + 30 : x0 + w + 40, sw = C.W - sx0 - (et ? 8 : 20), sy0 = emp ? y0 + h + 8 : et ? y0 : y0 + 30, sh = et ? (emp ? dispo - h - 8 : Math.min(260, h)) : 260;
+  ctx.fillStyle = "rgba(5,3,14,0.85)"; ctx.strokeStyle = "rgba(255,43,214,0.55)"; ctx.beginPath(); ctx.roundRect(sx0, sy0, sw, sh, 8); ctx.fill(); ctx.stroke();
   ctx.fillStyle = "#ff8cf0"; ctx.textAlign = "left"; ctx.font = "600 12.5px system-ui"; ctx.fillText("Le montage (vu de dessus)", sx0 + 10, sy0 + 18);
-  const L = (x, y) => [sx0 + x * sw, sy0 + 30 + y * 210];
+  const L = (x, y) => [sx0 + x * sw, sy0 + (sh < 200 ? 26 : 30) + y * (sh - (sh < 200 ? 36 : 50))];
   const trait = (a, b, col) => { ctx.strokeStyle = col; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(...L(...a)); ctx.lineTo(...L(...b)); ctx.stroke(); };
   trait([0.08, 0.15], [0.4, 0.15], "#ff3860"); trait([0.4, 0.15], [0.85, 0.15], "#ff3860"); trait([0.4, 0.15], [0.4, 0.75], "#ff3860"); trait([0.85, 0.15], [0.8, 0.85], "#00f0ff"); trait([0.4, 0.75], [0.55, 0.75], "#ff3860"); trait([0.55, 0.75], [0.8, 0.85], "#ff2bd6");
   ctx.fillStyle = "#ff3860"; ctx.fillRect(...L(0.02, 0.1), 22, 12);
@@ -193,28 +196,31 @@ function vueEnreg(dt) {
   ctx.strokeStyle = "#fff"; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(...L(0.36, 0.11)); ctx.lineTo(...L(0.44, 0.19)); ctx.stroke();
   C.halo(...L(0.56, 0.75), 10, "rgba(255,43,214,1)", 1);
   ctx.fillStyle = "#cfc8e8"; ctx.fillRect(...L(0.74, 0.86), 30, 4);
+  }
   C.hud.innerHTML = `<span class="grand">Enregistrer: l'onde de l'objet interfère avec une onde de référence</span><br>magenta: ondes diffusées par l'objet · cyan: onde de référence (plane, oblique de ${fr(P.refAngle, 0)}°)<br>sur la plaque: l'éclairement |O + R|², des franges très fines qui codent l'amplitude <b>et la phase</b> de O`;
 }
 // ---------------------------------------------------------------- vue 2 : la plaque
 function vuePlaque() {
   ctx.fillStyle = "#020108"; ctx.fillRect(0, 0, C.W, C.H);
   if (!holo) calculerHologramme();
-  const s = Math.min(C.W * 0.45, C.H - 190), x0 = 40, y0 = 120;
+  const et = C.etroit(), hb = C.basHud();
+  const s = et ? Math.min((C.W - 30) / 2, C.H - hb - 90) : Math.min(C.W * 0.45, C.H - 190), x0 = et ? 10 : 40, y0 = et ? hb + 24 : 120;
   ctx.imageSmoothingEnabled = false;
   ctx.drawImage(holoImg, x0, y0, s, s);
   ctx.strokeStyle = "#cfc8e8"; ctx.strokeRect(x0, y0, s, s);
   ctx.fillStyle = "#ff8cf0"; ctx.font = "600 13px system-ui"; ctx.textAlign = "left";
-  ctx.fillText("L'hologramme développé (256 × 256 pixels de 1,3 µm)", x0, y0 - 12);
+  ctx.fillText(et ? "Hologramme développé" : "L'hologramme développé (256 × 256 pixels de 1,3 µm)", x0, y0 - (et ? 7 : 12));
   // loupe
-  const zx = x0 + s + 40, zs = Math.min(C.W - zx - 30, s), src = 32;
+  const zx = x0 + s + (et ? 10 : 40), zs = et ? s : Math.min(C.W - zx - 30, s), src = 32;
   ctx.drawImage(holoImg, NH / 2 - src / 2, NH / 2 - src / 2, src, src, zx, y0, zs, zs);
   ctx.strokeStyle = "#ffe600"; ctx.strokeRect(zx, y0, zs, zs);
   ctx.strokeRect(x0 + (NH / 2 - src / 2) / NH * s, y0 + (NH / 2 - src / 2) / NH * s, src / NH * s, src / NH * s);
-  ctx.fillStyle = "#ffe600"; ctx.fillText("Agrandissement ×" + fr(zs / (src / NH * s), 0) + ": des franges fines et ondulées", zx, y0 - 12);
+  ctx.fillStyle = "#ffe600"; ctx.fillText("Agrandissement ×" + fr(zs / (src / NH * s), 0) + (et ? "" : ": des franges fines et ondulées"), zx, y0 - (et ? 7 : 12));
   ctx.imageSmoothingEnabled = true;
   ctx.fillStyle = "#cfc8e8"; ctx.font = "12.5px system-ui";
-  ctx.fillText("Rien ne ressemble à l'objet: l'information est répartie sur toute la plaque,", x0, y0 + s + 26);
-  ctx.fillText("dans la position (phase) et le contraste (amplitude) des franges.", x0, y0 + s + 44);
+  if (et) C.paragraphe("Rien ne ressemble à l'objet: l'information est répartie sur toute la plaque, dans la position (phase) et le contraste (amplitude) des franges.", x0, y0 + s + 18, C.W - 20, 16);
+  else ctx.fillText("Rien ne ressemble à l'objet: l'information est répartie sur toute la plaque,", x0, y0 + s + 26);
+  if (!et) ctx.fillText("dans la position (phase) et le contraste (amplitude) des franges.", x0, y0 + s + 44);
   C.hud.innerHTML = `<span class="grand">La plaque ne ressemble pas du tout à l'objet</span><br>référence inclinée de 6°: interfrange ≈ λ/sin θ = <span class="v">5,8</span> µm (λ = 633 nm)`;
 }
 // ---------------------------------------------------------------- vue 3 : regarder l'hologramme (relief, parallaxe)
@@ -226,7 +232,9 @@ function vueRegard(dt) {
   oeil[0] += (cibleOeil[0] - oeil[0]) * Math.min(1, dt * 4); oeil[1] += (cibleOeil[1] - oeil[1]) * Math.min(1, dt * 4);
   // plaque : carré de côté 1 dans le plan z = 0 ; œil à z = −E ; objet derrière (z > 0)
   const E = 2.2, ex = oeil[0] * 0.9, ey = oeil[1] * 0.9;
-  const S = Math.min(C.W * 0.62, C.H * 0.82), cx = C.W * 0.38, cy = C.H * 0.52;
+  // petit écran étroit: plaque centrée, vue de dessus dans une vignette en bas à gauche
+  const et = C.etroit(), emp = et && C.W < 620, hb = et ? C.basHud() : 0;
+  const S = emp ? Math.min(C.W - 24, C.H - hb - 118) : et ? Math.min(C.W * 0.62, C.H - hb - 16) : Math.min(C.W * 0.62, C.H * 0.82), cx = emp ? C.W / 2 : C.W * 0.38, cy = et ? hb + 4 + S / 2 : C.H * 0.52;
   const m = P.morceau, demi = 0.5 * m;
   const pl = (x, y) => [cx + x * S, cy - y * S];
   // cadre de la plaque (verre), morceau éventuel
@@ -262,16 +270,16 @@ function vueRegard(dt) {
   ctx.restore();
   ctx.strokeStyle = "#cfc8e8"; ctx.lineWidth = 1.5; ctx.strokeRect(...pl(-demi, demi), S * m, S * m);
   // indicateur de position de l'œil
-  const ix = C.W - 230, iy = 90, iw = 200, ih = 150;
+  const iw = emp ? 210 : 200, ih = emp ? 98 : 150, ix = emp ? 8 : C.W - 230, iy = emp ? C.H - ih - 6 : et ? hb + 4 : 90;
   ctx.fillStyle = "rgba(5,3,14,0.85)"; ctx.strokeStyle = "rgba(255,43,214,0.55)"; ctx.beginPath(); ctx.roundRect(ix, iy, iw, ih, 8); ctx.fill(); ctx.stroke();
   ctx.fillStyle = "#ff8cf0"; ctx.font = "600 12.5px system-ui"; ctx.textAlign = "left"; ctx.fillText("Vue de dessus", ix + 10, iy + 18);
-  const ox = ix + iw / 2, oz = iy + 40;
+  const ox = ix + iw / 2, oz = iy + (emp ? 12 : 40);
   ctx.strokeStyle = "#cfc8e8"; ctx.beginPath(); ctx.moveTo(ox - 40 * m, oz + 30); ctx.lineTo(ox + 40 * m, oz + 30); ctx.stroke();
   ctx.fillStyle = "#ff3860"; for (const [x, , z] of OBJ) if (Math.random() < 0.08) ctx.fillRect(ox + x * 80 - 1, oz + 30 - z * 22 + 0, 2, 2);
   const exP = ox + ex * 80, ezP = oz + 30 + E * 22 * 0.9;
   C.halo(exP, Math.min(iy + ih - 12, ezP), 9, "rgba(0,240,255,1)", 1);
   ctx.fillStyle = "#00f0ff"; ctx.fillText("œil", exP + 10, Math.min(iy + ih - 8, ezP));
-  C.hud.innerHTML = `<span class="grand">Regarder l'hologramme éclairé par la référence</span><br>déplacer la souris sur l'image pour changer de point de vue: <b>parallaxe</b>, l'objet est en relief<br>` +
+  C.hud.innerHTML = `<span class="grand">Regarder l'hologramme éclairé par la référence</span><br>${et ? "glisser le doigt" : "déplacer la souris"} sur l'image pour changer de point de vue: <b>parallaxe</b>, l'objet est en relief<br>` +
     (m < 1 ? `morceau de plaque: <span class="v">${fr(m * 100, 0)}</span> % de la largeur · on voit encore tout l'objet, mais sous moins d'angles et moins net` : "plaque entière");
 }
 // ---------------------------------------------------------------- vue 4 : reconstruction numérique
@@ -281,7 +289,9 @@ function vueNum() {
   if (!holo) calculerHologramme();
   const d = P.d;
   if (!recon || reconPour !== d) { if (attente++ > 1) { reconstruire(d); attente = 0; } }
-  const s = Math.min(C.W * 0.5, C.H - 190), x0 = 40, y0 = 120;
+  // petit écran étroit: échelle de mise au point sous l'image
+  const et = C.etroit(), emp = et && C.W < 620, hb = et ? C.basHud() + 22 : 0;
+  const s = emp ? Math.min(C.W - 20, C.H - hb - 120, 330) : et ? Math.min(C.W * 0.5, C.H - hb - 14) : Math.min(C.W * 0.5, C.H - 190), x0 = emp ? (C.W - s) / 2 : et ? 10 : 40, y0 = et ? hb : 120;
   if (recon) {
     const c0 = NP / 2 - 125, tl = 250;
     ctx.imageSmoothingEnabled = true; ctx.drawImage(recon, c0, c0, tl, tl, x0, y0, s, s);
@@ -290,9 +300,9 @@ function vueNum() {
     ctx.strokeStyle = "rgba(255,255,255,0.25)"; ctx.setLineDash([4, 4]); const pp = NH * P.morceau / tl * s; ctx.strokeRect(x0 + s / 2 - pp / 2, y0 + s / 2 - pp / 2, pp, pp); ctx.setLineDash([]);
   }
   ctx.fillStyle = "#ff8cf0"; ctx.font = "600 13px system-ui"; ctx.textAlign = "left";
-  ctx.fillText("Onde reconstruite, observée dans un plan à la distance d derrière la plaque", x0, y0 - 12);
+  ctx.fillText(et ? "Onde reconstruite à la distance d" : "Onde reconstruite, observée dans un plan à la distance d derrière la plaque", x0, y0 - (et ? 7 : 12));
   // échelle de mise au point
-  const gx = x0 + s + 40, gw = C.W - gx - 40, gy = y0 + 40;
+  const gx = emp ? 26 : x0 + s + (et ? 24 : 40), gw = C.W - gx - (et ? 20 : 40), gy = emp ? y0 + s + 28 : et ? y0 + 14 : y0 + 40;
   ctx.fillStyle = "#cfc8e8"; ctx.font = "12.5px system-ui";
   ctx.fillText("distance d de mise au point (derrière la plaque)", gx, gy - 10);
   const D = v => gx + (v / 3500) * gw;
@@ -301,7 +311,8 @@ function vueNum() {
   C.halo(D(-d), gy + 20, 12, "rgba(255,43,214,1)", 1);
   ctx.fillStyle = "#cfc8e8";
   const lignes = ["Le calcul propage l'onde H·R (plaque éclairée par la référence)", "en arrière, jusqu'au plan choisi, par la méthode du spectre angulaire.", "", "Au bon plan, les lettres, puis l'étoile, deviennent nettes: la plaque", "a bien enregistré une onde en trois dimensions.", "", "Autour: le halo de l'ordre zéro et le flou de l'image jumelle."];
-  lignes.forEach((l, k) => ctx.fillText(l, gx, gy + 90 + 19 * k));
+  if (!et) lignes.forEach((l, k) => ctx.fillText(l, gx, gy + 90 + 19 * k));
+  else if (C.H - gy > 215) { ctx.font = "12px system-ui"; let yy = gy + 70, xx = emp ? 12 : gx; for (const p of lignes.join(" ").split("  ")) yy = C.paragraphe(p, xx, yy, C.W - xx - 12, 16) + 4; }
   C.hud.innerHTML = `<span class="grand">Reconstruction numérique</span><br>plan observé à d = <span class="v">${fr(-d * 1.27 / 1000, 2)}</span> mm derrière la plaque · lettres à ${fr(Z1 * 1.27 / 1000, 2)} mm, étoile à ${fr(Z2 * 1.27 / 1000, 2)} mm`;
 }
 // ---------------------------------------------------------------- boucle

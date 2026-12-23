@@ -62,3 +62,8 @@ button.b.actif { background: #ff2bd6; border-color: #ff2bd6; color: #000; font-w
   #principal { height: 75vh; }
   #panneau { width: 100%; border-left: none; border-top: 1px solid #2a2340; }
 }
+/* mode téléphone (mobile.js): le tiroir garde le fond sombre du panneau */
+body.mode-tel.mt-applet #app #panneau { background: #0e0b18; }
+body.mode-tel.mt-applet #app .mt-poignee { background: #171226; border-color: #2a2340; color: #ff8cf0; }
+body.mode-tel.mt-applet #app .mt-poignee .mt-tit { color: #a8a2c0; }
+html[data-domaine] #panneau a.retour { color: #f9a8ff; }

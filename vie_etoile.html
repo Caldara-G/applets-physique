@@ -175,6 +175,10 @@ const bruit = document.createElement("canvas");
 
 function zones() {
   const W = C.W, H = C.H, hT = 86;
+  if (C.etroit()) {       // petit écran: tout commence sous le bandeau, frise réduite à des numéros
+    const y = C.basHud(), hF = 70, wS = Math.round(W * (W > 620 ? 0.52 : 0.48));
+    return { etoile: [0, y, wS, H - hF - y], hr: [wS, y, W - wS, H - hF - y], frise: [0, H - hF, W, hF] };
+  }
   const wE = Math.round(W * 0.56);
   return { etoile: [0, 0, wE, H - hT], hr: [wE, 0, W - wE, H - hT], frise: [0, H - hT, W, hT] };
 }
@@ -191,7 +195,7 @@ let hudC = 0;
 function dessinerEtoile([x0, y0, w, h], dt) {
   const ph = phase(), [lT, lL] = etatHR(), T = 10 ** lT;
   let R = rayon(lT, lL);
-  const fx = ph.fx, cx = x0 + w / 2, cy = y0 + h / 2 + 20;
+  const fx = ph.fx, et = C.etroit(), cx = x0 + w / 2, cy = et ? y0 + h * (P.coupe ? 0.36 : 0.5) : y0 + h / 2 + 20;
   if (fx === "pulsar") R = 1.7e-5; else if (fx === "trounoir") R = 8.5e-5;
   else if (fx === "naine") R = 0.012 * (P.M === 1 ? 1 : 0.7);
   // échelle d'affichage : l'étoile occupe à peu près 30 % du cadre, avec un retard pour qu'on la voie grandir
@@ -202,11 +206,13 @@ function dessinerEtoile([x0, y0, w, h], dt) {
   ctx.save(); ctx.beginPath(); ctx.rect(x0, y0, w, h); ctx.clip();
   // objets de comparaison
   if (P.comparaisons && !["supernova", "pulsar", "trounoir", "nebuleuse"].includes(fx)) {
+    let yRef = -99;
     const ref = (r, col, lab, plein) => {
       const px = r * s; if (px < 3 || px > Math.max(w, h) * 1.4) return;
       ctx.strokeStyle = col; ctx.setLineDash(plein ? [] : [6, 6]); ctx.lineWidth = 1.3;
       ctx.beginPath(); ctx.arc(cx, cy, px, 0, 6.2832); ctx.stroke(); ctx.setLineDash([]);
       ctx.fillStyle = col; ctx.font = "12px system-ui"; ctx.textAlign = "left";
+      if (et) { ctx.font = "10.5px system-ui"; ctx.textAlign = "center"; const yl = cy - Math.max(px, rp) - 5; if (yl > y0 + 9 && Math.abs(yl - yRef) > 11) { ctx.fillText(lab, cx, yl); yRef = yl; } return; }
       ctx.fillText(lab, cx + px * 0.71 + 5, cy - px * 0.71 - 4);
     };
     ref(1, "rgba(255,230,0,0.8)", "taille du Soleil");
@@ -255,11 +261,11 @@ function dessinerEtoile([x0, y0, w, h], dt) {
     ctx.restore();
   }
   // coupe
-  if (P.coupe && rAff > 30) dessinerCoupe(cx, cy, rAff, ph);
+  if (P.coupe && rAff > (et ? 18 : 30)) dessinerCoupe(cx, cy, rAff, ph, et ? [x0, w, y0 + h] : null);
   if (fx === "flash") { const a = 0.5 + 0.5 * Math.sin(tFx * 14); C.halo(cx, cy, rAff * 0.25, "rgba(255,255,200," + a + ")", 1); }
   ctx.restore();
 }
-function dessinerCoupe(cx, cy, r, ph) {
+function dessinerCoupe(cx, cy, r, ph, et) {   // et: [x0, largeur, bas] sur petit écran (étiquettes sous l'étoile)
   const a0 = -Math.PI / 2, a1 = 0;
   const couches = ph.c;
   // rayons affichés : on dilate les couches internes pour qu'elles restent visibles
@@ -280,6 +286,17 @@ function dessinerCoupe(cx, cy, r, ph) {
   // étiquettes
   ctx.font = "600 12.5px system-ui"; ctx.textAlign = "left";
   const n = couches.length;
+  if (et) {
+    // au moins 11 px par ligne: à défaut de place, la liste remonte sur le bas de l'étoile, sur fond sombre
+    const y0 = cy + r * 1.12 + 16, pas = Math.max(11, Math.min(16, (et[2] - y0 - 4) / Math.max(1, n - 1))), y1 = Math.min(y0, et[2] - 4 - pas * (n - 1));
+    if (y1 < y0) { ctx.fillStyle = "rgba(5,3,14,0.78)"; ctx.fillRect(et[0] + 4, y1 - 12, et[1] - 8, pas * (n - 1) + 16); }
+    couches.forEach((c, k) => {
+      let px = pas < 13 ? 10 : 11.5; do { px -= 0.5; ctx.font = "600 " + px + "px system-ui"; } while (px > 8 && ctx.measureText(c[2]).width > et[1] - 26);
+      const y = y1 + k * pas; ctx.fillStyle = c[0] === "#000000" ? "#ccc" : c[0];
+      ctx.fillRect(et[0] + 8, y - 8, 8, 8); ctx.fillText(c[2], et[0] + 20, y);
+    });
+    return;
+  }
   for (let k = 0; k < n; k++) {
     const rIn = k ? r * rr[k - 1] : 0, rk = r * rr[k], rm = (rIn + rk) / 2;
     const ang = -Math.PI / 4 + (k - (n - 1) / 2) * 0.0;
@@ -431,18 +448,19 @@ function dessinerWR(cx, cy, rp) {
 // ---------------------------------------------------------------- diagramme HR
 const HRX = [5.35, 3.4], HRY = [-4.5, 6.9];
 function dessinerHR([x0, y0, w, h]) {
-  const ml = 62, mr = 16, mt = 40, mb = 44;
+  const et = C.etroit(), ml = et ? 46 : 62, mr = 16, mt = et ? 28 : 40, mb = et ? 38 : 44;
   const X = lt => x0 + ml + (HRX[0] - lt) / (HRX[0] - HRX[1]) * (w - ml - mr);
   const Y = ll => y0 + h - mb - (ll - HRY[0]) / (HRY[1] - HRY[0]) * (h - mt - mb);
   ctx.fillStyle = "rgba(10,6,22,0.9)"; ctx.fillRect(x0 + 4, y0 + 4, w - 8, h - 8);
   ctx.strokeStyle = "rgba(255,43,214,0.4)"; ctx.strokeRect(x0 + 4.5, y0 + 4.5, w - 9, h - 9);
   ctx.fillStyle = "#ff8cf0"; ctx.font = "600 14px system-ui"; ctx.textAlign = "left";
-  ctx.fillText("Diagramme de Hertzsprung-Russell", x0 + 14, y0 + 24);
+  if (et) ctx.font = "600 12px system-ui";
+  ctx.fillText(w < 260 ? "Hertzsprung-Russell" : "Diagramme de Hertzsprung-Russell", x0 + 14, y0 + (et ? 20 : 24));
   // axes
   ctx.strokeStyle = "rgba(255,255,255,0.25)"; ctx.lineWidth = 1;
   ctx.beginPath(); ctx.moveTo(X(HRX[0]), Y(HRY[0])); ctx.lineTo(X(HRX[1]), Y(HRY[0])); ctx.moveTo(X(HRX[0]), Y(HRY[0])); ctx.lineTo(X(HRX[0]), Y(HRY[1])); ctx.stroke();
   ctx.font = "11px system-ui"; ctx.fillStyle = "#b9b0d8"; ctx.textAlign = "center";
-  for (const T of [100000, 40000, 20000, 10000, 6000, 3000]) {
+  for (const T of w < 420 ? [40000, 10000, 3000] : [100000, 40000, 20000, 10000, 6000, 3000]) {
     const x = X(Math.log10(T)); ctx.fillText(T >= 10000 ? (T / 1000) + " 000" : T, x, Y(HRY[0]) + 15);
     ctx.strokeStyle = "rgba(255,255,255,0.07)"; ctx.beginPath(); ctx.moveTo(x, Y(HRY[0])); ctx.lineTo(x, Y(HRY[1])); ctx.stroke();
   }
@@ -460,9 +478,9 @@ function dessinerHR([x0, y0, w, h]) {
     ctx.fillStyle = rgb(couleurT(10 ** lt), 0.55); ctx.fillRect(X(lt) - 1, Y(ll) - 1, 2, 2);
   }
   ctx.globalCompositeOperation = "source-over";
-  ctx.font = "italic 12px system-ui"; ctx.fillStyle = "rgba(220,210,255,0.55)"; ctx.textAlign = "center";
-  ctx.save(); ctx.translate(X(4.05), Y(2.2)); ctx.rotate(0.62); ctx.fillText("séquence principale", 0, 0); ctx.restore();
-  ctx.fillText("géantes", X(3.62), Y(2.6)); ctx.fillText("supergéantes", X(3.95), Y(5.8));
+  ctx.font = (et ? "italic 10px" : "italic 12px") + " system-ui"; ctx.fillStyle = "rgba(220,210,255,0.55)"; ctx.textAlign = "center";
+  ctx.save(); ctx.translate(X(4.05), Y(2.2)); ctx.rotate(et ? Math.atan2(Y(1) - Y(3), X(3.85) - X(4.2)) : 0.62); ctx.fillText("séquence principale", 0, 0); ctx.restore();
+  ctx.fillText("géantes", X(et ? 3.72 : 3.62), Y(et ? 3.4 : 2.6)); ctx.fillText("supergéantes", X(3.95), Y(5.8));
   ctx.fillText("naines blanches", X(4.25), Y(-3.1));
   // rayons constants
   ctx.setLineDash([2, 5]); ctx.strokeStyle = "rgba(255,255,255,0.13)";
@@ -472,7 +490,7 @@ function dessinerHR([x0, y0, w, h]) {
     for (let lt = HRX[1]; lt <= HRX[0]; lt += 0.05) { const ll = 2 * Math.log10(Rr) + 4 * (lt - Math.log10(TSOL)); const y = Y(ll); if (lt === HRX[1]) ctx.moveTo(X(lt), y); else ctx.lineTo(X(lt), y); }
     ctx.stroke();
     const lt = 3.5, ll = 2 * Math.log10(Rr) + 4 * (lt - Math.log10(TSOL));
-    if (ll > HRY[0] && ll < HRY[1]) { ctx.textAlign = "left"; ctx.fillText("R = " + (Rr >= 1 ? Rr : fr(Rr, 2)) + " R☉", X(lt) + 3, Y(ll) - 3); }
+    if (!et && ll > HRY[0] && ll < HRY[1]) { ctx.textAlign = "left"; ctx.fillText("R = " + (Rr >= 1 ? Rr : fr(Rr, 2)) + " R☉", X(lt) + 3, Y(ll) - 3); }
   }
   ctx.setLineDash([]);
   // Soleil
@@ -502,7 +520,8 @@ function dessinerHR([x0, y0, w, h]) {
   const fx = phase().fx;
   if (fx === "pulsar" || fx === "trounoir" || (fx === "supernova" && u > 0.15)) {
     ctx.fillStyle = "#fff"; ctx.font = "600 12px system-ui"; ctx.textAlign = "center";
-    ctx.fillText(fx === "supernova" ? "↑ pic à ≈ 10⁹ L☉ (hors du cadre)" : fx === "pulsar" ? "étoile à neutrons: hors du diagramme" : "trou noir: hors du diagramme", X(4.3), y0 + 46);
+    if (w < 260) { ctx.font = "600 11px system-ui"; ctx.fillText(fx === "supernova" ? "↑ pic à ≈ 10⁹ L☉" : "hors du diagramme", x0 + ml + (w - ml - mr) / 2, y0 + 44); }
+    else ctx.fillText(fx === "supernova" ? "↑ pic à ≈ 10⁹ L☉ (hors du cadre)" : fx === "pulsar" ? "étoile à neutrons: hors du diagramme" : "trou noir: hors du diagramme", X(4.3), y0 + 46);
   } else {
     const xx = X(lt), yy = Y(ll), p = 1 + 0.25 * Math.sin(tFx * 6);
     C.halo(xx, yy, 16 * p, rgb(couleurT(10 ** lt), 1), 1);
@@ -515,6 +534,20 @@ let zonesFrise = [];
 function dessinerFrise([x0, y0, w, h]) {
   const ph = trajet().phases, n = ph.length, m = 10, lw = (w - 2 * m) / n;
   zonesFrise = [];
+  if (C.etroit()) {
+    for (let k = 0; k < n; k++) {
+      const x = x0 + m + k * lw, actif = k === iPh, fait = k < iPh;
+      ctx.fillStyle = actif ? "rgba(255,43,214,0.28)" : fait ? "rgba(0,240,255,0.1)" : "rgba(255,255,255,0.04)";
+      ctx.strokeStyle = actif ? "#ff2bd6" : "rgba(255,255,255,0.18)"; ctx.lineWidth = actif ? 2 : 1;
+      ctx.beginPath(); ctx.roundRect(x + 2, y0 + 4, lw - 4, 28, 6); ctx.fill(); ctx.stroke();
+      if (actif) { ctx.fillStyle = "rgba(255,43,214,0.7)"; ctx.fillRect(x + 5, y0 + 27, (lw - 10) * u, 3); }
+      ctx.fillStyle = actif ? "#fff" : "#cfc8e8"; ctx.font = (actif ? "700 " : "") + "13px system-ui"; ctx.textAlign = "center"; ctx.fillText(k + 1, x + lw / 2, y0 + 22);
+      zonesFrise.push([x, y0, lw, 36, k]);
+    }
+    ctx.textAlign = "left"; ctx.fillStyle = "#fff"; ctx.font = "600 12px system-ui"; ctx.fillText(ph[iPh].n, x0 + 12, y0 + 48);
+    ctx.fillStyle = "#7ff9ff"; ctx.font = "11.5px system-ui"; ctx.fillText(duree(ph[iPh].dur), x0 + 12, y0 + 63);
+    return;
+  }
   for (let k = 0; k < n; k++) {
     const x = x0 + m + k * lw, y = y0 + 10, hh = h - 22;
     const actif = k === iPh, fait = k < iPh;

@@ -149,6 +149,18 @@ function Cadre(titre, nomCourt) {
   };
   C.NEON = ["#ff2bd6", "#00f0ff", "#ffe600", "#39ff14", "#ff6a00", "#8a5cff", "#ff3860", "#00ffa8"];
 
+  // petits écrans : disposition resserrée, bas du bandeau de mesures, texte sur plusieurs lignes (renvoie l'ordonnée suivante)
+  C.etroit = () => C.W < 620 || C.H < 430;
+  C.basHud = () => hud.offsetTop + hud.offsetHeight + 4;
+  C.paragraphe = (txt, x, y, l, inter) => {
+    let ligne = "";
+    for (const m of txt.split(" ")) {
+      const e = ligne ? ligne + " " + m : m;
+      if (ligne && ctx.measureText(e).width > l) { ctx.fillText(ligne, x, y); y += inter; ligne = m; } else ligne = e;
+    }
+    ctx.fillText(ligne, x, y); return y + inter;
+  };
+
   // boucle : pas(dt) appelé si lecture, dessiner() à chaque image
   C.demarrer = (pas, dessiner) => {
     ajuster();

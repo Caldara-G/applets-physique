@@ -170,7 +170,17 @@ gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), g
 const locP = gl.getAttribLocation(prog, "p"); gl.enableVertexAttribArray(locP); gl.vertexAttribPointer(locP, 2, gl.FLOAT, false, 0, 0);
 const U = {}; for (const n of ["uRes", "uRot", "uDist", "uRb", "uGain", "uMode", "uPhase", "uCoupe", "uIso", "uC1", "uC2", "uWt", "uS1", "uN1", "uS2", "uN2"]) U[n] = gl.getUniformLocation(prog, n);
 let echelleGL = 0.75;
-C.surRedim(() => { glc.width = Math.round(C.W * echelleGL); glc.height = Math.round(C.H * echelleGL); });
+// petit écran: l'orbitale occupe le haut, les deux graphes sont côte à côte dessous (en colonne à droite en paysage)
+let ZV = { y: 0, h: 1 };          // bande où est dessinée l'orbitale
+let CN = [], CR = [];             // cadres [x, y, w, h] des niveaux et de la probabilité radiale
+function disposer() {
+  const W = C.W, H = C.H;
+  if (!C.etroit()) { ZV = { y: 0, h: H }; CN = [W - 292, 12, 280, 270]; CR = [W - 292, 294, 280, 150]; return; }
+  if (W > 1.4 * H) { const h = (H - 54) / 2; ZV = { y: 0, h: H }; CN = [W - 226, 6, 220, h]; CR = [W - 226, 12 + h, 220, h]; return; }
+  const h = Math.max(110, Math.min(190, H * 0.34)), w = (W - 18) / 2, y = H - 42 - h;
+  ZV = { y: 22, h: y - 26 }; CN = [6, y, w, h]; CR = [12 + w, y, w, h];
+}
+C.surRedim(() => { disposer(); glc.style.top = ZV.y + "px"; glc.style.height = ZV.h + "px"; glc.width = Math.round(C.W * echelleGL); glc.height = Math.max(1, Math.round(ZV.h * echelleGL)); });
 
 // ---------------------------------------------------------------- caméra
 let yaw = 0.6, pitch = 0.32, dist = 2.4, tSup = 0;
@@ -241,7 +251,7 @@ function rendreGL() {
 function projeter(M, x, y, z) {
   const vx = M[0][0] * x + M[0][1] * y + M[0][2] * z, vy = M[1][0] * x + M[1][1] * y + M[1][2] * z, vz = M[2][0] * x + M[2][1] * y + M[2][2] * z;
   const D = dist * RB, k = 1 / ((D - vz) * 0.9);
-  return [C.W / 2 + vx * k * C.H, C.H / 2 - vy * k * C.H, vz];
+  return [C.W / 2 + vx * k * ZV.h, ZV.y + ZV.h / 2 - vy * k * ZV.h, vz];
 }
 let hudC = 0;
 function dessiner() {
@@ -278,18 +288,19 @@ function dessiner() {
 // diagramme des niveaux d'énergie
 let zonesNiv = [];
 function dessinerNiveaux() {
-  const w = 280, h = 270, x0 = C.W - w - 12, y0 = 12;
+  const [x0, y0, w, h] = CN, petit = h < 250;
   ctx.fillStyle = "rgba(5,3,14,0.82)"; ctx.strokeStyle = "rgba(255,43,214,0.55)";
   ctx.beginPath(); ctx.roundRect(x0, y0, w, h, 8); ctx.fill(); ctx.stroke();
   ctx.fillStyle = "#ff8cf0"; ctx.font = "600 12.5px system-ui"; ctx.textAlign = "left";
-  ctx.fillText("Niveaux d'énergie Eₙ = −13,6 eV / n²", x0 + 10, y0 + 18);
+  ctx.fillText(petit ? "Niveaux d'énergie" : "Niveaux d'énergie Eₙ = −13,6 eV / n²", x0 + 10, y0 + 18);
+  const hN = h - (petit ? 50 : 70);
   const cols = 5, cw = (w - 60) / cols;
   zonesNiv = [];
   for (let l = 0; l < cols; l++) { ctx.fillStyle = "#b9b0d8"; ctx.font = "12px system-ui"; ctx.textAlign = "center"; ctx.fillText(LETTRES[l], x0 + 50 + (l + 0.5) * cw, y0 + h - 8); }
   for (let n = 1; n <= 6; n++) {
-    const E = -13.6 / (n * n), y = y0 + h - 26 - (1 - 1 / n) * 1.15 * (h - 70);
-    ctx.fillStyle = "#b9b0d8"; ctx.textAlign = "right"; ctx.font = "11px system-ui";
-    if (n <= 5) ctx.fillText(fr(E, n === 1 ? 1 : 2) + " eV", x0 + 46, y + 4);
+    const E = -13.6 / (n * n), y = y0 + h - 26 - (1 - 1 / n) * 1.15 * hN;
+    ctx.fillStyle = "#b9b0d8"; ctx.textAlign = "right"; ctx.font = (petit ? "10px" : "11px") + " system-ui";
+    if (n <= (petit ? 3 : 5)) ctx.fillText(fr(E, n === 1 ? 1 : 2) + " eV", x0 + 46, y + 4);
     for (let l = 0; l < Math.min(n, cols); l++) {
       const xa = x0 + 50 + l * cw + 6, xb = xa + cw - 12;
       const sel = n === P.n && l === P.l, sel2 = P.sup && n === P.n2 && l === P.l2;
@@ -300,26 +311,26 @@ function dessinerNiveaux() {
     }
   }
   if (P.sup && P.n2 !== P.n) {
-    const ya = y0 + h - 26 - (1 - 1 / P.n) * 1.15 * (h - 70), yb = y0 + h - 26 - (1 - 1 / P.n2) * 1.15 * (h - 70);
+    const ya = y0 + h - 26 - (1 - 1 / P.n) * 1.15 * hN, yb = y0 + h - 26 - (1 - 1 / P.n2) * 1.15 * hN;
     const xa = x0 + 50 + (P.l + 0.5) * cw, xb = x0 + 50 + (P.l2 + 0.5) * cw;
     ctx.strokeStyle = "#ffe600"; ctx.lineWidth = 1.5; ctx.beginPath();
     for (let k = 0; k <= 40; k++) { const u = k / 40, xx = xa + (xb - xa) * u + 4 * Math.sin(u * 30 + tSup * 0.3), yy = ya + (yb - ya) * u; if (k) ctx.lineTo(xx, yy); else ctx.moveTo(xx, yy); }
     ctx.stroke();
   }
   ctx.fillStyle = "#8f88aa"; ctx.font = "italic 11px system-ui"; ctx.textAlign = "left";
-  ctx.fillText("cliquer sur un niveau pour le choisir (échelle non linéaire)", x0 + 10, y0 + 34);
+  if (!petit) ctx.fillText("cliquer sur un niveau pour le choisir (échelle non linéaire)", x0 + 10, y0 + 34);
 }
 // densité radiale de probabilité
 function dessinerRadiale() {
-  const w = 280, h = 150, x0 = C.W - w - 12, y0 = 294;
+  const [x0, y0, w, h] = CR, petit = w < 280;
   ctx.fillStyle = "rgba(5,3,14,0.82)"; ctx.strokeStyle = "rgba(255,43,214,0.55)";
   ctx.beginPath(); ctx.roundRect(x0, y0, w, h, 8); ctx.fill(); ctx.stroke();
   ctx.fillStyle = "#ff8cf0"; ctx.font = "600 12.5px system-ui"; ctx.textAlign = "left";
-  ctx.fillText("Probabilité radiale r²R²(r) de l'orbitale " + P.n + LETTRES[P.l], x0 + 10, y0 + 18);
+  ctx.fillText((petit ? "Densité r²R²(r): " : "Probabilité radiale r²R²(r) de l'orbitale ") + P.n + LETTRES[P.l], x0 + 10, y0 + 18);
   const n = P.n, l = P.l, rmax = rayonBoite(n);
   let mx = 0; const N = 200, val = [];
   for (let i = 0; i <= N; i++) { const r = i / N * rmax, R = radiale(n, l, r), v = r * r * R * R; val.push(v); mx = Math.max(mx, v); }
-  const gx = x0 + 12, gw = w - 24, gy = y0 + h - 26, gh = h - 56;
+  const gx = x0 + 12, gw = w - 24, gy = y0 + h - (petit ? 32 : 26), gh = h - (petit ? 62 : 56);
   ctx.fillStyle = "rgba(255,43,214,0.25)"; ctx.strokeStyle = "#ff2bd6"; ctx.lineWidth = 2;
   ctx.beginPath(); ctx.moveTo(gx, gy);
   val.forEach((v, i) => ctx.lineTo(gx + i / N * gw, gy - v / mx * gh)); ctx.lineTo(gx + gw, gy); ctx.fill();
@@ -328,10 +339,10 @@ function dessinerRadiale() {
   // ⟨r⟩
   const rm = (3 * n * n - l * (l + 1)) / 2;
   ctx.strokeStyle = "#ffe600"; ctx.setLineDash([3, 3]); ctx.beginPath(); ctx.moveTo(gx + rm / rmax * gw, gy); ctx.lineTo(gx + rm / rmax * gw, gy - gh); ctx.stroke(); ctx.setLineDash([]);
-  ctx.fillStyle = "#ffe600"; ctx.font = "11px system-ui"; ctx.textAlign = "left"; ctx.fillText("⟨r⟩ = " + fr(rm, 1) + " a₀", gx + rm / rmax * gw + 4, gy - gh + 10);
+  ctx.fillStyle = "#ffe600"; ctx.font = "11px system-ui"; const aDr = rm / rmax * gw + 74 > gw; ctx.textAlign = aDr ? "right" : "left"; ctx.fillText("⟨r⟩ = " + fr(rm, 1) + " a₀", gx + rm / rmax * gw + (aDr ? -4 : 4), gy - gh + 10);
   ctx.fillStyle = "#b9b0d8"; ctx.textAlign = "center";
   for (let r = 0; r <= rmax; r += rmax > 40 ? 20 : rmax > 20 ? 10 : 5) ctx.fillText(r, gx + r / rmax * gw, gy + 13);
-  ctx.fillText("r (en rayons de Bohr a₀ = 53 pm)", gx + gw / 2, gy + 24);
+  ctx.fillText(petit ? "r (en rayons de Bohr a₀)" : "r (en rayons de Bohr a₀ = 53 pm)", gx + gw / 2, gy + 24);
 }
 const NOMS_L = ["s", "p", "d", "f", "g", "h"];
 function majHud() {
