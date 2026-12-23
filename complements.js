@@ -124,8 +124,17 @@ function Cadre(titre, nomCourt) {
   C.pointeur = h => {
     const pos = e => { const r = canvas.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
     let bas = false;
-    canvas.addEventListener("pointerdown", e => { bas = true; canvas.setPointerCapture(e.pointerId); canvas.classList.add("tire"); if (h.bas) h.bas(...pos(e), e); });
-    canvas.addEventListener("pointermove", e => { if (bas && h.glisse) h.glisse(...pos(e), e); else if (!bas && h.survol) h.survol(...pos(e), e); });
+    // zoom à deux doigts (applets qui définissent h.pince(facteur, x, y)): pendant le geste, on n'envoie plus de glissement
+    const doigts = new Map(); let ecart = 0;
+    if (h.pince) {
+      const d2 = () => { const [a, b] = [...doigts.values()]; return [Math.hypot(a[0] - b[0], a[1] - b[1]), (a[0] + b[0]) / 2, (a[1] + b[1]) / 2]; };
+      canvas.addEventListener("pointerdown", e => { doigts.set(e.pointerId, pos(e)); if (doigts.size === 2) ecart = d2()[0]; });
+      canvas.addEventListener("pointermove", e => { if (!doigts.has(e.pointerId)) return; doigts.set(e.pointerId, pos(e)); if (doigts.size === 2) { const [d, x, y] = d2(); if (ecart > 5 && d > 5) h.pince(d / ecart, x, y); ecart = d; } });
+      const oter = e => { doigts.delete(e.pointerId); };
+      canvas.addEventListener("pointerup", oter); canvas.addEventListener("pointercancel", oter);
+    }
+    canvas.addEventListener("pointerdown", e => { if (doigts.size > 1) return; bas = true; canvas.setPointerCapture(e.pointerId); canvas.classList.add("tire"); if (h.bas) h.bas(...pos(e), e); });
+    canvas.addEventListener("pointermove", e => { if (doigts.size > 1) return; if (bas && h.glisse) h.glisse(...pos(e), e); else if (!bas && h.survol) h.survol(...pos(e), e); });
     const fin = e => { if (!bas) return; bas = false; canvas.classList.remove("tire"); if (h.haut) h.haut(...pos(e), e); };
     canvas.addEventListener("pointerup", fin);
     canvas.addEventListener("pointercancel", fin);
