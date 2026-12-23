@@ -206,7 +206,9 @@ function systemeSolaire() {
   astre("pluton", "Pluton", "#e6c7a4", fen(12.5, 12.9, 14.4, 15), 2.2);
   astre("lune", "Lune", "#dfe6ef", fen(8.3, 8.6, 9.95, 10.4), 2.6);
   // satellites artificiels autour de la Terre
-  const aS = fen(null, null, 8.3, 8.8); if (aS > 0.01) { const i = 51.6 * D2R, iss = cercle(J.terre, 6.79e6, ID[0], [0, Math.cos(i), Math.sin(i)]); ligneAvecOcc(iss, "#7ff9ff", aS * lisse(-lg, -7.95, -7.75)); if (lg > 7.6) ligneAvecOcc(cercle(J.terre, 4.2164e7, ID[0], ID[1]), "#ffcf6b", aS * lisse(lg, 7.6, 7.85)); }
+  const aS = fen(null, null, 8.3, 8.8); if (aS > 0.01) { const i = 51.6 * D2R, iss = cercle(J.terre, 6.79e6, ID[0], [0, Math.cos(i), Math.sin(i)]); ligneAvecOcc(iss, "#7ff9ff", aS * lisse(-lg, -7.95, -7.75)); }
+  // orbite géostationnaire: visible jusqu'à l'échelle Terre-Lune comprise
+  const aG = fen(7.6, 7.85, 9.35, 9.75); if (aG > 0.01) { const g = cercle(J.terre, 4.2164e7, ID[0], ID[1]); ligneAvecOcc(g, "#ffcf6b", aG); const p = g.map(pr).filter(Boolean).reduce((m, q) => !m || q[1] > m[1] ? q : m, null); if (dedans(p)) etiquette("orbite géostationnaire", p[0] + 8, p[1] + 13, "#ffcf6b", 12, false, aG); }
   // héliosphère et sondes Voyager
   const aH = fen(13.1, 13.5, 14.9, 15.5); if (aH > 0.01) { const r = 120 * UA * ps[2], g = ctx.createRadialGradient(ps[0], ps[1], r * 0.75, ps[0], ps[1], r); g.addColorStop(0, "rgba(90,130,255,0)"); g.addColorStop(1, "rgba(120,160,255," + 0.28 * aH + ")"); ctx.fillStyle = g; ctx.beginPath(); ctx.arc(ps[0], ps[1], r, 0, 7); ctx.fill(); ctx.globalAlpha = aH; ctx.strokeStyle = "rgba(150,185,255,0.9)"; ctx.lineWidth = 1.5; ctx.stroke(); ctx.globalAlpha = 1; etiquette("héliopause (≈ 120 UA)", ps[0] + r * 0.72, ps[1] - r * 0.74, "#a9c4ff", 12.5, true, aH);
     for (const [k, n] of [["v1", "Voyager 1"], ["v2", "Voyager 2"]]) { const p = pr(J[k]); if (!dedans(p)) continue; ligne([[0, 0, 0], J[k]], "#9dffcf", aH * 0.35, 1, [3, 5]); ctx.globalAlpha = aH; ctx.fillStyle = "#9dffcf"; ctx.fillRect(p[0] - 2.5, p[1] - 2.5, 5, 5); ctx.globalAlpha = 1; etiquette(n + " (≈ " + Math.round(Math.hypot(...J[k]) / UA) + " UA)", p[0] + 7, p[1], "#9dffcf", 12, false, aH); } }
