@@ -2294,15 +2294,559 @@ ax.set_zlim(300, 1200)
 ax.set_title('t = 120 s')
 plt.show()
 ` },
+  { g: 'tp', fichier: 'TP_poisson.py', nom: 'TP numérique · Équation de Poisson', desc: 'à compléter : méthode de Jacobi, condensateur plan', code: `# -*- coding: utf-8 -*-
+"""
+TP numérique -- Partie I : équation de Poisson en dimension 2
+
+À compléter : chercher les commentaires « À COMPLÉTER ».
+Les fonctions numpy utiles sont dans l'aide-mémoire de l'énoncé.
+
+À exécuter dans l'applet « Python en ligne » (ou dans Spyder, Pyzo...).
+V[i, j] est le potentiel au noeud de coordonnées x = i*h, y = j*h.
+"""
+
+import numpy as np
+import matplotlib.pyplot as plt
+
+eps0 = 8.854e-12      # permittivité du vide (F/m)
+L = 0.10              # côté de la boîte carrée (m)
+N = 40                # nombre d'intervalles sur un côté
+h = L / N             # pas du maillage (m)
+
+x = np.linspace(0, L, N + 1)                  # abscisses des noeuds
+X, Y = np.meshgrid(x, x, indexing='ij')       # X[i, j] = i*h, Y[i, j] = j*h
+
+
+###############################################################################
+###                  Fonctions fournies (ne pas modifier)                   ###
+###############################################################################
+
+def verifier(nom, test):
+    """Affiche le résultat d'un test automatique."""
+    print(('  [OK]        ' if test else '  [À REVOIR]  ') + nom)
+    return test
+
+
+def tracer_carte(V, titre, niveaux=24):
+    """Équipotentielles de V (matplotlib range les lignes selon y : on
+    transpose donc le tableau)."""
+    plt.figure(figsize=(6, 5))
+    plt.contourf(100 * x, 100 * x, V.T, 40, cmap='RdBu_r')
+    plt.colorbar(label='V (V)')
+    plt.contour(100 * x, 100 * x, V.T, niveaux, colors='k', linewidths=0.6)
+    plt.xlabel('x (cm)')
+    plt.ylabel('y (cm)')
+    plt.title(titre)
+    plt.gca().set_aspect('equal')
+    plt.tight_layout()
+
+
+###############################################################################
+###                       Méthode des différences finies                    ###
+###############################################################################
+
+def iteration(V, rho, fixe):
+    """Effectue UNE itération de la méthode de Jacobi.
+    V    : tableau des potentiels
+    rho  : tableau des densités volumiques de charge
+    fixe : tableau de booléens, True si le potentiel du noeud est imposé
+    Renvoie le nouveau tableau W et le plus grand écart |W - V|."""
+    W = V.copy()
+    # À COMPLÉTER : nouvelle valeur de tous les noeuds intérieurs
+    # W[1:-1, 1:-1] = ...
+    W[fixe] = V[fixe]                  # les conducteurs gardent leur potentiel
+    ecart = 0.0                        # À COMPLÉTER : plus grand |W - V|
+    return W, ecart
+
+
+def resoudre(V, rho, fixe, seuil, nmax=20000):
+    """Répète les itérations tant que l'écart est supérieur à seuil (et que
+    le nombre d'itérations est inférieur à nmax).
+    Renvoie le tableau final et le nombre d'itérations."""
+    n = 0
+    # À COMPLÉTER : boucle while
+    return V, n
+
+
+###############################################################################
+###       Question 3 : validation sur un cas dont la solution est connue    ###
+###############################################################################
+
+print('Question 3 : validation')
+rho0 = 1e-6                                   # C/m^3
+rho = rho0 * np.sin(np.pi * X / L) * np.sin(np.pi * Y / L)
+aucun = np.zeros((N + 1, N + 1), dtype=bool)  # aucun conducteur dans la boîte
+zeros = np.zeros((N + 1, N + 1))
+
+# Solution exacte de l'équation de Poisson, nulle au bord (tableau)
+V_exact = zeros                               # À COMPLÉTER
+
+Vmax = np.max(V_exact)
+print(f'  maximum exact : {Vmax:.3f} V')
+W, ecart = iteration(zeros, rho, aucun)
+juste = verifier('une itération à partir de V = 0',
+                 abs(W[N // 2, N // 2] - rho0 * h**2 / (4 * eps0)) < 1e-9
+                 and abs(ecart - rho0 * h**2 / (4 * eps0)) < 1e-9)
+
+if juste and Vmax > 0:
+    V, total = zeros, 0
+    for seuil in [1e-2, 1e-3, 1e-4, 1e-5]:
+        V, n = resoudre(V, rho, aucun, seuil)      # on poursuit le calcul
+        total += n
+        print(f'  seuil = {seuil:.0e} V : {total:5d} itérations en tout, '
+              f'erreur maximale = {np.max(np.abs(V - V_exact)):.1e} V')
+    verifier('solution numérique proche de la solution exacte',
+             np.max(np.abs(V - V_exact)) < 0.01 * Vmax)
+
+
+###############################################################################
+###              Questions 4 à 6 : condensateur plan réel                   ###
+###############################################################################
+
+U = 10.0              # tension entre les armatures (V)
+i1, i2 = 10, 30       # les armatures vont de x = i1*h à x = i2*h (inclus)
+j1, j2 = 16, 24       # et sont placées en y = j1*h et y = j2*h
+
+
+def condensateur():
+    """Renvoie les tableaux initiaux V et fixe pour le condensateur placé
+    dans une boîte métallique reliée à la masse : armature du haut (j2) à
+    +U/2, armature du bas (j1) à -U/2."""
+    V = np.zeros((N + 1, N + 1))
+    fixe = np.zeros((N + 1, N + 1), dtype=bool)
+    # À COMPLÉTER : potentiels imposés, et noeuds fixés, sur les deux armatures
+    return V, fixe
+
+
+def champ(V, i, j):
+    """Composantes (Ex, Ey) du champ au noeud intérieur (i, j), par
+    différences finies centrées."""
+    return 0.0, 0.0      # À COMPLÉTER
+
+
+if juste:
+    print('Questions 4 à 6 : condensateur plan')
+    V0, fixe = condensateur()
+    if verifier('potentiels des armatures',
+                V0[20, j2] == U / 2 and V0[20, j1] == -U / 2
+                and fixe[i1, j1] and fixe[i2, j2] and not fixe[i2 + 1, j2]):
+        V, n = resoudre(V0, zeros, fixe, 1e-4)
+        print(f'  {n} itérations')
+        tracer_carte(V, 'Condensateur plan dans une boîte à la masse')
+
+        # Champ au centre, comparé au modèle du condensateur infini
+        e = (j2 - j1) * h
+        Ex, Ey = champ(V, 20, 20)
+        print(f'  champ au centre : Ex = {Ex:.1f} V/m, Ey = {Ey:.1f} V/m')
+        print(f'  modèle infini   : Ey = -U/e = {-U / e:.1f} V/m')
+
+        # Champ vertical le long de l'axe horizontal y = L/2
+        i = np.arange(1, N)
+        Ex, Ey = champ(V, i, 20)
+        plt.figure(figsize=(6.5, 4))
+        plt.plot(100 * x[1:-1], abs(Ey) * np.ones(N - 1), 'o-', ms=3)
+        plt.axhline(U / e, color='crimson', ls='--', label='U/e')
+        plt.axvspan(100 * i1 * h, 100 * i2 * h, alpha=0.12,
+                    label='entre les armatures')
+        plt.xlabel('x (cm)')
+        plt.ylabel('|Ey| (V/m) en y = L/2')
+        plt.legend()
+        plt.grid(alpha=0.4)
+        plt.tight_layout()
+
+
+###############################################################################
+###               Pour aller plus loin : lignes de champ                    ###
+###############################################################################
+
+def ligne_de_champ(V, x, y, pas=2e-4, nmax=2000):
+    """Suit la ligne de champ issue du point (x, y) : à chaque étape, on
+    avance de pas dans la direction du champ. S'arrête au bord de la boîte.
+    Renvoie les listes des abscisses et des ordonnées."""
+    X, Y = [x], [y]
+    # À COMPLÉTER (utiliser champ(V, round(x / h), round(y / h)))
+    return X, Y
+
+
+if juste and plt.get_fignums():
+    Xl, Yl = ligne_de_champ(V, 20 * h, 23 * h)
+    if len(Xl) > 1:
+        tracer_carte(V, 'Lignes de champ du condensateur')
+        for i in range(i1, i2 + 1, 2):
+            for j in (j2 - 1, j2 + 1):
+                Xl, Yl = ligne_de_champ(V, i * h, j * h)
+                plt.plot(100 * np.array(Xl), 100 * np.array(Yl),
+                         color='gold', lw=1.3)
+        for j in (j1, j2):
+            plt.plot([100 * i1 * h, 100 * i2 * h], [100 * j * h] * 2,
+                     'k', lw=3)
+
+plt.show()
+` },
+  { g: 'tp', fichier: 'TP_diffusion.py', nom: 'TP numérique · Diffusion thermique', desc: 'à compléter : schéma d\'Euler explicite, gel du sol et cave', code: `# -*- coding: utf-8 -*-
+"""
+TP numérique -- Partie II : diffusion thermique à une dimension
+
+À compléter : chercher les commentaires « À COMPLÉTER ».
+Les fonctions numpy utiles sont dans l'aide-mémoire de l'énoncé.
+
+Le sol occupe la région x > 0 (x : profondeur). On calcule sa température
+par une méthode de différences finies, avec le schéma d'Euler explicite.
+Le profil de température à un instant donné est un tableau numpy T de Nx + 1
+valeurs : T[j] est la température à la profondeur x = j*h.
+"""
+
+from math import erfc
+import numpy as np
+import matplotlib.pyplot as plt
+
+D = 5.0e-7            # diffusivité thermique du sol (m^2/s)
+jour = 86400.0        # durée d'un jour (s)
+an = 365 * jour       # durée d'une année (s)
+
+
+###############################################################################
+###                  Fonction fournie (ne pas modifier)                     ###
+###############################################################################
+
+def verifier(nom, test):
+    """Affiche le résultat d'un test automatique."""
+    print(('  [OK]        ' if test else '  [À REVOIR]  ') + nom)
+    return test
+
+
+###############################################################################
+###                            Schéma d'Euler                               ###
+###############################################################################
+
+def etape(T, alpha):
+    """Renvoie le profil à l'instant t + dt à partir du profil T à l'instant
+    t. Les deux températures extrêmes T[0] et T[-1] sont conservées."""
+    S = T.copy()
+    # À COMPLÉTER : S[1:-1] = ...
+    return S
+
+
+print('Question 9 : schéma d\\'Euler')
+juste = verifier('une étape sur un petit profil',
+                 np.allclose(etape(np.array([0.0, 0.0, 4.0, 0.0, 8.0]), 0.25),
+                             [0.0, 1.0, 2.0, 3.0, 8.0]))
+
+
+###############################################################################
+###   Question 10 : gel brutal de la surface, comparaison au cas exact      ###
+###############################################################################
+
+def gel(Nx, H, dt, duree):
+    """Sol initialement à 10 °C ; à t = 0 la surface passe à -5 °C.
+    Renvoie le tableau des profondeurs et le profil à l'instant duree."""
+    h = H / Nx
+    alpha = D * dt / h**2
+    T = 10.0 * np.ones(Nx + 1)
+    T[0] = -5.0
+    for n in range(round(duree / dt)):
+        T = etape(T, alpha)
+    return np.linspace(0, H, Nx + 1), T
+
+
+def gel_exact(x, t):
+    """Solution exacte pour un sol de profondeur infinie."""
+    return -5 + 15 * (1 - erfc(x / (2 * np.sqrt(D * t))))
+
+
+if juste:
+    print('Question 10 : gel de la surface')
+    plt.figure(figsize=(6.5, 4.2))
+    for duree in [1 * jour, 5 * jour, 20 * jour]:
+        x, T = gel(60, 3.0, 1800.0, duree)
+        exact = np.array([gel_exact(a, duree) for a in x])
+        trait = plt.plot(x, exact)
+        plt.plot(x, T, 'o', ms=3, color=trait[0].get_color(),
+                 label=f't = {duree / jour:.0f} jours')
+        ecart = np.max(np.abs(T - exact))
+        print(f'  t = {duree / jour:3.0f} jours : écart maximal = {ecart:.2f} °C')
+    plt.axhline(0, color='k', lw=0.8, ls=':')
+    plt.xlabel('profondeur x (m)')
+    plt.ylabel('température (°C)')
+    plt.legend()
+    plt.grid(alpha=0.4)
+    plt.tight_layout()
+
+
+###############################################################################
+###                     Question 11 : stabilité                             ###
+###############################################################################
+
+if juste:
+    plt.figure(figsize=(6.5, 4.2))
+    h = 3.0 / 60
+    for alpha in [0.48, 0.52]:
+        dt = alpha * h**2 / D
+        x, T = gel(60, 3.0, dt, 60 * dt)
+        plt.plot(x, T, '.-', label=f'alpha = {alpha}')
+    plt.xlabel('profondeur x (m)')
+    plt.ylabel('température (°C)')
+    plt.title('Après 60 pas de temps')
+    plt.legend()
+    plt.grid(alpha=0.4)
+    plt.tight_layout()
+
+
+###############################################################################
+###            Questions 12 et 13 : la cave et les saisons                  ###
+###############################################################################
+
+Tm = 12.0             # température moyenne annuelle (°C)
+A = 10.0              # amplitude annuelle en surface (°C)
+
+
+def surface(t):
+    """Température de la surface (maximale à t = 0)."""
+    return Tm            # À COMPLÉTER
+
+
+def saisons(Nx, H, dt, annees):
+    """Simule plusieurs années. Renvoie le tableau des profondeurs et le tableau
+    des profils de la dernière année : profils[n, j] est la température au
+    jour n, à la profondeur j*h."""
+    h = H / Nx
+    alpha = D * dt / h**2
+    print(f'  alpha = {alpha:.3f}')
+    T = Tm * np.ones(Nx + 1)
+    par_jour = round(jour / dt)
+    profils = []
+    for n in range(annees * 365 * par_jour):
+        t = n * dt
+        # À COMPLÉTER : imposer la température de la surface à l'instant t
+        if t >= (annees - 1) * an and n % par_jour == 0:
+            profils.append(T.copy())
+        T = etape(T, alpha)
+    return np.linspace(0, H, Nx + 1), np.array(profils)
+
+
+if juste and surface(0) != surface(an / 2):
+    print('Questions 12 et 13 : la cave')
+    dt = jour / 4
+    x, profils = saisons(75, 15.0, dt, 5)
+
+    plt.figure(figsize=(6.5, 4.2))
+    for k in range(0, 365, 30):
+        plt.plot(x, profils[k], lw=1)
+    delta = np.sqrt(D * an / np.pi)
+    for s in (-1, 1):
+        plt.plot(x, Tm + s * A * np.exp(-x / delta), 'k--', lw=1.4)
+    plt.xlabel('profondeur x (m)')
+    plt.ylabel('température (°C)')
+    plt.title('Un profil par mois et enveloppe théorique')
+    plt.grid(alpha=0.4)
+    plt.tight_layout()
+
+    plt.figure(figsize=(6.5, 4.2))
+    print(f'  delta = {delta:.2f} m')
+    print('  x (m)  amplitude  A exp(-x/delta)  retard (j)  retard théorique (j)')
+    for j in [0, 5, 10, 20, 35]:
+        chronique = profils[:, j]
+        amplitude = (np.max(chronique) - np.min(chronique)) / 2
+        retard = np.argmax(chronique)
+        print(f'  {x[j]:4.1f}   {amplitude:7.2f}   {A * np.exp(-x[j] / delta):10.2f}'
+              f'   {retard:12d}   {x[j] / delta / (2 * np.pi) * 365:14.0f}')
+        plt.plot(range(365), chronique, label=f'x = {x[j]:.0f} m')
+    plt.xlabel('temps (jours, à partir du maximum en surface)')
+    plt.ylabel('température (°C)')
+    plt.legend()
+    plt.grid(alpha=0.4)
+    plt.tight_layout()
+
+plt.show()
+` },
+  { g: 'tp', fichier: 'TP_adiabatique.py', nom: 'TP numérique · Réacteur adiabatique', desc: 'à compléter : méthode d\'Euler, loi d\'Arrhenius', code: `# -*- coding: utf-8 -*-
+"""
+TP numérique -- Partie III : température d'un réacteur adiabatique
+
+À compléter : chercher les commentaires « À COMPLÉTER ».
+Les fonctions numpy utiles sont dans l'aide-mémoire de l'énoncé.
+
+Décomposition catalysée de l'eau oxygénée : H2O2(aq) = H2O(l) + 1/2 O2(g)
+Réaction d'ordre 1, de constante de vitesse donnée par la loi d'Arrhenius.
+"""
+
+import numpy as np
+import matplotlib.pyplot as plt
+
+R = 8.314             # constante des gaz parfaits (J/K/mol)
+DrH = -94.6e3         # enthalpie standard de réaction (J/mol)
+Ea = 56.0e3           # énergie d'activation (J/mol)
+Tref = 293.0          # température de référence (K)
+kref = 1.0e-3         # constante de vitesse à Tref (1/s)
+C = 4.18e6            # capacité thermique par unité de volume (J/K/m^3)
+c0 = 2.0e3            # concentration initiale (mol/m^3), soit 2,0 mol/L
+T0 = 293.0            # température initiale (K)
+
+
+###############################################################################
+###                  Fonction fournie (ne pas modifier)                     ###
+###############################################################################
+
+def verifier(nom, test):
+    """Affiche le résultat d'un test automatique."""
+    print(('  [OK]        ' if test else '  [À REVOIR]  ') + nom)
+    return test
+
+
+###############################################################################
+###                               Modèle                                    ###
+###############################################################################
+
+def k(T):
+    """Constante de vitesse (1/s) à la température T (K)."""
+    return kref          # À COMPLÉTER
+
+
+def simuler(c0, T0, dt, duree, adiabatique=True):
+    """Schéma d'Euler explicite pour c(t) et T(t).
+    Si adiabatique vaut False, la température reste égale à T0.
+    Renvoie les tableaux des instants, des concentrations, des températures :
+    c[n] et T[n] sont les valeurs à l'instant t[n] = n*dt."""
+    t = np.arange(0, duree + dt / 2, dt)
+    c = c0 * np.ones(len(t))
+    T = T0 * np.ones(len(t))
+    for n in range(len(t) - 1):
+        v = 0.0                            # À COMPLÉTER : vitesse
+        c[n + 1] = c[n]                    # À COMPLÉTER
+        if adiabatique:
+            T[n + 1] = T[n]                # À COMPLÉTER
+    return t, c, T
+
+
+###############################################################################
+###                               Tests                                     ###
+###############################################################################
+
+print('Question 16 : tests')
+juste = verifier('loi d\\'Arrhenius',
+                 abs(k(293) - 1e-3) < 1e-9 and abs(k(323) - 8.45e-3) < 5e-5)
+t, c, T = simuler(c0, T0, 1.0, 1000.0, adiabatique=False)
+juste = verifier('cas isotherme : c = c0 exp(-k t)',
+                 abs(c[-1] / c0 - np.exp(-kref * t[-1])) < 1e-3) and juste
+
+
+###############################################################################
+###          Question 17 : évolution adiabatique et isotherme               ###
+###############################################################################
+
+if juste:
+    Tf = T0              # À COMPLÉTER : température finale prévue
+    print('Question 17')
+    print(f'  température finale prévue : {Tf:.1f} K')
+    t, c, T = simuler(c0, T0, 1.0, 1500.0)
+    ti, ci, Ti = simuler(c0, T0, 1.0, 1500.0, adiabatique=False)
+    print(f'  température finale simulée : {T[-1]:.1f} K')
+
+    v = k(T) * c                           # tableau des vitesses
+    n_max = np.argmax(v)
+    print(f'  vitesse maximale à t = {t[n_max]:.0f} s, T = {T[n_max]:.1f} K, '
+          f'{v[n_max] / v[0]:.1f} fois la vitesse initiale')
+
+    plt.figure(figsize=(10, 4))
+    plt.subplot(121)
+    plt.plot(t, T, color='crimson', label='adiabatique')
+    plt.plot(ti, Ti, color='navy', ls='--', label='isotherme')
+    plt.axhline(Tf, color='k', lw=0.8, ls=':')
+    plt.plot(t[n_max], T[n_max], 'o', color='crimson')
+    plt.xlabel('t (s)')
+    plt.ylabel('T (K)')
+    plt.legend()
+    plt.grid(alpha=0.4)
+    plt.subplot(122)
+    plt.plot(t, c / 1e3, color='crimson', label='adiabatique')
+    plt.plot(ti, ci / 1e3, color='navy', ls='--', label='isotherme')
+    plt.xlabel('t (s)')
+    plt.ylabel('[H2O2] (mol/L)')
+    plt.legend()
+    plt.grid(alpha=0.4)
+    plt.tight_layout()
+
+
+###############################################################################
+###         Question 18 : influence de la température initiale              ###
+###############################################################################
+
+def duree_de_moitie(t, c):
+    """Premier instant où la concentration est inférieure à la moitié de sa
+    valeur initiale (None si cela n'arrive pas)."""
+    return None          # À COMPLÉTER
+
+
+if juste:
+    print('Question 18')
+    plt.figure(figsize=(6.5, 4.2))
+    for T_init in [283.0, 293.0, 303.0, 313.0]:
+        t, c, T = simuler(c0, T_init, 0.5, 2500.0)
+        print(f'  T0 = {T_init:.0f} K : temps de demi-réaction = '
+              f'{duree_de_moitie(t, c)} s')
+        plt.plot(t, T, label=f'T0 = {T_init:.0f} K')
+    plt.xlabel('t (s)')
+    plt.ylabel('T (K)')
+    plt.legend()
+    plt.grid(alpha=0.4)
+    plt.tight_layout()
+
+
+###############################################################################
+###       Question 19 : choix du pas de temps                               ###
+###############################################################################
+
+if juste:
+    print('Question 19')
+    for dt in [0.1, 1.0, 10.0, 50.0, 200.0]:
+        t, c, T = simuler(c0, T0, dt, 1500.0)
+        print(f'  dt = {dt:5.1f} s : temps de demi-réaction = '
+              f'{duree_de_moitie(t, c)} s, Tmax = {np.max(T):.1f} K, '
+              f'cmin = {np.min(c) / 1e3:.3f} mol/L')
+
+
+###############################################################################
+###   Pour aller plus loin : réacteur refroidi, emballement thermique       ###
+###############################################################################
+
+def simuler_refroidi(g, dt=1.0, duree=6000.0):
+    """Réacteur échangeant la puissance volumique g*(T - T0) avec un
+    thermostat à T0 (g en W/K/m^3). Renvoie t, c et T."""
+    t = np.arange(0, duree + dt / 2, dt)
+    c = c0 * np.ones(len(t))
+    T = T0 * np.ones(len(t))
+    for n in range(len(t) - 1):
+        c[n + 1] = c[n]                    # À COMPLÉTER
+        T[n + 1] = T[n]                    # À COMPLÉTER
+    return t, c, T
+
+
+if juste:
+    t, c, T = simuler_refroidi(1e4)
+    if c[-1] < c0:
+        print('Pour aller plus loin')
+        plt.figure(figsize=(6.5, 4.2))
+        for g in [0.0, 5e3, 1e4, 2e4, 4e4]:
+            t, c, T = simuler_refroidi(g)
+            print(f'  g = {g:7.0f} W/K/m^3 : Tmax = {np.max(T):.1f} K')
+            plt.plot(t[:2500], T[:2500], label=f'g = {g / 1e3:.0f} kW/K/m³')
+        plt.xlabel('t (s)')
+        plt.ylabel('T (K)')
+        plt.legend()
+        plt.grid(alpha=0.4)
+        plt.tight_layout()
+
+plt.show()
+` },
 ];
-const GROUPES = [['gen', 'Exemples généraux'], ['td', 'Exercices des TD'], ['cours', 'Programmes du cours']];
+const GROUPES = [['gen', 'Exemples généraux'], ['td', 'Exercices des TD'], ['tp', 'Programmes des TP (à compléter)'], ['cours', 'Programmes du cours']];
 let groupeOuvert = 'gen';
 function buildExamples() {
   const m = $('#exMenu');
   m.innerHTML = GROUPES.map(([g, titre]) => `<div class="grp${g === groupeOuvert ? ' ouvert' : ''}" data-g="${g}">${g === groupeOuvert ? '▾' : '▸'} ${esc(titre)}</div>` +
     (g === groupeOuvert ? EXAMPLES.map((e, i) => (e.g || 'gen') === g ? `<div data-ex="${i}">${esc(e.nom)}<small>${esc(e.desc)}</small></div>` : '').join('') : '')).join('');
   $$('[data-g]', m).forEach(d => d.onclick = ev => { ev.stopPropagation(); groupeOuvert = d.dataset.g; buildExamples(); });
-  $$('[data-ex]', m).forEach(d => d.onclick = () => { const e = EXAMPLES[+d.dataset.ex]; $('#ddEx').classList.remove('open'); Ed.add(e.nom.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '') + '.py', e.code); });
+  $$('[data-ex]', m).forEach(d => d.onclick = () => { const e = EXAMPLES[+d.dataset.ex]; $('#ddEx').classList.remove('open'); Ed.add(e.fichier || e.nom.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '') + '.py', e.code); });
 }
 
 const AIDE = `
