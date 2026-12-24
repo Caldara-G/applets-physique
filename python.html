@@ -449,7 +449,7 @@ const Py = {
     for (const k in this.waiters) { this.waiters[k]({ line: 0, killed: true }); delete this.waiters[k]; }
     this.queue = [];
     Cons.write(msg || '\n— Python redémarré: toutes les variables sont effacées —\n', 'info');
-    Vars.render([]); this.start(this.mode);
+    donneesPlacees.clear(); Vars.render([]); this.start(this.mode);
   },
 };
 function status(s, cls) { $('#st').textContent = s; $('#led').className = 'led ' + (cls || ''); }
@@ -605,11 +605,26 @@ function dedent(s) { const ls = s.split('\n'); const ind = Math.min(...ls.filter
 // ======================================================================
 // Exécution
 // ======================================================================
+// Fichiers de mesures fournis avec les programmes des TP: placés dans le dossier de travail
+// au lancement d'un programme qui les cite (sauf si l'élève a envoyé un fichier du même nom)
+const DONNEES_TP = ['triangle_TP4_I_10T.txt'];
+const donneesPlacees = new Set();
+async function fournirDonnees(code) {
+  for (const n of DONNEES_TP) {
+    if (donneesPlacees.has(n) || !code.includes(n)) continue;
+    try {
+      const rep = await fetch('donnees_tp/' + n); if (!rep.ok) throw new Error(rep.status);
+      Py.send({ t: 'put', name: n, data: await rep.arrayBuffer() }); donneesPlacees.add(n);
+    } catch (e) { Cons.write(`Fichier « ${n} » introuvable en ligne: l'envoyer avec le bouton « Fichier de données… »\n`, 'info'); }
+  }
+}
 async function runCode(code, first, label) {
   if (!code.trim()) return;
   Ed.errLine = 0; Ed.render();
   Cons.write(`>>> ${label}\n`, 'in');
-  const r = await Py.run(code, Ed.files[Ed.cur].name, 'file');
+  const nom = Ed.files[Ed.cur].name;
+  await fournirDonnees(code);
+  const r = await Py.run(code, nom, 'file');
   afterRun(r, first);
 }
 function afterRun(r, first) {
@@ -694,7 +709,7 @@ const Files = {
     if (!rows.length) { b.innerHTML = '<div class="empty">Dossier vide. Envoyez un fichier de données, ou créez-en un depuis Python.</div>'; return; }
     b.innerHTML = `<table class="vars"><tr><th>Fichier</th><th>Taille</th><th></th></tr>${rows.map(r => `<tr><td class="nm">${esc(r[0])}</td><td>${fmtSize(r[1])}</td><td>${r[1] >= 0 ? `<button class="b" data-get="${esc(r[0])}" style="height:22px">Télécharger</button> <button class="b" data-ins="${esc(r[0])}" style="height:22px" title="Insérer np.loadtxt(…) dans le script">loadtxt</button> <button class="b" data-rm="${esc(r[0])}" style="height:22px">Supprimer</button>` : ''}</td></tr>`).join('')}</table>`;
     $$('[data-get]', b).forEach(e => e.onclick = () => Py.send({ t: 'get', name: e.dataset.get }));
-    $$('[data-rm]', b).forEach(e => e.onclick = async () => { if (await ask('Supprimer', `<p>Supprimer « ${esc(e.dataset.rm)} » du dossier de travail ?</p>`, 'Supprimer')) Py.send({ t: 'rm', name: e.dataset.rm }); });
+    $$('[data-rm]', b).forEach(e => e.onclick = async () => { if (await ask('Supprimer', `<p>Supprimer « ${esc(e.dataset.rm)} » du dossier de travail ?</p>`, 'Supprimer')) { donneesPlacees.delete(e.dataset.rm); Py.send({ t: 'rm', name: e.dataset.rm }); } });
     $$('[data-ins]', b).forEach(e => e.onclick = () => { const n = e.dataset.ins, sep = /\.csv$/i.test(n) ? ', delimiter=";"' : ''; Ed.ta.focus(); document.execCommand('insertText', false, `donnees = np.loadtxt("${n}"${sep}, skiprows=1)\n`); });
   },
 };
@@ -746,7 +761,7 @@ async function saveFile(name, data) {
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 }
 function pickFile(accept) { return new Promise(res => { const i = $('#fin'); i.value = ''; i.accept = accept || ''; i.onchange = () => res(i.files[0] || null); i.click(); }); }
-async function sendData(f) { const buf = await f.arrayBuffer(); Py.send({ t: 'put', name: f.name.replace(/[\/\\]/g, '_'), data: buf }); Pane.show('files'); }
+async function sendData(f) { const buf = await f.arrayBuffer(); donneesPlacees.add(f.name); Py.send({ t: 'put', name: f.name.replace(/[\/\\]/g, '_'), data: buf }); Pane.show('files'); }
 
 // ======================================================================
 // Commandes
@@ -2294,6 +2309,720 @@ ax.set_zlim(300, 1200)
 ax.set_title('t = 120 s')
 plt.show()
 ` },
+  { g: 'tp', fichier: 'TP_repliement.py', nom: 'TP échantillonnage · Repliement de spectre', desc: 'programme complet, à exécuter et à commenter', code: `# -*- coding: utf-8 -*-
+"""
+TP Échantillonnage -- Partie II bis : simulation numérique du repliement de spectre
+
+Programme complet, à exécuter et à commenter (aucune ligne à compléter).
+Il illustre la capacité exigible : « mettre en évidence le phénomène de
+repliement au moyen d'un logiciel de calcul numérique ».
+
+Contenu :
+    1. échantillonnage d'une sinusoïde : 900 Hz échantillonnée à 10 kHz puis 1 kHz ;
+    2. fréquence apparente : prévision théorique et vérification par FFT ;
+    3. courbe de repliement f_app = g(f) à f_e fixée ;
+    4. signal créneau : identification des raies « fantômes ».
+"""
+
+import numpy as np
+import matplotlib.pyplot as plt
+
+
+###############################################################################
+###                         Fonctions utiles                                ###
+###############################################################################
+
+def spectre_amplitude(u, dt):
+    """Spectre d'amplitude unilatéral d'un signal réel échantillonné.
+    Entrées :
+        - u, tableau numpy : valeurs du signal
+        - dt, float : période d'échantillonnage (s)
+    Sorties :
+        - f, tableau numpy : fréquences de 0 à f_e/2 (Hz)
+        - A, tableau numpy : amplitudes des composantes sinusoïdales (V) ;
+          A[0] est la valeur moyenne
+    """
+    n = len(u)
+    X = np.fft.rfft(u)
+    f = np.fft.rfftfreq(n, dt)
+    A = 2 * np.abs(X) / n
+    A[0] = A[0] / 2               # la composante continue n'est pas dédoublée
+    if n % 2 == 0:
+        A[-1] = A[-1] / 2         # ni la composante à f_e/2
+    return f, A
+
+
+def frequence_apparente(f, fe):
+    """Fréquence apparente (comprise entre 0 et fe/2) d'une sinusoïde de
+    fréquence f échantillonnée à la fréquence fe : c'est la fréquence
+    |f - k fe| la plus basse, k entier."""
+    reste = f % fe
+    return np.minimum(reste, fe - reste)
+
+
+def echantillonner(fonction, fe, duree):
+    """Renvoie les instants d'échantillonnage et les valeurs de la fonction
+    (fonction Python d'une variable, vectorisée) en ces instants."""
+    t = np.arange(0, duree, 1 / fe)
+    return t, fonction(t)
+
+
+###############################################################################
+###        1. Échantillonnage d'une sinusoïde de fréquence f = 900 Hz       ###
+###############################################################################
+
+f = 900.0                               # fréquence du signal analogique (Hz)
+E = 2.0                                 # amplitude (V)
+
+
+def sinus(t):
+    return E * np.sin(2 * np.pi * f * t)
+
+
+t_ana = np.linspace(0, 10e-3, 5001)     # « signal analogique » : pas très fin
+
+plt.figure(figsize=(11, 4.5))
+for numero, fe in enumerate([10e3, 1e3]):
+    t_e, u_e = echantillonner(sinus, fe, 10e-3)
+    f_app = frequence_apparente(f, fe)
+    plt.subplot(1, 2, numero + 1)
+    plt.plot(t_ana * 1e3, sinus(t_ana), color='0.7', label='signal analogique')
+    plt.plot(t_e * 1e3, u_e, 'o', color='crimson', label='échantillons')
+    if fe < 2 * f:
+        # sinusoïde de basse fréquence passant par les mêmes échantillons
+        plt.plot(t_ana * 1e3, -E * np.sin(2 * np.pi * f_app * t_ana), '--',
+                 color='crimson', label=f'sinusoïde apparente ({f_app:.0f} Hz)')
+    plt.title(f'$f$ = {f:.0f} Hz, $f_e$ = {fe:.0f} Hz')
+    plt.xlabel('Temps (ms)')
+    plt.ylabel('Tension (V)')
+    plt.legend(loc='lower left', fontsize=8)
+    plt.grid(alpha=0.4)
+plt.tight_layout()
+plt.show()
+
+# Question : les échantillons pris à 1 kHz sont exactement ceux d'une
+# sinusoïde de 100 Hz (au signe près). Le justifier par le calcul :
+# sin(2 pi f k/fe) = sin(2 pi (f - fe) k/fe).
+
+
+###############################################################################
+###              2. Vérification par l'analyse spectrale                    ###
+###############################################################################
+
+# Durée d'acquisition 0,5 s : résolution en fréquence 1/0,5 = 2 Hz
+for fe in [10e3, 1.7e3, 1e3]:
+    t_e, u_e = echantillonner(sinus, fe, 0.5)
+    freqs, A = spectre_amplitude(u_e, 1 / fe)
+    raie = freqs[np.argmax(A)]
+    print(f'fe = {fe:6.0f} Hz : raie mesurée à {raie:6.1f} Hz,'
+          f' prévue à {frequence_apparente(f, fe):6.1f} Hz')
+
+
+###############################################################################
+###          3. Courbe de repliement à fréquence d'échantillonnage fixée    ###
+###############################################################################
+
+fe = 1e3
+f_reel = np.linspace(0, 3 * fe, 1000)
+
+plt.figure(figsize=(7, 4))
+plt.plot(f_reel, frequence_apparente(f_reel, fe), color='navy')
+for k in range(1, 4):
+    plt.axvline(k * fe, color='0.6', ls=':')
+    plt.axvline((k - 0.5) * fe, color='orange', ls='--')
+plt.axhline(fe / 2, color='orange', ls='--')
+plt.text(fe / 2 + 20, 0.03 * fe, '$f_e/2$', color='darkorange')
+plt.xlabel('Fréquence réelle $f$ (Hz)')
+plt.ylabel('Fréquence apparente (Hz)')
+plt.title(f'Repliement pour $f_e$ = {fe:.0f} Hz')
+plt.grid(alpha=0.4)
+plt.tight_layout()
+plt.show()
+
+# Question : quelles fréquences réelles donnent une raie apparente à 100 Hz ?
+
+
+###############################################################################
+###                4. Signal créneau : raies fantômes                       ###
+###############################################################################
+
+f_c = 1e3                                    # fréquence du créneau (Hz)
+
+
+def creneau(t):
+    return E * np.sign(np.sin(2 * np.pi * f_c * t + 1e-9))
+
+
+plt.figure(figsize=(11, 4.5))
+for numero, fe in enumerate([200e3, 23e3]):
+    t_e, u_e = echantillonner(creneau, fe, 0.1)
+    freqs, A = spectre_amplitude(u_e, 1 / fe)
+    plt.subplot(1, 2, numero + 1)
+    plt.plot(freqs / 1e3, A, color='navy', lw=1)
+    # harmoniques réelles (rangs impairs) et position de leur repliement
+    for k in range(1, 40, 2):
+        fk = k * f_c
+        Ak = 4 * E / (k * np.pi)
+        fa = frequence_apparente(fk, fe)
+        if fk < fe / 2:
+            plt.plot(fk / 1e3, Ak, 'o', mfc='none', color='green', ms=5)
+        elif Ak > 0.03:
+            plt.plot(fa / 1e3, Ak, 'x', color='crimson', ms=6)
+    plt.xlim(0, 11)
+    plt.title(f'Créneau 1 kHz, $f_e$ = {fe / 1e3:.0f} kHz')
+    plt.xlabel('Fréquence (kHz)')
+    plt.ylabel('Amplitude (V)')
+    plt.grid(alpha=0.4)
+plt.suptitle('o : harmonique attendue    x : harmonique repliée (raie fantôme)')
+plt.tight_layout()
+plt.show()
+
+# Question : à fe = 23 kHz, d'où provient la raie observée à 2 kHz ?
+# (indice : 21 kHz et 25 kHz sont des harmoniques du créneau)
+` },
+  { g: 'tp', fichier: 'TP_derivee.py', nom: 'TP échantillonnage · Dérivation numérique', desc: 'à compléter : différences finies avant et centrée', code: `# -*- coding: utf-8 -*-
+"""
+TP Échantillonnage -- Partie IV.1 : dérivation numérique d'un signal échantillonné
+
+VERSION ÉLÈVE : compléter les lignes marquées  # >>> À COMPLÉTER
+Lancer le programme : les tests vérifient automatiquement vos fonctions.
+"""
+
+import os
+import numpy as np
+import matplotlib.pyplot as plt
+
+
+###############################################################################
+###                    Lecture et écriture des fichiers                     ###
+###############################################################################
+
+def lire_signal(nom_fichier):
+    """Lit un fichier texte exporté par Latis Pro : une ligne d'en-tête,
+    deux colonnes séparées par ';'. La virgule décimale est acceptée.
+    Renvoie les tableaux numpy t et u."""
+    if not os.path.exists(nom_fichier):
+        # Spyder ne s'exécute pas toujours dans le dossier du programme :
+        # on cherche alors le fichier à côté du programme
+        nom_fichier = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                   nom_fichier)
+    with open(nom_fichier, encoding='latin-1') as fichier:
+        lignes = fichier.read().replace(',', '.').splitlines()
+    donnees = np.genfromtxt(lignes[1:], delimiter=';')
+    return donnees[:, 0], donnees[:, 1]
+
+
+def ecrire_signal(nom_fichier, t, u, noms='t;u'):
+    """Écrit deux colonnes séparées par ';' précédées d'une ligne d'en-tête
+    contenant le nom des variables : le fichier s'importe directement dans
+    Latis Pro (plus besoin de LibreOffice)."""
+    np.savetxt(nom_fichier, np.column_stack((t, u)), delimiter=';',
+               header=noms, comments='')
+
+
+###############################################################################
+###                         Dérivées discrètes                              ###
+###############################################################################
+
+def derivee_avant(t, u):
+    """Dérivée par différence finie avant : (u[i+1] - u[i]) / (t[i+1] - t[i]).
+    Renvoie n-1 valeurs, associées aux instants t[0], ..., t[n-2]."""
+    # Indication : u[1:] - u[:-1] est le tableau des u[i+1] - u[i]
+    return  # >>> À COMPLÉTER
+
+
+def derivee_centree(t, u):
+    """Dérivée par différence finie centrée : (u[i+1] - u[i-1]) / (t[i+1] - t[i-1]).
+    Plus précise (erreur en dt^2 au lieu de dt). Renvoie n-2 valeurs,
+    associées aux instants t[1], ..., t[n-2]."""
+    return  # >>> À COMPLÉTER
+
+
+def derivee_seconde(t, u):
+    """Dérivée seconde : (u[i+1] - 2 u[i] + u[i-1]) / dt^2 (pas constant).
+    Renvoie n-2 valeurs, associées aux instants t[1], ..., t[n-2]."""
+    dt = t[1] - t[0]
+    return  # >>> À COMPLÉTER
+
+
+
+###############################################################################
+###              Tests automatiques (ne pas modifier)                       ###
+###############################################################################
+
+def tester_derivees():
+    """Vérifie les fonctions sur u = sin(2 pi t), de dérivée 2 pi cos(2 pi t)."""
+    t_test = np.linspace(0, 1, 1001)
+    u_test = np.sin(2 * np.pi * t_test)
+    ta, ua = derivee_avant(t_test, u_test)
+    assert len(ua) == 1000, 'derivee_avant : mauvais nombre de valeurs'
+    assert np.max(np.abs(ua - 2 * np.pi * np.cos(2 * np.pi * ta))) < 0.03, \\
+        'derivee_avant : valeurs incorrectes'
+    tc, uc = derivee_centree(t_test, u_test)
+    assert len(uc) == 999, 'derivee_centree : mauvais nombre de valeurs'
+    assert np.max(np.abs(uc - 2 * np.pi * np.cos(2 * np.pi * tc))) < 1e-3, \\
+        'derivee_centree : valeurs incorrectes'
+    t2, u2 = derivee_seconde(t_test, u_test)
+    assert np.max(np.abs(u2 + 4 * np.pi**2 * np.sin(2 * np.pi * t2))) < 1e-2, \\
+        'derivee_seconde : valeurs incorrectes'
+    print('Tests des dérivées : OK')
+
+
+tester_derivees()
+
+###############################################################################
+###                       Programme principal                               ###
+###############################################################################
+
+t, u = lire_signal('triangle_TP4_I_10T.txt')
+dt = t[1] - t[0]
+print(f'{len(t)} points, période d\\'échantillonnage {dt * 1e6:.1f} µs')
+
+td, ud = derivee_centree(t, u)
+
+plt.figure(figsize=(8, 6))
+plt.subplot(211)
+plt.plot(t * 1e3, u, color='navy')
+plt.ylabel('$u$ (V)')
+plt.grid(alpha=0.4)
+plt.xlim(0, 3)
+plt.subplot(212)
+plt.plot(td * 1e3, ud / 1e3, color='crimson')
+plt.ylabel('d$u$/d$t$ (V/ms)')
+plt.xlabel('Temps (ms)')
+plt.grid(alpha=0.4)
+plt.xlim(0, 3)
+plt.tight_layout()
+plt.show()
+
+# Question : quelle pente attend-on pour un triangle de tension crête à crête
+# U_cc et de période T ? Comparer aux pentes mesurées.
+U_cc = u.max() - u.min()
+T = 1e-3
+print(f'pente attendue ± {2 * U_cc / T / 1e3:.1f} V/ms,'
+      f' pentes mesurées (médianes) {np.median(ud[ud > 0]) / 1e3:.1f} V/ms'
+      f' et {np.median(ud[ud < 0]) / 1e3:.1f} V/ms')
+
+# Influence de la fréquence d'échantillonnage : on ne garde qu'un point sur p
+# Question : pourquoi la dérivée est-elle plus « propre » quand fe diminue,
+# et que perd-on en contrepartie ?
+plt.figure(figsize=(8, 4))
+for p, couleur in [(1, 'crimson'), (10, 'green'), (40, 'navy')]:
+    tp, up = derivee_centree(t[::p], u[::p])
+    plt.plot(tp * 1e3, up / 1e3, color=couleur,
+             label=f'$f_e$ = {1 / (p * dt) / 1e3:.0f} kHz')
+plt.xlim(0, 3)
+plt.xlabel('Temps (ms)')
+plt.ylabel('d$u$/d$t$ (V/ms)')
+plt.legend()
+plt.grid(alpha=0.4)
+plt.tight_layout()
+plt.show()
+
+# Dérivée seconde. Question : à quoi s'attend-on pour un triangle ?
+# Pourquoi le résultat est-il si bruité ?
+t2, u2 = derivee_seconde(t, u)
+plt.figure(figsize=(8, 3.5))
+plt.plot(t2 * 1e3, u2, color='purple')
+plt.xlim(0, 3)
+plt.xlabel('Temps (ms)')
+plt.ylabel('d$^2u$/d$t^2$ (V/s$^2$)')
+plt.grid(alpha=0.4)
+plt.tight_layout()
+plt.show()
+
+# Exportation pour Latis Pro
+ecrire_signal('TP4_derivee.txt', td, ud, 't;dudt')
+` },
+  { g: 'tp', fichier: 'TP_filtrage_euler.py', nom: 'TP échantillonnage · Passe-bas par la méthode d\'Euler', desc: 'à compléter : schéma explicite, choix de R et C', code: `# -*- coding: utf-8 -*-
+"""
+TP Échantillonnage -- Partie IV.2 : filtre passe-bas du premier ordre
+simulé par la méthode d'Euler
+
+    tau ds/dt + s = e
+
+VERSION ÉLÈVE : compléter les lignes marquées  # >>> À COMPLÉTER
+"""
+
+import os
+import numpy as np
+import matplotlib.pyplot as plt
+
+
+###############################################################################
+###                         Fonctions utiles                                ###
+###############################################################################
+
+def lire_signal(nom_fichier):
+    """Lit un fichier texte exporté par Latis Pro (en-tête + deux colonnes
+    séparées par ';', virgule décimale acceptée). Renvoie t et u."""
+    if not os.path.exists(nom_fichier):
+        # Spyder ne s'exécute pas toujours dans le dossier du programme :
+        # on cherche alors le fichier à côté du programme
+        nom_fichier = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                   nom_fichier)
+    with open(nom_fichier, encoding='latin-1') as fichier:
+        lignes = fichier.read().replace(',', '.').splitlines()
+    donnees = np.genfromtxt(lignes[1:], delimiter=';')
+    return donnees[:, 0], donnees[:, 1]
+
+
+def ecrire_signal(nom_fichier, t, u, noms='t;u'):
+    """Écrit un fichier directement importable dans Latis Pro."""
+    np.savetxt(nom_fichier, np.column_stack((t, u)), delimiter=';',
+               header=noms, comments='')
+
+
+def spectre_amplitude(u, dt):
+    """Spectre d'amplitude unilatéral : fréquences de 0 à f_e/2 et amplitudes
+    des composantes sinusoïdales (A[0] = valeur moyenne)."""
+    n = len(u)
+    f = np.fft.rfftfreq(n, dt)
+    A = 2 * np.abs(np.fft.rfft(u)) / n
+    A[0] = A[0] / 2
+    if n % 2 == 0:
+        A[-1] = A[-1] / 2
+    return f, A
+
+
+def tracer(t, signaux, fmax=6e3, tmax=4e-3, titre=''):
+    """Trace des signaux (liste de couples (u, légende)) et leurs spectres."""
+    dt = t[1] - t[0]
+    plt.figure(figsize=(11, 4.5))
+    for u, legende in signaux:
+        f, A = spectre_amplitude(u, dt)
+        plt.subplot(121)
+        plt.plot(t * 1e3, u, label=legende)
+        plt.subplot(122)
+        plt.plot(f / 1e3, A, 'o-', ms=3, label=legende)
+    plt.subplot(121)
+    plt.xlim(0, tmax * 1e3)
+    plt.xlabel('Temps (ms)')
+    plt.ylabel('Tension (V)')
+    plt.grid(alpha=0.4)
+    plt.legend(fontsize=8)
+    plt.subplot(122)
+    plt.xlim(-0.1, fmax / 1e3)
+    plt.xlabel('Fréquence (kHz)')
+    plt.ylabel('Amplitude (V)')
+    plt.grid(alpha=0.4)
+    plt.legend(fontsize=8)
+    plt.suptitle(titre)
+    plt.tight_layout()
+    plt.show()
+
+
+###############################################################################
+###                     Schémas d'Euler                                     ###
+###############################################################################
+
+def euler_explicite(t, e, tau, s0):
+    """Schéma d'Euler explicite :
+        s[k] = s[k-1] + dt/tau * (e[k-1] - s[k-1]).
+    Stable seulement si dt < 2 tau."""
+    s = np.zeros(len(t))
+    s[0] = s0
+    for k in range(1, len(t)):
+        dt = t[k] - t[k - 1]
+        s[k] =  # >>> À COMPLÉTER
+    return s
+
+
+def euler_implicite(t, e, tau, s0):
+    """Schéma d'Euler implicite : la dérivée est évaluée à l'instant t[k],
+        s[k] = s[k-1] + dt/tau * (e[k] - s[k])
+    d'où s[k] = (s[k-1] + dt/tau * e[k]) / (1 + dt/tau). Toujours stable."""
+    s = np.zeros(len(t))
+    s[0] = s0
+    for k in range(1, len(t)):
+        # >>> POUR ALLER PLUS LOIN : établir la relation de récurrence
+        # puis compléter la ligne suivante
+        s[k] = s[k - 1]
+    return s
+
+
+
+###############################################################################
+###              Test automatique (ne pas modifier)                         ###
+###############################################################################
+
+def tester_euler():
+    """Réponse indicielle : s(t) = 1 - exp(-t/tau) pour e = 1 et s0 = 0."""
+    t_test = np.linspace(0, 5e-3, 5001)
+    s_test = euler_explicite(t_test, np.ones(5001), 1e-3, 0.0)
+    assert abs(s_test[1000] - (1 - np.exp(-1))) < 1e-3, 'euler_explicite incorrect'
+    print('Test du schéma d\\'Euler explicite : OK')
+
+
+tester_euler()
+
+###############################################################################
+###                       Programme principal                               ###
+###############################################################################
+
+t, e = lire_signal('triangle_TP4_I_10T.txt')
+dt = t[1] - t[0]
+n = len(t)
+
+# Passe-bas RC
+R =  # >>> À COMPLÉTER (valeur choisie, en ohm)
+C =  # >>> À COMPLÉTER (valeur choisie, en farad)
+tau = R * C
+fc = 1 / (2 * np.pi * tau)
+print(f'tau = {tau * 1e3:.2f} ms, fc = {fc:.0f} Hz, dt/tau = {dt / tau:.1e}')
+
+# Questions :
+#  - justifier le choix de tau par rapport à la période du signal d'entrée ;
+#  - comparer les deux choix de s0 ci-dessous : lequel est le plus judicieux ?
+s_exp = euler_explicite(t, e, tau, np.mean(e))
+s_imp = euler_implicite(t, e, tau, np.mean(e))
+s_zero = euler_explicite(t, e, tau, 0.0)
+
+tracer(t, [(e, 'entrée e'), (s_exp, 's, s0 = <e>'), (s_zero, 's, s0 = 0')],
+       tmax=10e-3, titre='Filtrage passe-bas par la méthode d\\'Euler')
+
+print(f'écart maximal explicite / implicite : {np.max(np.abs(s_exp - s_imp)):.1e} V')
+
+# Comparaison avec la fonction de transfert H = 1 / (1 + j f/fc) :
+# rapport des amplitudes des raies de sortie et d'entrée pour les harmoniques
+# (on n'analyse que les 5 dernières périodes, une fois le régime transitoire
+#  amorti : il reste exp(-5 ms / tau) ~ 4 % de l'écart initial)
+moitie = n // 2
+f, Ae = spectre_amplitude(e[moitie:], dt)
+f, As = spectre_amplitude(s_exp[moitie:], dt)
+print(' f (Hz)   |H| mesuré   |H| théorique')
+for k in [1, 3, 5]:
+    i = np.argmin(np.abs(f - k * 1e3))
+    print(f'{f[i]:7.0f}   {As[i] / Ae[i]:10.4f}   {1 / np.sqrt(1 + (f[i] / fc)**2):10.4f}')
+
+# Stabilité : avec tau = 2 µs (dt/tau = 2,5 > 2) le schéma explicite diverge
+tau_petit = 2e-6
+s_instable = euler_explicite(t[:60], e[:60], tau_petit, e[0])
+s_stable = euler_implicite(t[:60], e[:60], tau_petit, e[0])
+plt.figure(figsize=(7, 4))
+plt.plot(t[:60] * 1e6, s_instable, 'o-', color='crimson', ms=3, label='explicite')
+plt.plot(t[:60] * 1e6, s_stable, 'o-', color='green', ms=3, label='implicite')
+plt.ylim(-20, 20)
+plt.xlabel('Temps (µs)')
+plt.ylabel('s (V)')
+plt.title(f'dt/tau = {dt / tau_petit:.1f}')
+plt.legend()
+plt.grid(alpha=0.4)
+plt.tight_layout()
+plt.show()
+
+# Exportation pour Latis Pro
+ecrire_signal('TP4_sortie_euler.txt', t, s_exp, 't;s')
+` },
+  { g: 'tp', fichier: 'TP_filtrage_numerique.py', nom: 'TP échantillonnage · Filtrage dans le domaine fréquentiel', desc: 'à compléter : FFT, gains, FFT inverse', code: `# -*- coding: utf-8 -*-
+"""
+TP Échantillonnage -- Partie IV.3 : filtrage numérique dans le domaine
+fréquentiel (transformée de Fourier discrète)
+
+Principe : u(t) --FFT--> U(f) --x H(f)--> S(f) --FFT inverse--> s(t)
+
+VERSION ÉLÈVE : compléter les lignes marquées  # >>> À COMPLÉTER
+"""
+
+import time
+import os
+import numpy as np
+import matplotlib.pyplot as plt
+
+
+###############################################################################
+###                         Fonctions utiles                                ###
+###############################################################################
+
+def lire_signal(nom_fichier):
+    """Lit un fichier texte exporté par Latis Pro (en-tête + deux colonnes
+    séparées par ';', virgule décimale acceptée). Renvoie t et u."""
+    if not os.path.exists(nom_fichier):
+        # Spyder ne s'exécute pas toujours dans le dossier du programme :
+        # on cherche alors le fichier à côté du programme
+        nom_fichier = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                   nom_fichier)
+    with open(nom_fichier, encoding='latin-1') as fichier:
+        lignes = fichier.read().replace(',', '.').splitlines()
+    donnees = np.genfromtxt(lignes[1:], delimiter=';')
+    return donnees[:, 0], donnees[:, 1]
+
+
+def ecrire_signal(nom_fichier, t, u, noms='t;u'):
+    """Écrit un fichier directement importable dans Latis Pro."""
+    np.savetxt(nom_fichier, np.column_stack((t, u)), delimiter=';',
+               header=noms, comments='')
+
+
+def amplitudes(X, n):
+    """Convertit la FFT unilatérale X (np.fft.rfft) d'un signal de n points
+    en amplitudes des composantes sinusoïdales (X[0] -> valeur moyenne)."""
+    A = 2 * np.abs(X) / n
+    A[0] = A[0] / 2
+    if n % 2 == 0:
+        A[-1] = A[-1] / 2
+    return A
+
+
+def tracer_comparaison(t, f, entree, sortie, n, titre, fmax=8e3, tmax=4e-3):
+    """Trace e(t), s(t) et leurs spectres d'amplitude."""
+    plt.figure(figsize=(11, 4.5))
+    plt.subplot(121)
+    plt.plot(f / 1e3, amplitudes(entree[1], n), 'o-', ms=3, color='navy',
+             label='entrée')
+    plt.plot(f / 1e3, amplitudes(sortie[1], n), 'o-', ms=3, color='crimson',
+             label='sortie')
+    plt.xlim(-0.1, fmax / 1e3)
+    plt.xlabel('Fréquence (kHz)')
+    plt.ylabel('Amplitude (V)')
+    plt.legend()
+    plt.grid(alpha=0.4)
+    plt.subplot(122)
+    plt.plot(t * 1e3, entree[0], color='navy', label='entrée')
+    plt.plot(t * 1e3, sortie[0], color='crimson', label='sortie')
+    plt.xlim(0, tmax * 1e3)
+    plt.xlabel('Temps (ms)')
+    plt.ylabel('Tension (V)')
+    plt.legend()
+    plt.grid(alpha=0.4)
+    plt.suptitle(titre)
+    plt.tight_layout()
+    plt.show()
+
+
+###############################################################################
+###                    Fonctions de transfert                               ###
+###############################################################################
+
+def gain_PB(f, fc):
+    """Passe-bas idéal : 1 si |f| < fc, 0 sinon (f : tableau numpy).
+    Indication : np.where(condition, valeur_si_vrai, valeur_si_faux)
+    travaille sur tout un tableau ; une boucle for convient aussi."""
+    return  # >>> À COMPLÉTER
+
+
+def gain_PH(f, fc):
+    """Passe-haut idéal : 1 si |f| > fc, 0 sinon."""
+    return  # >>> À COMPLÉTER
+
+
+def gain_PBande(f, f1, f2):
+    """Passe-bande idéal : 1 si f1 < |f| < f2, 0 sinon."""
+    return  # >>> À COMPLÉTER (utiliser les deux fonctions précédentes)
+
+
+def H_RC(f, fc):
+    """Fonction de transfert complexe du passe-bas RC : 1 / (1 + j f/fc)."""
+    return  # >>> À COMPLÉTER (en Python, le nombre i s'écrit 1j)
+
+
+def filtrer(u, f, H):
+    """Applique la fonction de transfert H (tableau de même taille que f)
+    au signal u et renvoie (s, S) : signal filtré et son spectre."""
+    S =  # >>> À COMPLÉTER (spectre de u multiplié par H)
+    return np.fft.irfft(S, len(u)), S
+
+
+###############################################################################
+###           Transformée de Fourier rapide récursive (Cooley-Tukey)        ###
+###############################################################################
+
+def fft_recursive(x):
+    """FFT récursive pour un nombre de points n = 2^p.
+    On sépare les termes de rang pair et impair :
+        X[k]       = P[k] + w^k I[k]
+        X[k + n/2] = P[k] - w^k I[k],     w = exp(-2 i pi / n)
+    où P et I sont les FFT (de taille n/2) des termes pairs et impairs.
+    Complexité en n log2(n) au lieu de n^2 pour le calcul direct."""
+    n = len(x)
+    if n == 1:
+        return np.array(x, dtype=complex)
+    if n % 2 != 0:
+        raise ValueError('le nombre de points doit être une puissance de 2')
+    # >>> POUR ALLER PLUS LOIN : compléter
+    # (x[0::2] : termes de rang pair, x[1::2] : termes de rang impair)
+    P =
+    I =
+    w = np.exp(-2j * np.pi * np.arange(n // 2) / n)
+    return np.concatenate((P + w * I, P - w * I))
+
+
+def tfd_directe(x):
+    """Transformée de Fourier discrète calculée par la définition
+    X[k] = somme_m x[m] exp(-2 i pi k m / n) : n^2 opérations."""
+    n = len(x)
+    m = np.arange(n)
+    return np.array([np.sum(x * np.exp(-2j * np.pi * k * m / n)) for k in range(n)])
+
+
+
+###############################################################################
+###              Tests automatiques (ne pas modifier)                       ###
+###############################################################################
+
+def tester_filtres():
+    f_test = np.array([0.0, 500.0, 1500.0, 3000.0])
+    assert list(gain_PB(f_test, 1000)) == [1, 1, 0, 0], 'gain_PB incorrect'
+    assert list(gain_PH(f_test, 1000)) == [0, 0, 1, 1], 'gain_PH incorrect'
+    assert list(gain_PBande(f_test, 1000, 2000)) == [0, 0, 1, 0], 'gain_PBande incorrect'
+    assert abs(abs(H_RC(np.array([100.0]), 100)[0]) - 1 / np.sqrt(2)) < 1e-12, 'H_RC incorrect'
+    print('Tests des fonctions de transfert : OK')
+
+
+tester_filtres()
+
+###############################################################################
+###                       Programme principal                               ###
+###############################################################################
+
+t, u = lire_signal('triangle_TP4_I_10T.txt')
+n = len(t)
+dt = t[1] - t[0]
+f = np.fft.rfftfreq(n, dt)
+U = np.fft.rfft(u)
+print(f'{n} points, fe = {1 / dt / 1e3:.0f} kHz, résolution {f[1]:.0f} Hz')
+print(f'valeur moyenne : {amplitudes(U, n)[0]:.2f} V (np.mean : {np.mean(u):.2f} V)')
+
+# Reconstitution par FFT inverse (aucune perte)
+u_recup = np.fft.irfft(U, n)
+print(f'écart maximal après aller-retour : {np.max(np.abs(u - u_recup)):.1e} V')
+
+# 1. Passe-bas idéal à 2 kHz. Question : prévoir l'allure du signal filtré.
+s_pb, S_pb = filtrer(u, f, gain_PB(f, 2e3))
+tracer_comparaison(t, f, (u, U), (s_pb, S_pb), n, 'Passe-bas idéal, fc = 2 kHz')
+
+# 2. Passe-haut idéal à 500 Hz. Question : quel est l'effet observé ?
+s_ph, S_ph = filtrer(u, f, gain_PH(f, 500))
+tracer_comparaison(t, f, (u, U), (s_ph, S_ph), n, 'Passe-haut idéal, fc = 500 Hz')
+
+# 3. Passe-bande idéal autour de 3 kHz. Question : que reste-t-il du signal ?
+s_bande, S_bande = filtrer(u, f, gain_PBande(f, 2.5e3, 3.5e3))
+tracer_comparaison(t, f, (u, U), (s_bande, S_bande), n,
+                   'Passe-bande idéal, 2,5 kHz - 3,5 kHz')
+
+# 4. Passe-bas RC (fc = 101 Hz). Question : comparer au résultat obtenu par
+#    la méthode d'Euler. D'où vient la différence au début de l'acquisition ?
+fc_RC = 1 / (2 * np.pi * 1.57e3 * 1e-6)
+s_rc, S_rc = filtrer(u, f, H_RC(f, fc_RC))
+tracer_comparaison(t, f, (u, U), (s_rc, S_rc), n,
+                   f'Passe-bas RC, fc = {fc_RC:.0f} Hz', tmax=10e-3)
+
+# Exportation pour Latis Pro, puis restitution par la sortie analogique
+ecrire_signal('TP4_sortie_numerique.txt', t, s_pb, 't;s')
+
+# 5. Pour aller plus loin : FFT récursive (décommenter après avoir complété
+#    fft_recursive). Pourquoi Latis Pro demande-t-il n = 2^p points ?
+# x = u[:1024]                                   # 1024 = 2^10 points
+# debut = time.perf_counter()
+# X_rec = fft_recursive(x)
+# duree_rec = time.perf_counter() - debut
+# debut = time.perf_counter()
+# X_dir = tfd_directe(x)
+# duree_dir = time.perf_counter() - debut
+# print(f'écart FFT récursive / numpy : {np.max(np.abs(X_rec - np.fft.fft(x))):.1e}')
+# print(f'écart TFD directe / numpy   : {np.max(np.abs(X_dir - np.fft.fft(x))):.1e}')
+# print(f'durées : récursive {duree_rec * 1e3:.1f} ms, directe {duree_dir * 1e3:.1f} ms')
+` },
   { g: 'tp', fichier: 'TP_poisson.py', nom: 'TP numérique · Équation de Poisson', desc: 'à compléter : méthode de Jacobi, condensateur plan', code: `# -*- coding: utf-8 -*-
 """
 TP numérique -- Partie I : équation de Poisson en dimension 2
@@ -2839,7 +3568,7 @@ if juste:
 plt.show()
 ` },
 ];
-const GROUPES = [['gen', 'Exemples généraux'], ['td', 'Exercices des TD'], ['tp', 'Programmes des TP (à compléter)'], ['cours', 'Programmes du cours']];
+const GROUPES = [['gen', 'Exemples généraux'], ['td', 'Exercices des TD'], ['tp', 'Programmes des TP'], ['cours', 'Programmes du cours']];
 let groupeOuvert = 'gen';
 function buildExamples() {
   const m = $('#exMenu');
