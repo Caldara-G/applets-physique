@@ -277,8 +277,8 @@ function boucle(pas) {
   function image(t) {
     const dt = t0 === null ? 0 : Math.min(0.1, (t - t0) / 1000);
     t0 = t;
+    requestAnimationFrame(image);      // d'abord: une erreur de tracé ne doit pas arrêter l'animation
     pas(dt);
-    requestAnimationFrame(image);
   }
   requestAnimationFrame(image);
 }
@@ -380,7 +380,7 @@ const cvR = canevas(document.getElementById("z_sol"), () => {});
 const cvRp = canevas(document.getElementById("z_manege"), () => {});
 
 function vue(cv) {
-  const k = Math.min(cv.w, cv.h - 40) / 2.7, ox = cv.w / 2, oy = cv.h / 2 + 12;
+  const k = Math.max(1, Math.min(cv.w, cv.h - 40)) / 2.7, ox = cv.w / 2, oy = cv.h / 2 + 12;
   return { k, X: (P) => [ox + k * P[0], oy - k * P[1]] };
 }
 function cercle(ctx, V, C, r, trait, fond, larg) {
@@ -452,7 +452,9 @@ function dessiner() {
     if (W !== 0) { ctx.beginPath(); ctx.arc(cx, cy, 1.32 * V.k, -0.3, 0.3); ctx.stroke();
       const a = sgn > 0 ? -0.3 : 0.3, xa = cx + 1.32 * V.k * Math.cos(a), ya = cy + 1.32 * V.k * Math.sin(a);
       neonRemplir(ctx, "#999"); ctx.beginPath(); ctx.arc(xa, ya, 3.5, 0, 2 * Math.PI); ctx.fill();
-      ctx.font = "13px system-ui"; ctx.fillText(dansR ? "manège: Ω" : "sol: −Ω", cx + 1.36 * V.k, cy + 4); }
+      ctx.font = "13px system-ui"; const txt = dansR ? "manège: Ω" : "sol: −Ω", lt = ctx.measureText(txt).width;
+      if (cx + 1.36 * V.k + lt < cv.w - 6) ctx.fillText(txt, cx + 1.36 * V.k, cy + 4);
+      else ctx.fillText(txt, cv.w - 8 - lt, cy - 0.39 * V.k - 12); }      // écran étroit: au-dessus de l'arc
     ctx.restore();
     if (e === 0) continue;
     const f = dansR ? billeR : billeRp;

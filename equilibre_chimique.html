@@ -276,8 +276,8 @@ function boucle(pas) {
   function image(t) {
     const dt = t0 === null ? 0 : Math.min(0.1, (t - t0) / 1000);
     t0 = t;
+    requestAnimationFrame(image);      // d'abord: une erreur de tracé ne doit pas arrêter l'animation
     pas(dt);
-    requestAnimationFrame(image);
   }
   requestAnimationFrame(image);
 }
@@ -469,7 +469,7 @@ function dessiner() {
     ctx.save(); ctx.globalAlpha = 0.75; ctx.fillStyle = nc(c); ctx.fillRect(g.X(i + 0.15), g.Y(v), g.X(0.7) - g.X(0), g.Y(0) - g.Y(v)); ctx.restore();
     txt(ctx, g.X(i + 0.5), g.y1 + 18, i < r.esp.length ? nom(noms[i]) : "inerte", c, "bold 13px system-ui"); txt(ctx, g.X(i + 0.5), g.Y(v) - 6, fmt(v, 2), "#333", "12px system-ui"); });
   // récipient (couleur pour NO2)
-  const cx = Z.x + Z.w / 2, cy = Z.y + Z.h * 0.8, rr = Math.min(Z.w * 0.3, Z.h * 0.16);
+  const cx = Z.x + Z.w / 2, cy = Z.y + Z.h * 0.8, rr = Math.max(1, Math.min(Z.w * 0.3, Z.h * 0.16));
   const nt = n.reduce((s, v) => s + v, 0) + p.nI;
   let fond = "rgba(200,220,240,0.35)";
   if (p.r === 2) { const c = n[1] / nt * p.P / (p.T / 300); const al = Math.min(0.95, 1 - Math.exp(-2.5 * c)); fond = "rgba(161,68,15," + al.toFixed(3) + ")"; }
