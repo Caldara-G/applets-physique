@@ -76,7 +76,13 @@ button.b:disabled { opacity: 0.45; cursor: default; }
 <body>
 <div id="app">
   <div id="principal">
-    <div class="zone" id="z_vue" data-mt-nom="Équilibre chimique" style="flex: 1"></div>
+    <div class="ligne-zones" style="flex: 1">
+      <div class="zone" id="z_compo" style="flex: 0.36" data-mt-nom="Composition"></div>
+      <div class="ligne-zones" style="flex: 0.64; min-width: 0; flex-direction: column">
+        <div class="zone" id="z_G" style="flex: 0.55" data-mt-nom="G(ξ)"></div>
+        <div class="zone" id="z_DrG" style="flex: 0.45" data-mt-nom="ΔᵣG(ξ)"></div>
+      </div>
+    </div>
   </div>
   <div id="panneau"></div>
 </div>
@@ -446,22 +452,26 @@ function message(type, d) {
 }
 
 // ---------------------------------------------------------------- dessin
-const cv = canevas(document.getElementById("z_vue"), () => {});
+// trois zones (trois onglets en mode téléphone): composition, G(ξ), Δr G(ξ)
+const cvC = canevas(document.getElementById("z_compo"), () => {});
+const cvG = canevas(document.getElementById("z_G"), () => {});
+const cvD = canevas(document.getElementById("z_DrG"), () => {});
 function graphe(ctx, Z, xmin, xmax, ymin, ymax, titre, xlab) {
   const x0 = Z.x + 62, x1 = Z.x + Z.w - 20, y0 = Z.y + 32, y1 = Z.y + Z.h - 34;
   const X = (u) => x0 + (x1 - x0) * (u - xmin) / (xmax - xmin), Y = (v) => y1 - (y1 - y0) * (v - ymin) / (ymax - ymin);
   ctx.save(); ctx.strokeStyle = nc("#333"); ctx.lineWidth = 1.2; ctx.strokeRect(x0, y0, x1 - x0, y1 - y0); ctx.restore();
   txt(ctx, x0, y0 - 12, titre, "#333", "bold 13px system-ui", "g");
-  if (xlab) txt(ctx, x1, y1 + 28, xlab, "#333", "italic 14px 'Times New Roman', serif", "d");
+  if (xlab) txt(ctx, x0 + 0.77 * (x1 - x0), y1 + 17, xlab, "#333", "italic 14px 'Times New Roman', serif");
   if (ymin < 0 && ymax > 0) seg(ctx, [x0, Y(0)], [x1, Y(0)], "#999", 1, [4, 3]);
   return { X, Y, x0, x1, y0, y1, clip: () => { ctx.save(); ctx.beginPath(); ctx.rect(x0, y0, x1 - x0, y1 - y0); ctx.clip(); } };
 }
+const tel = () => document.body.classList.contains("mode-tel");      // place pour le filigrane sous le graphe
 const nom = (e) => e.replace(/(\d)/g, "_$1");
 function dessiner() {
-  const ctx = cv.ctx, W = cv.w, H = cv.h, r = R_(), [a, b] = bornes(), xe = xiEq(), n = quant(p.xi);
-  cv.effacer("#fff");
+  let ctx = cvC.ctx; const r = R_(), [a, b] = bornes(), xe = xiEq(), n = quant(p.xi);
+  cvC.effacer("#fff"); cvG.effacer("#fff"); cvD.effacer("#fff");
   // ---- composition
-  const Z = { x: 10, y: 10, w: W * 0.36, h: H - 20 }, noms = r.esp.concat(p.nI > 0 ? ["inerte"] : []), vals = n.concat(p.nI > 0 ? [p.nI] : []);
+  const Z = { x: 0, y: 6, w: cvC.w, h: cvC.h - 16 }, noms = r.esp.concat(p.nI > 0 ? ["inerte"] : []), vals = n.concat(p.nI > 0 ? [p.nI] : []);
   const nmax = Math.max(1, ...vals, ...quant(a), ...quant(b)) * 1.1;
   const g = graphe(ctx, { x: Z.x, y: Z.y, w: Z.w, h: Z.h * 0.6 }, 0, noms.length, 0, nmax, "Quantités de matière (mol)", "");
   for (let v = 0; v <= nmax; v += nmax > 8 ? 2 : nmax > 4 ? 1 : 0.5) { seg(ctx, [g.x0 - 4, g.Y(v)], [g.x0, g.Y(v)], "#333", 1); txt(ctx, g.x0 - 7, g.Y(v) + 4, fmt(v, 1), "#333", "11px system-ui", "d"); }
@@ -469,7 +479,7 @@ function dessiner() {
     ctx.save(); ctx.globalAlpha = 0.75; ctx.fillStyle = nc(c); ctx.fillRect(g.X(i + 0.15), g.Y(v), g.X(0.7) - g.X(0), g.Y(0) - g.Y(v)); ctx.restore();
     txt(ctx, g.X(i + 0.5), g.y1 + 18, i < r.esp.length ? nom(noms[i]) : "inerte", c, "bold 13px system-ui"); txt(ctx, g.X(i + 0.5), g.Y(v) - 6, fmt(v, 2), "#333", "12px system-ui"); });
   // récipient (couleur pour NO2)
-  const cx = Z.x + Z.w / 2, cy = Z.y + Z.h * 0.8, rr = Math.max(1, Math.min(Z.w * 0.3, Z.h * 0.16));
+  const cx = Z.x + Z.w / 2, cy = Z.y + Z.h * 0.8, rr = Math.max(1, Math.min(Z.w * 0.3, Z.h * 0.16, Z.h * 0.2 - 18));
   const nt = n.reduce((s, v) => s + v, 0) + p.nI;
   let fond = "rgba(200,220,240,0.35)";
   if (p.r === 2) { const c = n[1] / nt * p.P / (p.T / 300); const al = Math.min(0.95, 1 - Math.exp(-2.5 * c)); fond = "rgba(161,68,15," + al.toFixed(3) + ")"; }
@@ -480,17 +490,19 @@ function dessiner() {
   const N = 300, xs = [], Gs = [];
   for (let i = 0; i <= N; i++) { const x = a + (b - a) * (i / N); xs.push(x); Gs.push(Gtot(x)); }
   const Ge = Gtot(xe), gmax = Math.max(...Gs.map((v) => v - Ge)), gm = Math.min(gmax, 8 * R * p.T * Math.max(1, (b - a)));
-  const g2 = graphe(ctx, { x: W * 0.37, y: 10, w: W * 0.63 - 10, h: H * 0.55 }, a, b, -0.05 * gm / 1e3, gm / 1e3, "G(ξ) − G_{éq} (kJ): G est minimale à l'équilibre", "ξ (mol)");
+  ctx = cvG.ctx;
+  const g2 = graphe(ctx, { x: -36, y: 6, w: cvG.w + 36, h: cvG.h - (tel() ? 32 : 6) }, a, b, -0.05 * gm / 1e3, gm / 1e3, "G(ξ) − G_{éq} (kJ): G est minimale à l'équilibre", "ξ (mol)");
   for (const v of [a, (a + b) / 2, b]) txt(ctx, g2.X(v), g2.y1 + 16, fmt(v, 2), "#333", "11px system-ui");
   g2.clip(); trace(ctx, xs.map((x, i) => [g2.X(x), g2.Y((Gs[i] - Ge) / 1e3)]), "#7b2d8e", 2.8); ctx.restore();
   seg(ctx, [g2.X(xe), g2.y0], [g2.X(xe), g2.y1], "#2e7d32", 1.3, [5, 4]); txt(ctx, g2.X(xe) + 5, g2.y0 + 16, "ξ_{éq} = " + fmt(xe, 3), "#2e7d32", "bold 13px system-ui", "g");
   point(ctx, [g2.X(p.xi), Math.max(g2.y0, g2.Y((Gtot(p.xi) - Ge) / 1e3))], "", "#c62828", 0, 0, 6.5);
   // ---- Δr G(ξ)
   const lim = 6 * R * p.T;
-  const g3 = graphe(ctx, { x: W * 0.37, y: H * 0.55, w: W * 0.63 - 10, h: H * 0.45 - 10 }, a, b, -lim / 1e3, lim / 1e3, "Δ_rG(ξ) = RT ln(Q/K°) (kJ/mol)", "ξ (mol)");
+  ctx = cvD.ctx;
+  const g3 = graphe(ctx, { x: -36, y: 6, w: cvD.w + 36, h: cvD.h - 32 }, a, b, -lim / 1e3, lim / 1e3, "Δ_rG(ξ) = RT ln(Q/K°) (kJ/mol)", "ξ (mol)");
   for (const v of [a, (a + b) / 2, b]) txt(ctx, g3.X(v), g3.y1 + 16, fmt(v, 2), "#333", "11px system-ui");
   g3.clip(); trace(ctx, xs.map((x) => [g3.X(x), g3.Y(DrG(x) / 1e3)]), "#1565c0", 2.6); ctx.restore();
-  txt(ctx, g3.x0 + 6, g3.y1 - 8, "Δ_rG < 0: évolution dans le sens direct", "#2e7d32", "12px system-ui", "g"); txt(ctx, g3.x1 - 6, g3.y0 + 16, "Δ_rG > 0: sens indirect", "#c62828", "12px system-ui", "d");
+  txt(ctx, g3.x1 - 6, g3.y1 - 10, "Δ_rG < 0: sens direct", "#2e7d32", "12px system-ui", "d"); txt(ctx, g3.x0 + 6, g3.y0 + 16, "Δ_rG > 0: sens indirect", "#c62828", "12px system-ui", "g");
   const dg = DrG(p.xi); point(ctx, [g3.X(p.xi), Math.max(g3.y0, Math.min(g3.y1, g3.Y(dg / 1e3)))], "", "#c62828", 0, 0, 6);
   // ---- sorties
   const K = lnK(), Q = lnQ(p.xi), e10 = (l) => { const d = l / Math.LN10, ex = Math.floor(d), m = Math.pow(10, d - ex); return Math.abs(d) < 3 ? fmt(Math.exp(l), 3) : fmt(m, 2) + "·10<sup>" + String(ex).replace("-", "−") + "</sup>"; };
