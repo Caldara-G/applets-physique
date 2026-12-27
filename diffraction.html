@@ -1,0 +1,916 @@
+<!doctype html>
+<html lang="fr" data-domaine="complements">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Diffraction et filtrage optique — MP* Malherbe</title>
+<link rel="stylesheet" href="complements.css">
+<link rel="stylesheet" href="domaines.css">
+<style>
+#hud { font-size: 13px; }
+body:not(.mode-tel) #hud { max-width: var(--hudl, 40%); }
+.pastille { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 5px; vertical-align: -1px; box-shadow: 0 0 7px currentColor; }
+.cache { display: none !important; }
+input[type=text].saisie { font: inherit; background: #1a1528; color: #fff; border: 1px solid #3d3360; border-radius: 4px; padding: 4px 6px; width: 100%; }
+#explic { border-left: 3px solid #00f0ff; padding-left: 9px; }
+</style>
+</head>
+<body>
+<script src="complements.js"></script>
+<script src="visite.js"></script>
+<script>
+"use strict";
+/* Diffraction de la lumière par des motifs plans, et filtrage optique.
+   Diffraction de Fraunhofer : l'éclairement dans le plan focal d'une lentille est |TF de la transparence t(x, y)|²,
+   pris à la fréquence spatiale u = X / (λ f'). Le motif est dessiné (bords lissés), puis sa transformée de Fourier
+   discrète est calculée une seule fois ; chaque longueur d'onde relit ce même spectre à sa propre échelle.
+   Filtrage : objet → TF → filtre → TF inverse (montage 4f), objets d'amplitude ou de phase.
+   Fresnel : expressions exactes (intégrales de Fresnel, intégrale de Lommel) en fonction du nombre de Fresnel. */
+const C = Cadre("Diffraction et filtrage optique", "Diffraction");
+const ctx = C.ctx, el = C.el, fr = C.fr, PI = Math.PI;
+const FOC = 1000;                       // distance focale de la lentille de projection (mm)
+const P = {
+  vue: "motifs", source: "hene", lam: 550, geom: "point", etendue: 1.5, ecart: 4,
+  motif: "trou", a: 200, h: 1000, d: 300, N: 6, NG: 250, desordre: 0, disp: 0, opaque: false, moyenne: false, forme: "disque", texte: "MP*",
+  champ: 14, expo: 3, banc: false, cercle: false, rc: 3.86, gomme: false, trait: 6,
+  bab: "fil", babA: 80, tournee: true,
+  obj: "grille", phase: false, filtre: "aucun", rf: 5, cx: 0, cy: 0, angF: 0, expoF: 6.3, autoG: true,
+  gout: 20, gdisp: 0.05, brume: 0.5,
+  pup: "cercle", sep: 1.2, ratio: 1, ciel: false, expoR: 1.5,
+  fob: "disque", logz: 0, rayF: 0.5, anim: false,
+};
+
+// ================================================================ transformée de Fourier rapide 2D (Float32, taille n = 2^m)
+const TAB = {};
+function tables(n) {
+  if (TAB[n]) return TAB[n];
+  const L = Math.log2(n), rev = new Uint16Array(n), c = new Float64Array(n / 2), s = new Float64Array(n / 2);
+  for (let i = 0; i < n; i++) { let r = 0, x = i; for (let b = 0; b < L; b++) { r = (r << 1) | (x & 1); x >>= 1; } rev[i] = r; }
+  for (let i = 0; i < n / 2; i++) { c[i] = Math.cos(2 * PI * i / n); s[i] = Math.sin(2 * PI * i / n); }
+  return (TAB[n] = { rev, c, s });
+}
+function fft2(re, im, n, inverse) {
+  const { rev, c, s } = tables(n), sg = inverse ? 1 : -1;
+  // lignes
+  for (let j = 0; j < n; j++) {
+    const o = j * n;
+    for (let i = 0; i < n; i++) { const k = rev[i]; if (k > i) { let t = re[o + i]; re[o + i] = re[o + k]; re[o + k] = t; t = im[o + i]; im[o + i] = im[o + k]; im[o + k] = t; } }
+    for (let len = 2; len <= n; len <<= 1) {
+      const h = len >> 1, st = n / len;
+      for (let k = 0; k < h; k++) {
+        const wr = c[k * st], wi = sg * s[k * st];
+        for (let p = o + k; p < o + n; p += len) { const q = p + h, a = re[q], b = im[q], xr = a * wr - b * wi, xi = a * wi + b * wr; re[q] = re[p] - xr; im[q] = im[p] - xi; re[p] += xr; im[p] += xi; }
+      }
+    }
+  }
+  // colonnes : mêmes papillons, appliqués à des lignes entières (accès mémoire réguliers)
+  for (let j = 0; j < n; j++) { const k = rev[j]; if (k > j) { const a = j * n, b = k * n; for (let i = 0; i < n; i++) { let t = re[a + i]; re[a + i] = re[b + i]; re[b + i] = t; t = im[a + i]; im[a + i] = im[b + i]; im[b + i] = t; } } }
+  for (let len = 2; len <= n; len <<= 1) {
+    const h = len >> 1, st = n / len;
+    for (let k = 0; k < h; k++) {
+      const wr = c[k * st], wi = sg * s[k * st];
+      for (let j = k; j < n; j += len) { const p = j * n, q = (j + h) * n; for (let i = 0; i < n; i++) { const a = re[q + i], b = im[q + i], xr = a * wr - b * wi, xi = a * wi + b * wr; re[q + i] = re[p + i] - xr; im[q + i] = im[p + i] - xi; re[p + i] += xr; im[p + i] += xi; } }
+    }
+  }
+}
+
+// ================================================================ outils mathématiques
+function alea(graine) { let a = graine >>> 0; return () => { a = (a + 0x6D2B79F5) >>> 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+const gauss = r => Math.sqrt(-2 * Math.log(1 - r())) * Math.cos(2 * PI * r());
+const clamp = (x, a, b) => x < a ? a : x > b ? b : x;
+const lisse = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+function J0(x) { x = Math.abs(x); if (x < 8) { const y = x * x; return (57568490574 + y * (-13362590354 + y * (651619640.7 + y * (-11214424.18 + y * (77392.33017 + y * -184.9052456))))) / (57568490411 + y * (1029532985 + y * (9494680.718 + y * (59272.64853 + y * (267.8532712 + y))))); }
+  const z = 8 / x, y = z * z, q = x - 0.785398164; return Math.sqrt(0.636619772 / x) * (Math.cos(q) * (1 + y * (-0.1098628627e-2 + y * 0.2734510407e-4)) - z * Math.sin(q) * (-0.1562499995e-1 + y * 0.1430488765e-3)); }
+function J1(x) { const ax = Math.abs(x); let r; if (ax < 8) { const y = x * x; return x * (72362614232 + y * (-7895059235 + y * (242396853.1 + y * (-2972611.439 + y * (15704.48260 + y * -30.16036606))))) / (144725228442 + y * (2300535178 + y * (18583304.74 + y * (99447.43394 + y * (376.9991397 + y))))); }
+  const z = 8 / ax, y = z * z, q = ax - 2.356194491; r = Math.sqrt(0.636619772 / ax) * (Math.cos(q) * (1 + y * (0.183105e-2 + y * -0.3516396496e-4)) - z * Math.sin(q) * (0.04687499995 + y * -0.2002690873e-3)); return x < 0 ? -r : r; }
+const airy = x => { if (Math.abs(x) < 1e-4) return 1; const t = 2 * J1(x) / x; return t * t; };
+const sinc2 = x => { if (Math.abs(x) < 1e-5) return 1; const t = Math.sin(x) / x; return t * t; };
+
+// ================================================================ sources et couleurs
+// fonctions colorimétriques CIE 1931 (approximation de Wyman et al.), puis sRVB linéaire
+function rvb(l) {
+  const g = (x, m, a, b) => { const t = (x - m) / (x < m ? a : b); return Math.exp(-0.5 * t * t); };
+  const X = 1.056 * g(l, 599.8, 37.9, 31.0) + 0.362 * g(l, 442.0, 16.0, 26.7) - 0.065 * g(l, 501.1, 20.4, 26.2);
+  const Y = 0.821 * g(l, 568.8, 46.9, 40.5) + 0.286 * g(l, 530.9, 16.3, 31.1);
+  const Z = 1.217 * g(l, 437.0, 11.8, 36.0) + 0.681 * g(l, 459.0, 26.0, 13.8);
+  return [3.2406 * X - 1.5372 * Y - 0.4986 * Z, -0.9689 * X + 1.8758 * Y + 0.0415 * Z, 0.0557 * X - 0.2040 * Y + 1.0570 * Z];
+}
+const SOURCES = {
+  hene: { nom: "Laser hélium-néon (633 nm)", raies: [[632.8, 1]] },
+  vert: { nom: "Laser vert (532 nm)", raies: [[532, 1]] },
+  bleu: { nom: "Laser bleu (450 nm)", raies: [[450, 1]] },
+  regl: { nom: "Laser accordable (λ réglable)", raies: [[550, 1]] },
+  trois: { nom: "Trois lasers superposés (rouge, vert, bleu)", raies: [[632.8, 1], [532, 1], [450, 1]] },
+  na: { nom: "Lampe au sodium (589 nm)", raies: [[589.0, 2], [589.6, 1]] },
+  hg: { nom: "Lampe à vapeur de mercure", raies: [[404.7, 0.5], [435.8, 1], [546.1, 1.1], [577, 0.5], [579.1, 0.5]] },
+  blanc: { nom: "Lumière blanche", raies: null },
+};
+(function () { const r = []; for (let l = 405; l <= 695; l += 10) r.push([l, 1]); SOURCES.blanc.raies = r; })();
+// liste [λ (mm), r, v, b] ; un éclairement 1 à toutes les longueurs d'onde donne la teinte de la source, de composante maximale 1
+let SPEC = null, SPECcle = "", LREF = 632.8, TEINTE = [255, 60, 40];
+function spectre() {
+  const cle = P.source + (P.source === "regl" ? P.lam : "");
+  if (cle === SPECcle) return SPEC;
+  SPECcle = cle;
+  const S = SOURCES[P.source], raies = P.source === "regl" ? [[P.lam, 1]] : S.raies;
+  const l = raies.map(([l, w]) => { let c = rvb(l); if (P.source !== "blanc") { c = c.map(v => Math.max(0, v)); if (P.source === "trois") { const m = Math.max(...c); c = c.map(v => v / m); } else { const m = Math.max(...c); if (raies.length > 2) c = c.map(v => v / Math.sqrt(m)); else c = c.map(v => 0.94 * v / m + 0.03); } } return [l * 1e-6, w * c[0], w * c[1], w * c[2]]; });
+  const s = [0, 0, 0]; for (const r of l) for (let k = 0; k < 3; k++) s[k] += r[k + 1];
+  const m = Math.max(...s);
+  for (const r of l) for (let k = 0; k < 3; k++) r[k + 1] /= P.source === "blanc" ? s[k] : m;
+  TEINTE = P.source === "blanc" ? [255, 250, 240] : s.map(v => Math.round(255 * Math.pow(v / m, 0.6)));
+  LREF = P.source === "blanc" ? 550 : P.source === "trois" ? 532 : P.source === "hg" ? 546.1 : P.source === "na" ? 589.3 : raies[0][0];
+  return (SPEC = l);
+}
+const teinte = a => `rgba(${TEINTE[0]},${TEINTE[1]},${TEINTE[2]},${a})`;
+const poly = () => ["blanc", "hg", "trois"].includes(P.source);
+
+// ================================================================ motifs (longueurs en µm, dessinés dans un canvas n × n au pas dx)
+const feuille = document.createElement("canvas"); feuille.width = feuille.height = 512;   // dessin libre ou image importée : carré de 2 mm
+const fg = feuille.getContext("2d", { willReadFrequently: true });
+function feuilleVide() { fg.fillStyle = "#000"; fg.fillRect(0, 0, 512, 512); }
+function dessinInitial() { feuilleVide(); fg.strokeStyle = "#fff"; fg.lineWidth = 7; fg.lineCap = "round"; fg.beginPath(); for (let k = 0; k <= 200; k++) { const t = k / 200 * 6 * PI, r = 8 + 5.2 * t; fg.lineTo(256 + r * Math.cos(t), 256 + r * Math.sin(t)); } fg.stroke(); }
+dessinInitial();
+const imageMotif = document.createElement("canvas"); imageMotif.width = imageMotif.height = 512; let imageOk = false;
+let tirage = 1;
+function poly_(g, x, y, r, n, a0) { g.beginPath(); for (let k = 0; k < n; k++) g.lineTo(x + r * Math.cos(a0 + 2 * PI * k / n), y + r * Math.sin(a0 + 2 * PI * k / n)); g.closePath(); g.fill(); }
+function element(g, x, y, D) {
+  if (P.forme === "carre") g.fillRect(x - D / 2, y - D / 2, D, D);
+  else if (P.forme === "triangle") poly_(g, x, y, D * 0.62, 3, -PI / 2);
+  else { g.beginPath(); g.arc(x, y, D / 2, 0, 2 * PI); g.fill(); }
+}
+const memo = {};
+function positions(type) {      // positions du réseau, en unités de d (ou en µm pour « grains »)
+  const cle = type + P.N + "_" + tirage + "_" + P.NG + "_" + (type === "grains" ? P.a : 0);
+  if (memo[type] && memo[type].cle === cle) return memo[type].v;
+  const v = [], r = alea(7919 * tirage + 13), N = P.N;
+  if (type === "carre") for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) v.push([i - (N - 1) / 2, j - (N - 1) / 2]);
+  if (type === "hexa") { const R = (N - 1) / 2 + 0.01; for (let i = -N; i <= N; i++) for (let j = -N; j <= N; j++) { const x = i + j / 2, y = j * Math.sqrt(3) / 2; if (Math.hypot(x, y) <= R + 0.2) v.push([x, y]); } }
+  if (type === "ligne") for (let i = 0; i < N; i++) v.push([i - (N - 1) / 2, 0]);
+  if (type === "tournesol") { const M = Math.round(N * N * 0.9); for (let k = 0; k < M; k++) { const a = k * PI * (3 - Math.sqrt(5)), q = 0.56 * Math.sqrt(k + 0.5); v.push([q * Math.cos(a), q * Math.sin(a)]); } }
+  if (type === "quasi") {      // sommets d'un pavage de Penrose (méthode du pentagrille de de Bruijn)
+    const e = [0, 1, 2, 3, 4].map(k => [Math.cos(2 * PI * k / 5), Math.sin(2 * PI * k / 5)]), ga = [0.21, -0.13, 0.32, -0.27, -0.13], m = Math.ceil(N / 3) + 1, vu = new Set();
+    for (let j = 0; j < 5; j++) for (let k = j + 1; k < 5; k++) { const det = e[j][0] * e[k][1] - e[j][1] * e[k][0];
+      for (let nj = -m; nj <= m; nj++) for (let nk = -m; nk <= m; nk++) { const A = nj - ga[j], B = nk - ga[k], x = (A * e[k][1] - B * e[j][1]) / det, y = (B * e[j][0] - A * e[k][0]) / det;
+        const K = e.map(([a, b], l) => l === j ? nj : l === k ? nk : Math.ceil(x * a + y * b + ga[l] - 1e-9));
+        for (const [aj, ak] of [[0, 0], [1, 0], [0, 1], [1, 1]]) { let X = 0, Y = 0; for (let l = 0; l < 5; l++) { const q = K[l] + (l === j ? aj : l === k ? ak : 0); X += q * e[l][0]; Y += q * e[l][1]; } if (Math.hypot(X, Y) > N / 2) continue; const c = Math.round(X * 50) + "," + Math.round(Y * 50); if (!vu.has(c)) { vu.add(c); v.push([X, Y]); } } } }
+  }
+  if (type === "grains") { const R = 1000 - P.a / 2, g2 = P.a * P.a; for (let k = 0; k < P.NG; k++) for (let e = 0; e < 25; e++) { const q = R * Math.sqrt(r()), a = 2 * PI * r(), x = q * Math.cos(a), y = q * Math.sin(a); let ok = true; for (const w of v) if ((w[0] - x) ** 2 + (w[1] - y) ** 2 < g2 * 1.1) { ok = false; break; } if (ok) { v.push([x, y]); break; } } }
+  for (const w of v) w.push(gauss(r), gauss(r), gauss(r));
+  memo[type] = { cle, v };
+  return v;
+}
+function reseau(g, type) { const v = positions(type); for (const [x, y, u, w, z] of v) element(g, (x + P.desordre * u) * P.d, (y + P.desordre * w) * P.d, P.a * Math.max(0.2, 1 + P.disp * z)); return v.length; }
+const U = { mm: v => v >= 1000 ? fr(v / 1000, 2) + " mm" : fr(v, 0) + " µm" };
+// chaque motif : nom, paramètres [clé, libellé, min, max, pas], valeurs par défaut, taille du motif (µm), tracé
+const MOTIFS = {
+  fente: { nom: "Une fente", par: { a: ["Largeur a de la fente", 40, 600, 10], h: ["Hauteur de la fente", 100, 3000, 50] }, def: { a: 200, h: 1500, champ: 14 }, taille: () => Math.max(P.a, P.h), trace: g => g.fillRect(-P.a / 2, -P.h / 2, P.a, P.h) },
+  trou: { nom: "Un trou circulaire", par: { a: ["Diamètre D du trou", 60, 1000, 10] }, def: { a: 300, champ: 10 }, taille: () => P.a, trace: g => { g.beginPath(); g.arc(0, 0, P.a / 2, 0, 2 * PI); g.fill(); } },
+  rect: { nom: "Une ouverture rectangulaire", par: { a: ["Largeur a", 60, 1000, 10], h: ["Hauteur b", 60, 1000, 10] }, def: { a: 200, h: 350, champ: 14 }, taille: () => Math.max(P.a, P.h), trace: g => g.fillRect(-P.a / 2, -P.h / 2, P.a, P.h) },
+  triangle: { nom: "Un triangle", par: { a: ["Côté", 100, 1000, 10] }, def: { a: 400, champ: 12 }, taille: () => P.a * 1.2, trace: g => poly_(g, 0, 0, P.a / Math.sqrt(3), 3, -PI / 2) },
+  hexagone: { nom: "Un hexagone (diaphragme)", par: { a: ["Largeur", 100, 1000, 10] }, def: { a: 400, champ: 12 }, taille: () => P.a * 1.1, trace: g => poly_(g, 0, 0, P.a / 2, 6, 0) },
+  anneau: { nom: "Un anneau", par: { a: ["Diamètre extérieur", 100, 1000, 10], h: ["Diamètre intérieur", 20, 980, 10] }, def: { a: 400, h: 320, champ: 12 }, taille: () => P.a, trace: g => { g.beginPath(); g.arc(0, 0, P.a / 2, 0, 2 * PI); g.arc(0, 0, Math.min(P.h, P.a - 10) / 2, 0, 2 * PI, true); g.fill(); } },
+  young: { nom: "Deux fentes (Young)", par: { a: ["Largeur a de chaque fente", 40, 300, 5], d: ["Distance d entre les fentes", 100, 1200, 10], h: ["Hauteur", 100, 3000, 50] }, def: { a: 80, d: 400, h: 1200, champ: 18 }, taille: () => Math.max(P.d + P.a, P.h), trace: g => { for (const s of [-1, 1]) g.fillRect(s * P.d / 2 - P.a / 2, -P.h / 2, P.a, P.h); } },
+  reseau1: { nom: "Réseau de N fentes", par: { N: ["Nombre N de fentes", 1, 30, 1], a: ["Largeur a de chaque fente", 20, 200, 5], d: ["Pas d du réseau", 60, 400, 5], h: ["Hauteur", 100, 3000, 50], desordre: 1 }, def: { N: 8, a: 40, d: 160, h: 1200, champ: 24 }, taille: () => Math.max(P.N * P.d * 1.1 + P.a, P.h), n: () => P.N, trace: g => { for (const [x, , u] of positions("ligne")) g.fillRect((x + P.desordre * u) * P.d - P.a / 2, -P.h / 2, P.a, P.h); } },
+  carre: { nom: "Réseau carré de N × N trous", par: { N: ["N", 1, 24, 1], a: ["Taille des trous", 20, 200, 5], d: ["Pas d du réseau", 60, 400, 5], desordre: 1, disp: 1, forme: 1 }, def: { N: 10, a: 50, d: 150, champ: 24 }, taille: () => P.N * P.d * 1.15 + P.a, n: () => P.N * P.N, trace: g => reseau(g, "carre") },
+  hexa: { nom: "Réseau hexagonal (nid d'abeille)", par: { N: ["N", 3, 24, 1], a: ["Taille des trous", 20, 200, 5], d: ["Pas d du réseau", 60, 400, 5], desordre: 1, disp: 1, forme: 1 }, def: { N: 13, a: 50, d: 150, champ: 24 }, taille: () => P.N * P.d * 1.15 + P.a, n: () => positions("hexa").length, trace: g => reseau(g, "hexa") },
+  quasi: { nom: "Quasi-cristal (pavage de Penrose)", par: { N: ["Étendue", 6, 24, 1], a: ["Taille des trous", 20, 120, 5], d: ["Côté du pavage", 60, 300, 5], desordre: 1, forme: 1 }, def: { N: 18, a: 40, d: 130, champ: 26 }, taille: () => P.N * P.d * 1.1 + P.a, n: () => positions("quasi").length, trace: g => reseau(g, "quasi") },
+  tournesol: { nom: "Spirale de tournesol", par: { N: ["Étendue", 6, 24, 1], a: ["Taille des trous", 20, 120, 5], d: ["Espacement", 60, 300, 5], desordre: 1, forme: 1 }, def: { N: 18, a: 40, d: 120, champ: 26 }, taille: () => P.N * P.d * 1.15 + P.a, n: () => positions("tournesol").length, trace: g => reseau(g, "tournesol") },
+  grains: { nom: "Grains au hasard (brouillard, lycopodes)", par: { NG: ["Nombre de grains", 1, 600, 1], a: ["Diamètre D des grains", 20, 150, 1], disp: 1, forme: 1 }, def: { NG: 250, a: 40, champ: 50, moyenne: false, opaque: true }, taille: () => 2100, n: () => positions("grains").length, trace: g => { for (const [x, y, , , z] of positions("grains")) element(g, x, y, P.a * Math.max(0.2, 1 + P.disp * z)); } },
+  tapis: { nom: "Tapis de Sierpiński (fractale)", par: { a: ["Côté du tapis", 400, 2400, 20], N: ["Nombre d'itérations", 1, 5, 1] }, def: { a: 1600, N: 4, champ: 16 }, taille: () => P.a * 1.05, trace: g => { g.fillRect(-P.a / 2, -P.a / 2, P.a, P.a); g.fillStyle = "#000"; (function f(x, y, s, k) { if (k > Math.min(5, P.N)) return; const t = s / 3; g.fillRect(x + t, y + t, t, t); for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) if (i !== 1 || j !== 1) f(x + i * t, y + j * t, t, k + 1); })(-P.a / 2, -P.a / 2, P.a, 1); g.fillStyle = "#fff"; } },
+  texte: { nom: "Des lettres", par: { a: ["Hauteur des lettres", 200, 1200, 10] }, def: { a: 700, champ: 14 }, taille: () => P.a * 0.75 * Math.max(1.4, P.texte.length), trace: g => { g.font = `700 ${P.a}px system-ui, sans-serif`; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText(P.texte, 0, 0); } },
+  dessin: { nom: "✎ Dessin libre à la souris", par: {}, def: { champ: 12 }, taille: () => 2000, trace: g => g.drawImage(feuille, -1000, -1000, 2000, 2000) },
+  image: { nom: "Image importée", par: {}, def: { champ: 12 }, taille: () => 2000, trace: g => { if (imageOk) g.drawImage(imageMotif, -1000, -1000, 2000, 2000); else { g.font = "700 300px system-ui"; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText("image ?", 0, 0); } } },
+};
+const toile = document.createElement("canvas"); const tg = toile.getContext("2d", { willReadFrequently: true });
+function tracerMotif(g, n, L, f) {      // L : côté de la fenêtre (µm)
+  g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = "source-over"; g.fillStyle = "#000"; g.fillRect(0, 0, n, n);
+  g.setTransform(n / L, 0, 0, n / L, n / 2, n / 2); g.fillStyle = "#fff"; g.imageSmoothingEnabled = true; g.imageSmoothingQuality = "high"; f(g); g.setTransform(1, 0, 0, 1, 0, 0);
+}
+const TAMP = {};
+function tampons(n) { return TAMP[n] || (TAMP[n] = { re: new Float32Array(n * n), im: new Float32Array(n * n) }); }
+/* densité spectrale |TF|² du motif (normalisée), avec éventuellement le motif complémentaire éclairé par un faisceau de rayon Rf (µm) */
+function densite(n, L, f, opts) {
+  opts = opts || {};
+  if (toile.width !== n) toile.width = toile.height = n;
+  tracerMotif(tg, n, L, f);
+  const px = tg.getImageData(0, 0, n, n).data, { re, im } = tampons(n); im.fill(0);
+  let som = 0;
+  const Rf = opts.faisceau ? opts.faisceau * n / L : 0;
+  for (let j = 0, q = 0; j < n; j++) for (let i = 0; i < n; i++, q++) {
+    let t = px[4 * q] / 255;
+    if (!Rf) som += t; else { const x = (i + 0.5 - n / 2) / Rf, y = (j + 0.5 - n / 2) / Rf, r2 = x * x + y * y, b = r2 > 6 ? 0 : Math.exp(-2.2 * r2 * r2); som += b * t; t = opts.compl ? b * (1 - t) : b * t; }
+    re[q] = t;
+  }
+  fft2(re, im, n, false);
+  const pow = opts.dans && opts.dans.length === n * n ? opts.dans : new Float32Array(n * n), norme = 1 / Math.max(1e-9, som * som) * (opts.n || 1);
+  // compensation du lissage par les pixels (sinus cardinal)
+  const cs = new Float32Array(n); for (let i = 0; i < n; i++) { const b = (i < n / 2 ? i : i - n) / n; cs[i] = Math.abs(b) < 1e-9 ? 1 : 1 / sinc2(PI * b); }
+  for (let j = 0, q = 0; j < n; j++) for (let i = 0; i < n; i++, q++) pow[q] = (re[q] * re[q] + im[q] * im[q]) * norme * cs[i] * cs[j];
+  return pow;
+}
+/* figure observée : éclairement en couleurs linéaires, S × S, demi-champ F (mm). Le motif étant réel, la figure est centrosymétrique. */
+function figure(pow, n, L, S, F) {
+  const lin = new Float32Array(S * S * 3), sp = spectre(), l0 = LREF * 1e-6, demi = Math.ceil(S / 2);
+  const Lm = L / 1000, m = n - 1, bx = new Int32Array(S), fx = new Float32Array(S), val = new Uint8Array(S);
+  for (const [lam, cr, cv, cb] of sp) {
+    const ech = Lm / (lam * FOC), w = (l0 / lam) * (l0 / lam), r = cr * w, v = cv * w, b = cb * w;
+    for (let i = 0; i < S; i++) { const u = ((i + 0.5) / S * 2 - 1) * F * ech, k = Math.floor(u); bx[i] = k & m; fx[i] = u - k; val[i] = Math.abs(u) < n / 2 - 1 ? 1 : 0; }
+    for (let j = 0; j < demi; j++) {
+      if (!val[j]) continue;
+      const o0 = bx[j] * n, o1 = ((bx[j] + 1) & m) * n, fy = fx[j], gy = 1 - fy; let q = j * S * 3;
+      for (let i = 0; i < S; i++, q += 3) { if (!val[i]) continue; const a = bx[i], a1 = (a + 1) & m, f1 = fx[i], g1 = 1 - f1;
+        const I = gy * (g1 * pow[o0 + a] + f1 * pow[o0 + a1]) + fy * (g1 * pow[o1 + a] + f1 * pow[o1 + a1]);
+        lin[q] += r * I; lin[q + 1] += v * I; lin[q + 2] += b * I; }
+    }
+  }
+  for (let j = 0; j < Math.floor(S / 2); j++) for (let i = 0; i < S; i++) { const q = (j * S + i) * 3, p = ((S - 1 - j) * S + S - 1 - i) * 3; lin[p] = lin[q]; lin[p + 1] = lin[q + 1]; lin[p + 2] = lin[q + 2]; }
+  return lin;
+}
+/* source étendue, incohérente : les éclairements dus à chacun de ses points s'ajoutent (figures décalées) */
+function etaler(lin, S, F) {
+  const pm = S / (2 * F);
+  if (P.geom === "point") return lin;
+  const out = new Float32Array(lin.length);
+  if (P.geom === "double") {
+    const s = Math.round(P.ecart / 2 * pm);
+    for (let j = 0; j < S; j++) for (let i = 0; i < S; i++) { const q = (j * S + i) * 3; for (const g of [-s, s]) { const k = i + g; if (k < 0 || k >= S) continue; const p = (j * S + k) * 3; out[q] += 0.5 * lin[p]; out[q + 1] += 0.5 * lin[p + 1]; out[q + 2] += 0.5 * lin[p + 2]; } }
+    return out;
+  }
+  const R = P.geom === "fente" ? P.etendue * 4 * pm : P.etendue * pm;
+  if (R < 0.6) return lin;
+  // sommes cumulées le long des colonnes (fente) ou des lignes (disque)
+  const cum = new Float64Array(S + 1), Ri = Math.ceil(R);
+  if (P.geom === "fente") {
+    for (let c = 0; c < 3; c++) for (let i = 0; i < S; i++) { for (let j = 0; j < S; j++) cum[j + 1] = cum[j] + lin[(j * S + i) * 3 + c]; for (let j = 0; j < S; j++) out[(j * S + i) * 3 + c] = (cum[Math.min(S, j + Ri + 1)] - cum[Math.max(0, j - Ri)]) / (2 * Ri + 1); }
+    return out;
+  }
+  const lar = [], pasL = Math.max(1, Math.floor(Ri / 14)); let aire = 0;
+  for (let d = -Ri; d <= Ri; d += pasL) { const w = Math.sqrt(Math.max(0, R * R - d * d)) | 0; lar.push([d, w]); aire += 2 * w + 1; }
+  for (let c = 0; c < 3; c++) for (let j = 0; j < S; j++) { for (let i = 0; i < S; i++) cum[i + 1] = cum[i] + lin[(j * S + i) * 3 + c];
+    for (const [d, w] of lar) { const J = j + d; if (J < 0 || J >= S) continue; const o = J * S * 3 + c; for (let i = 0; i < S; i++) out[o + 3 * i] += (cum[Math.min(S, i + w + 1)] - cum[Math.max(0, i - w)]) / aire; } }
+  return out;
+}
+/* rendu : réponse comprimée v = asinh(kI)/asinh(k), k = 10^exposition ; les zones surexposées tirent vers le blanc */
+function rendre(lin, S, expo, dans, gam) {
+  const c = dans || document.createElement("canvas"); if (c.width !== S) c.width = c.height = S;
+  const g = c.getContext("2d"), im = g.createImageData(S, S), d = im.data, k = Math.pow(10, expo), nk = 1 / Math.asinh(k);
+  for (let q = 0, p = 0; p < d.length; q += 3, p += 4) {
+    const r = Math.max(0, lin[q]), v = Math.max(0, lin[q + 1]), b = Math.max(0, lin[q + 2]), I = Math.max(r, v, b);
+    d[p + 3] = 255; if (I <= 0) continue;
+    const y = Math.min(1.15, Math.pow(Math.asinh(k * I) * nk, gam || 0.8)), s = y / I, w = clamp((y - 0.72) / 0.33, 0, 1), bl = w * w * 0.9 * Math.min(1, y), t = 1 - w * w * 0.9, br = (p * 7919 % 97) / 97 - 0.5;
+    d[p] = 255 * (Math.pow(r * s, 0.95) * t + bl) + br; d[p + 1] = 255 * (Math.pow(v * s, 0.95) * t + bl) + br; d[p + 2] = 255 * (Math.pow(b * s, 0.95) * t + bl) + br;
+  }
+  g.putImageData(im, 0, 0); c.pix = d;
+  // halo : copie très réduite, ajoutée à l'image agrandie (diffusion dans l'œil ou l'objectif)
+  const f = c.flou || (c.flou = document.createElement("canvas")), e = c.demi || (c.demi = document.createElement("canvas")); e.width = e.height = S >> 2; f.width = f.height = S >> 4; e.getContext("2d").drawImage(c, 0, 0, S >> 2, S >> 2); f.getContext("2d").drawImage(e, 0, 0, S >> 4, S >> 4); return c;
+}
+function avecHalo(img, m, x, y, w, h) {
+  const t = (i, a) => { const l = i.width; ctx.globalAlpha = a; ctx.drawImage(i, l * m, l * m, l * (1 - 2 * m), l * (1 - 2 * m), x, y, w, h); };
+  ctx.globalCompositeOperation = "lighter"; t(img.demi, 0.35); t(img.flou, 0.45); ctx.globalAlpha = 1; ctx.globalCompositeOperation = "source-over";
+}
+
+// ================================================================ dessin : cadres, faisceaux, plans en perspective cavalière
+const etiq = (t, x, y, coul, al, taille) => { ctx.fillStyle = coul || "#cfc8e8"; ctx.font = (taille || "600 12.5px") + " system-ui, sans-serif"; ctx.textAlign = al || "left"; ctx.textBaseline = "alphabetic"; ctx.fillText(t, x, y); };
+function cadre(img, x, y, w, h, titre, o) {
+  o = o || {};
+  ctx.save(); ctx.fillStyle = "#000"; ctx.shadowColor = o.lueur || "rgba(255,43,214,0.35)"; ctx.shadowBlur = 18; ctx.fillRect(x, y, w, h); ctx.restore();
+  if (img) { ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = "high"; const m = o.marge || 0, sw = img.width, sh = img.height; ctx.drawImage(img, sw * m, sh * m, sw * (1 - 2 * m), sh * (1 - 2 * m), x, y, w, h); if (img.flou) avecHalo(img, m, x, y, w, h); }
+  ctx.strokeStyle = o.bord || "rgba(160,130,220,0.55)"; ctx.lineWidth = 1; ctx.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
+  if (titre) etiq(titre, x, y - 7, o.coul || "#ff8cf0");
+}
+function echelle(x, y, l, txt) { ctx.strokeStyle = "#fff"; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + l, y); ctx.stroke(); ctx.save(); ctx.shadowColor = "#000"; ctx.shadowBlur = 5; etiq(txt, x + l / 2, y - 6, "#fff", "center", "11.5px"); ctx.restore(); }
+function rond(v) { const p = Math.pow(10, Math.floor(Math.log10(v))), m = v / p; return (m >= 5 ? 5 : m >= 2 ? 2 : 1) * p; }
+const basVisite = () => { const b = document.getElementById("visite"); if (!b || b.style.display === "none" || !b.style.display || document.body.classList.contains("mode-tel")) return 0; return b.offsetHeight + 20; };
+// plan perpendiculaire à l'axe optique, vu de trois quarts : la largeur fuit vers la droite et vers le haut
+const FX = 0.5, FY = -0.2;
+function planche(x, y, w, h, img, o) {
+  o = o || {}; ctx.save(); ctx.transform(FX, FY, 0, 1, x, y);
+  if (o.fond) { ctx.fillStyle = o.fond; ctx.fillRect(-w / 2, -h / 2, w, h); }
+  if (img) { const m = o.marge || 0; ctx.globalAlpha = o.alpha == null ? 1 : o.alpha; ctx.imageSmoothingQuality = "high"; ctx.drawImage(img, img.width * m, img.height * m, img.width * (1 - 2 * m), img.height * (1 - 2 * m), -w / 2, -h / 2, w, h); ctx.globalAlpha = 1; if (img.flou) avecHalo(img, m, -w / 2, -h / 2, w, h); }
+  if (o.sur) ctx.drawImage(o.sur, -w / 2, -h / 2, w, h);
+  ctx.strokeStyle = o.bord || "#8f86b5"; ctx.lineWidth = 1.6; ctx.strokeRect(-w / 2, -h / 2, w, h); ctx.restore();
+}
+function lentille(x, y, r, nom) {
+  ctx.save(); ctx.transform(FX, FY, 0, 1, x, y); const g = ctx.createRadialGradient(-r * 0.3, -r * 0.4, r * 0.1, 0, 0, r); g.addColorStop(0, "rgba(190,235,255,0.30)"); g.addColorStop(0.8, "rgba(110,170,230,0.12)"); g.addColorStop(1, "rgba(160,220,255,0.5)");
+  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 0, r, 0, 2 * PI); ctx.fill(); ctx.strokeStyle = "#a9dcff"; ctx.lineWidth = 2; ctx.stroke(); ctx.restore();
+  if (nom) etiq(nom, x, y + r + 20, "#a9dcff", "center", "12px");
+}
+function faisceau(x1, y1, r1, x2, y2, r2, a) {
+  ctx.save(); ctx.globalCompositeOperation = "lighter";
+  const M = 46, g = ctx.createLinearGradient(x1, 0, x2, 0); g.addColorStop(0, teinte(a)); g.addColorStop(1, teinte(a * 0.8)); ctx.strokeStyle = g; ctx.lineWidth = Math.max(1, (r1 + r2) / 26);
+  ctx.beginPath(); for (let k = 0; k < M; k++) { const q = Math.sqrt((k + 0.5) / M), t = k * 2.39996, u = q * Math.cos(t), v = q * Math.sin(t); ctx.moveTo(x1 + u * r1 * FX, y1 + u * r1 * FY + v * r1); ctx.lineTo(x2 + u * r2 * FX, y2 + u * r2 * FY + v * r2); }
+  ctx.stroke(); ctx.restore();
+}
+function boitier(x, y, h) { ctx.save(); const g = ctx.createLinearGradient(0, y - h, 0, y + h); g.addColorStop(0, "#5b5478"); g.addColorStop(0.4, "#2b2640"); g.addColorStop(1, "#120f1e"); ctx.fillStyle = g; ctx.beginPath(); ctx.roundRect(x - 58, y - h, 56, 2 * h, 5); ctx.fill(); ctx.strokeStyle = "#776fa0"; ctx.stroke(); ctx.restore(); C.halo(x, y, 14, teinte(1), 1); }
+function tableOptique(y, y2) { const g = ctx.createLinearGradient(0, y, 0, y2); g.addColorStop(0, "rgba(60,48,100,0.0)"); g.addColorStop(0.15, "rgba(60,48,100,0.35)"); g.addColorStop(1, "rgba(12,8,24,0.1)"); ctx.fillStyle = g; ctx.fillRect(0, y, C.W, y2 - y); }
+// profil : remplissage aux couleurs de l'image (échelle comprimée) et courbe blanche en échelle linéaire
+function profil(fig, x, y, w, h, titre, o) {
+  o = o || {};
+  ctx.fillStyle = "rgba(10,7,20,0.9)"; ctx.fillRect(x, y, w, h);
+  const S = fig.S, m = fig.marge || 0, lg = Math.round((o.ligne || 0.5) * S), k = Math.pow(10, fig.expo), nk = 1 / Math.asinh(k), pix = fig.img.pix, nb = Math.floor(w);
+  let mx = 1e-9; const I = new Float32Array(nb), col = [];
+  for (let i = 0; i < nb; i++) { const s = clamp(Math.floor((m + (i + 0.5) / nb * (1 - 2 * m)) * S), 0, S - 1), q = (lg * S + s) * 3; I[i] = Math.max(fig.lin[q], fig.lin[q + 1], fig.lin[q + 2]); mx = Math.max(mx, I[i]); const p = (lg * S + s) * 4; col.push(`rgb(${pix[p]},${pix[p + 1]},${pix[p + 2]})`); }
+  for (let i = 0; i < nb; i++) { const v = Math.min(1, Math.pow(Math.asinh(k * I[i]) * nk, 0.8)) * (h - 6); ctx.fillStyle = col[i]; ctx.fillRect(x + i, y + h - v, 1.2, v); }
+  const ref = o.max || Math.min(mx, 1);
+  ctx.save(); ctx.beginPath(); ctx.rect(x, y, w, h); ctx.clip();
+  if (o.env) { ctx.strokeStyle = "#ffe600"; ctx.setLineDash([5, 4]); ctx.lineWidth = 1.4; for (const e of o.env) { ctx.beginPath(); for (let i = 0; i < nb; i++) { const v = e(((i + 0.5) / nb * 2 - 1)); ctx.lineTo(x + i, y + h - Math.min(1.2, v / ref) * (h - 6)); } ctx.stroke(); } ctx.setLineDash([]); }
+  ctx.strokeStyle = "#fff"; ctx.lineWidth = 1.5; ctx.beginPath(); for (let i = 0; i < nb; i++) ctx.lineTo(x + i, y + h - Math.min(1.2, I[i] / ref) * (h - 6)); ctx.stroke(); ctx.restore();
+  ctx.strokeStyle = "rgba(160,130,220,0.45)"; ctx.lineWidth = 1; ctx.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
+  if (titre) etiq(titre, x, y - 7, "#ff8cf0");
+}
+let zones = {};       // rectangles actifs à l'écran
+const dansZone = (n, X, Y) => { const z = zones[n]; return z && X >= z[0] && X <= z[0] + z[2] && Y >= z[1] && Y <= z[1] + z[3]; };
+
+// ================================================================ vue 1 : motifs et diffraction de Fraunhofer
+const M1 = { fig: null, masque: document.createElement("canvas"), L: 1, aff: 1, sale: true, t: 0, fin: false, cumul: null, nb: 0 };
+const salir1 = () => { M1.sale = true; M1.fin = false; M1.t = performance.now(); M1.cumul = null; M1.nb = 0; };
+const faisceauG = 1000;
+function margeSource() { const e = P.geom === "disque" ? P.etendue : P.geom === "double" ? P.ecart / 2 : 0; return Math.min(e, P.champ); }
+function calcul1(n) {
+  const M = MOTIFS[P.motif], sp = spectre(), F = P.champ + margeSource(), lmin = Math.min(...sp.map(r => r[0]));
+  const comp = P.motif === "grains" && P.opaque, dx = lmin * FOC / F / 2.4 * 1000;          // pas (µm) : tout le champ observé reste sous la fréquence de Nyquist
+  const L = Math.max(n * dx, 1.2 * M.taille(), comp ? 2600 : 0), S = n >= 1024 ? 600 : 400;
+  const pow = densite(n, L, M.trace, { n: P.motif === "grains" ? Math.max(1, P.NG) : 1, faisceau: comp ? faisceauG : 0, compl: comp });
+  M1.L = L; let pw = pow;
+  if (P.motif === "grains" && P.moyenne) {      // les grains bougent : l'œil fait la moyenne des éclairements
+    if (!M1.cumul || M1.cumul.length !== pow.length) { M1.cumul = pow; M1.nb = 1; } else { const c = M1.cumul, k = 1 / (++M1.nb); for (let i = 0; i < c.length; i++) c[i] += (pow[i] - c[i]) * k; }
+    pw = M1.cumul;
+  }
+  const lin = etaler(figure(pw, n, L, S, F), S, F);
+  M1.fig = { lin, S, F, expo: P.expo, marge: (1 - P.champ / F) / 2, img: rendre(lin, S, P.expo, M1.fig && M1.fig.img) };
+}
+function masque1() {
+  const M = MOTIFS[P.motif]; M1.aff = Math.max(P.motif === "dessin" || P.motif === "image" ? 2000 : 1.25 * M.taille(), 200);
+  if (M1.masque.width !== 640) M1.masque.width = M1.masque.height = 640;
+  const g = M1.masque.getContext("2d"); tracerMotif(g, 640, M1.aff, M.trace);
+  // la lumière : zones transparentes teintées
+  g.globalCompositeOperation = "difference"; if (P.motif === "grains" && P.opaque) { g.fillStyle = "#fff"; g.fillRect(0, 0, 640, 640); }
+  g.globalCompositeOperation = "multiply"; const d = g.createRadialGradient(320, 320, 20, 320, 320, 460), T = TEINTE; d.addColorStop(0, "#fff"); d.addColorStop(0.35, `rgb(${T})`); d.addColorStop(1, `rgb(${T.map(v => Math.round(v * 0.55))})`); g.fillStyle = d; g.fillRect(0, 0, 640, 640);
+  g.globalCompositeOperation = "lighter"; g.fillStyle = "#0d0a18"; g.fillRect(0, 0, 640, 640); g.globalCompositeOperation = "source-over";
+}
+function maj1() {
+  spectre();
+  const bouge = P.motif === "grains" && P.moyenne;
+  if (M1.sale) { M1.sale = false; masque1(); calcul1(512); }
+  else if (bouge && M1.nb < 60 && C.lecture) { tirage++; masque1(); calcul1(512); }
+  else if (!bouge && !M1.fin && performance.now() - M1.t > 220) { M1.fin = true; calcul1(1024); }
+}
+function enveloppe1() {
+  if (P.geom !== "point" || poly()) return null;
+  const k = LREF * 1e-6 * FOC, X = u => u * P.champ, a = P.a / 1000;
+  if (["young", "reseau1"].includes(P.motif)) return [u => sinc2(PI * a * X(u) / k)];
+  if (["carre", "hexa", "quasi", "tournesol"].includes(P.motif) && P.forme !== "triangle") return [u => P.forme === "disque" ? airy(PI * a * X(u) / k) : sinc2(PI * a * X(u) / k)];
+  if (P.motif === "grains" && P.forme === "disque") return [u => airy(PI * a * X(u) / k)];
+  return null;
+}
+function cercleMesure(x, y, s) {
+  const r = P.rc / P.champ * s / 2; ctx.save(); ctx.beginPath(); ctx.rect(x, y, s, s); ctx.clip();
+  ctx.strokeStyle = "#ffe600"; ctx.lineWidth = 1.8; ctx.setLineDash([7, 5]); ctx.beginPath(); ctx.arc(x + s / 2, y + s / 2, r, 0, 2 * PI); ctx.stroke(); ctx.setLineDash([]);
+  C.halo(x + s / 2 + r * 0.7071, y + s / 2 - r * 0.7071, 9, "#ffe600", 1); ctx.restore();
+}
+function vueMotifs() {
+  maj1(); const f = M1.fig, et = C.etroit(), emp = C.W < 620, B = basVisite(), H = C.H - B, W = C.W;
+  document.documentElement.style.setProperty("--hudl", P.banc ? "60%" : Math.max(240, W - Math.min(H - 44, W * 0.62) - 50) + "px");
+  hud1(); const hb = C.basHud();
+  const tm = P.motif === "grains" ? "Les grains" : "Le motif (plan de l'écran percé)", tf = "Figure de diffraction (plan focal de la lentille)";
+  const affM = (x, y, s) => { cadre(M1.masque, x, y, s, s, emp ? "Motif" : tm); const e = rond(M1.aff * 0.35); echelle(x + 10, y + s - 10, e / M1.aff * s, U.mm(e)); zones.masque = [x, y, s, s]; if (P.motif === "dessin" && !et) etiq("dessiner ici", x + s - 8, y + s - 10, "#7ff9ff", "right", "12px"); };
+  const affF = (x, y, s, t) => { cadre(f.img, x, y, s, s, t, { marge: f.marge, lueur: teinte(0.45) }); const e = rond(P.champ * 0.6); echelle(x + 12, y + s - 12, e / (2 * P.champ) * s, fr(e, e < 1 ? 1 : 0) + " mm"); if (P.cercle) cercleMesure(x, y, s); zones.figure = [x, y, s, s]; };
+  const pr = (x, y, w, h) => { if (h > 30) profil(f, x, y, w, h, emp ? "Profil" : "Éclairement sur l'axe horizontal", { env: enveloppe1() }); };
+  if (P.banc && !emp) { banc1(hb, H); return; }
+  if (emp) { const s = Math.min(W - 16, (H - hb) * 0.62), y = hb + 20, x = (W - s) / 2; affF(x, y, s, "Figure de diffraction"); const y2 = y + s + 22, s2 = Math.min(H - y2 - 8, W * 0.42); if (s2 > 50) { affM(8, y2, s2); pr(20 + s2, y2, W - s2 - 28, Math.min(s2, H - y2 - 34)); } return; }
+  const s = Math.min(H - 44, W * 0.62), x = W - s - 14, y = 30 + Math.max(0, (H - 44 - s) / 2), gw = x - 34, sm = Math.min(gw, (H - hb - 40) * 0.6); affF(x, y, s, tf);
+  affM(14 + (gw - sm) / 2, hb + 24, sm); const yp = hb + 24 + sm + 28; pr(14, yp, gw, Math.min(170, H - yp - 14)); etiq("blanc: échelle linéaire · couleurs: échelle comprimée" + (enveloppe1() ? " · jaune: un seul motif" : ""), 14, Math.min(H - 2, yp + Math.min(170, H - yp - 14) + 14), "#8f86b5", "left", "11px");
+}
+function banc1(hb, H) {
+  const W = C.W, h = H - hb, y = hb + h * 0.48, r = Math.min(h * 0.17, W * 0.09), sE = Math.min(h * 0.74, W * 0.62), xs = 76, x1 = W * 0.17, xm = W * 0.27, x2 = W * 0.36, xe = W * 0.76;
+  tableOptique(y + h * 0.3, H);
+  faisceau(xs, y, 1, x1, y, r, 0.16); faisceau(x1, y, r, xm, y, r, 0.12);
+  boitier(xs, y, 17); lentille(x1, y, r * 1.12, "L₁"); planche(xm, y, r * 2.2, r * 2.2, M1.masque); faisceau(xm, y, r * 0.5, x2, y, r * 0.7, 0.14); lentille(x2, y, r * 1.12, "L₂");
+  faisceau(x2, y, r * 0.7, xe, y, sE * 0.2, 0.05); faisceau(x2, y, r * 0.7, xe, y, 3, 0.11);
+  planche(xe, y, sE, sE, M1.fig.img, { marge: M1.fig.marge, fond: "#000" });
+  etiq(P.geom === "point" ? "source ponctuelle" : "source étendue", 8, y + 36, teinte(1), "left", "12px"); etiq("motif", xm, y + r * 1.1 + 34, "#ff8cf0", "center"); etiq("écran, dans le plan focal image de L₂", xe, Math.min(H - 8, y + sE * 0.62), "#ff8cf0", "center");
+  ctx.strokeStyle = "rgba(255,255,255,0.35)"; ctx.setLineDash([3, 5]); ctx.beginPath(); ctx.moveTo(x2, y + r + 34); ctx.lineTo(xe, y + r + 34); ctx.stroke(); ctx.setLineDash([]); ctx.save(); ctx.shadowColor = "#000"; ctx.shadowBlur = 6; etiq("f' = 1 m", x2 + 40, y + r + 28, "#fff", "left", "12px"); ctx.restore();
+}
+const EXPL = {
+  fente: "La lumière s'étale <b>perpendiculairement</b> à la fente. La tache centrale, deux fois plus large que les autres, contient environ 90 % de la lumière. Rétrécir la fente élargit la figure.",
+  trou: "La <b>tache d'Airy</b>: un disque central, qui reçoit 84 % de la lumière, entouré d'anneaux de plus en plus faibles. Le premier anneau sombre est en sin θ = 1,22 λ/D.",
+  rect: "Le produit de deux figures de fente: une croix, plus étalée dans la direction où l'ouverture est la <b>plus étroite</b>.",
+  triangle: "Chaque <b>côté rectiligne</b> envoie de la lumière dans la direction perpendiculaire, des deux côtés: trois bords donnent une étoile à six branches.",
+  hexagone: "Six bords parallèles deux à deux: <b>six branches</b>. Ce sont les aigrettes que l'on voit autour des lampadaires sur les photos prises avec un diaphragme à six lames.",
+  anneau: "L'onde vient seulement du bord: la tache centrale est plus fine (sin θ ≈ 0,77 λ/D pour un anneau mince), mais les anneaux sont bien plus intenses.",
+  young: "Les franges d'<b>interférence</b>, d'interfrange λf'/d, sont modulées par la figure de <b>diffraction</b> d'une seule fente (en jaune), de largeur 2λf'/a. Quand d/a est entier, certaines franges manquent.",
+  reseau1: "Avec N fentes, les maxima restent en sin θ = kλ/d mais deviennent <b>N fois plus fins</b>, avec N − 2 petits maxima secondaires entre deux pics. En lumière blanche, chaque ordre est un spectre.",
+  carre: "Un réseau à deux dimensions: des <b>taches de Bragg</b> disposées sur un réseau de pas λf'/d, dont l'intensité suit la figure d'un seul trou. C'est ainsi que les rayons X révèlent la structure des cristaux.",
+  hexa: "La figure est aussi hexagonale, <b>tournée de 30°</b> par rapport au motif: les rangées serrées sont perpendiculaires aux directions des taches.",
+  quasi: "Aucune période, et pourtant des <b>taches fines</b>, avec une symétrie d'ordre 10 interdite à un cristal. Une telle figure, observée en 1982 par Dan Shechtman, lui a valu le prix Nobel de chimie en 2011.",
+  tournesol: "Les trous sont régulièrement espacés mais dans toutes les directions: les taches se fondent en <b>anneaux</b>. Il y a un ordre à courte distance, sans direction privilégiée, comme dans un liquide ou un verre.",
+  grains: "Les grains sont placés au hasard: les termes d'interférence se compensent en moyenne. On voit <b>N fois la figure d'un seul grain</b>, couverte de grains lumineux (tavelures) qui s'effacent si les grains bougent.",
+  tapis: "Un motif qui se répète à toutes les échelles donne une figure qui se répète, elle aussi, à toutes les échelles.",
+  texte: "Chaque trait droit d'une lettre donne une traînée perpendiculaire. La figure a toujours un <b>centre de symétrie</b>, même si les lettres n'en ont pas.",
+  dessin: "Dessinez dans le cadre du motif: la figure est recalculée aussitôt. Essayez un trait, puis deux traits parallèles, puis un cercle.",
+  image: "Les zones claires de l'image laissent passer la lumière. Un motif à bords droits ou répété donne les figures les plus lisibles.",
+};
+function hud1() {
+  const M = MOTIFS[P.motif], k = LREF * 1e-6 * FOC, a = P.a / 1000, d = P.d / 1000, v = x => `<span class="v">${fr(x, x < 10 ? 2 : 1)} mm</span>`;
+  let t = `<span class="grand">${M.nom}</span><br><span class="pastille" style="background:${teinte(1)};color:${teinte(1)}"></span>${SOURCES[P.source].nom}${P.source === "regl" ? `: <span class="v">${P.lam} nm</span>` : ""}`;
+  const rl = poly() ? ` (à ${fr(LREF, 0)} nm)` : "";
+  if (P.motif === "fente") t += `<br>demi-largeur de la tache centrale: λf'/a = ${v(k / a)}${rl}`;
+  if (P.motif === "trou") t += `<br>premier anneau sombre: 1,22 λf'/D = ${v(1.22 * k / a)}${rl}`;
+  if (P.motif === "rect") t += `<br>λf'/a = ${v(k / a)}, λf'/b = ${v(k * 1000 / P.h)}${rl}`;
+  if (P.motif === "young") t += `<br>interfrange λf'/d = ${v(k / d)}, tache centrale 2λf'/a = ${v(2 * k / a)}${rl}`;
+  if (P.motif === "reseau1") t += `<br>écart entre les ordres λf'/d = ${v(k / d)}${rl}`;
+  if (P.motif === "carre") t += `<br>${P.N * P.N} trous, pas des taches λf'/d = ${v(k / d)}${rl}`;
+  if (["hexa", "quasi", "tournesol"].includes(P.motif)) t += `<br>${positions(P.motif).length} trous`;
+  if (P.motif === "grains") t += `<br>${P.NG} grains de ${fr(P.a, 0)} µm, premier anneau sombre: ${v(1.22 * k / a)}${rl}` + (P.moyenne ? `<br>moyenne sur <span class="v">${Math.max(1, M1.nb)}</span> positions des grains` : "");
+  if (P.cercle) t += `<br><span style="color:#ffe600">cercle: rayon ${fr(P.rc, 2)} mm → D = 1,22 λf'/r = <b>${fr(1.22 * k / P.rc * 1000, 1)} µm</b></span>`;
+  C.hud.innerHTML = t;
+}
+
+// ================================================================ vue 2 : théorème de Babinet
+const M2 = { sale: true, fin: false, t: 0, f: [null, null, null], m: [document.createElement("canvas"), document.createElement("canvas")] };
+const salir2 = () => { M2.sale = true; M2.fin = false; M2.t = performance.now(); };
+const BAB = {
+  fil: { nom: "un cheveu et une fente de même largeur", noms: ["la fente", "le cheveu"], champ: 30, trace: g => { g.save(); g.rotate(0.12); g.fillRect(-P.babA / 2, -2500, P.babA, 5000); g.restore(); } },
+  disque: { nom: "un disque et un trou de même diamètre", noms: ["le trou", "le disque"], champ: 24, trace: g => { g.beginPath(); g.arc(0, 0, P.babA / 2 * 1.5, 0, 2 * PI); g.fill(); } },
+  grille: { nom: "un réseau de trous et un réseau de pastilles", noms: ["les trous", "les pastilles"], champ: 24, trace: g => { const d = P.babA * 2.5, M = Math.floor(900 / d); for (let i = -M; i <= M; i++) for (let j = -M; j <= M; j++) { g.beginPath(); g.arc(i * d, j * d, P.babA / 2, 0, 2 * PI); g.fill(); } } },
+  lettre: { nom: "la lettre B, découpée ou collée", noms: ["la lettre découpée", "la lettre opaque"], champ: 24, trace: g => { g.font = `700 ${P.babA * 6}px system-ui, sans-serif`; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText("B", 0, 0); } },
+};
+function calcul2(n) {
+  const b = BAB[P.bab], F = b.champ, sp = spectre(), lmin = Math.min(...sp.map(r => r[0])), L = Math.max(n * lmin * FOC / F / 2.4 * 1000, 2700), S = n >= 1024 ? 520 : 360;
+  for (let k = 0; k < 2; k++) { const lin = figure(densite(n, L, b.trace, { faisceau: 1000, compl: k === 1 }), n, L, S, F); M2.f[k] = { lin, S, F, expo: P.expo, img: rendre(lin, S, P.expo, M2.f[k] && M2.f[k].img) }; }
+  const lin = new Float32Array(S * S * 3), mil = S * S * 3 >> 1; lin.set(M2.f[0].lin.subarray(0, mil)); lin.set(M2.f[1].lin.subarray(mil), mil);
+  M2.f[2] = { lin, S, F, expo: P.expo, img: rendre(lin, S, P.expo, M2.f[2] && M2.f[2].img) };
+  for (let k = 0; k < 2; k++) { const c = M2.m[k]; if (c.width !== 480) c.width = c.height = 480; const g = c.getContext("2d"); tracerMotif(g, 480, 2200, b.trace); if (k) { g.globalCompositeOperation = "difference"; g.fillStyle = "#fff"; g.fillRect(0, 0, 480, 480); }
+    g.globalCompositeOperation = "multiply"; const q = g.createRadialGradient(240, 240, 20, 240, 240, 250); q.addColorStop(0, "#fff"); q.addColorStop(0.4, `rgb(${TEINTE})`); q.addColorStop(0.8, `rgb(${TEINTE.map(v => v * 0.6 | 0)})`); q.addColorStop(1, "#000"); g.fillStyle = q; g.fillRect(0, 0, 480, 480); g.globalCompositeOperation = "lighter"; g.fillStyle = "#0d0a18"; g.fillRect(0, 0, 480, 480); g.globalCompositeOperation = "source-over"; }
+}
+function vueBabinet() {
+  spectre();
+  if (M2.sale) { M2.sale = false; calcul2(512); } else if (!M2.fin && performance.now() - M2.t > 220) { M2.fin = true; calcul2(1024); }
+  const b = BAB[P.bab], i = LREF * 1e-6 * FOC / (P.babA / 1000);
+  document.documentElement.style.setProperty("--hudl", "92%");
+  C.hud.innerHTML = `<span class="grand">Théorème de Babinet: ${b.nom}</span><br>hors de la direction du faisceau incident, deux écrans complémentaires donnent la <b>même figure</b>` + (P.bab === "fil" ? `<br>distance entre deux zéros: i = <span class="v">${fr(i, 2)} mm</span>, donc a = λf'/i = <span class="v">${P.babA} µm</span>` : "");
+  const hb = C.basHud(), W = C.W, H = C.H - basVisite(), emp = W < 620;
+  if (emp) { const s = Math.min((W - 24) / 2, (H - hb - 66) / 3.3); for (let k = 0; k < 2; k++) { const x = W / 2 + (k ? 4 : -s - 4); cadre(M2.m[k], x, hb + 20, s, s, b.noms[k]); cadre(M2.f[k].img, x, hb + 28 + s, s, s, null); } const y = hb + 52 + 2 * s, s3 = Math.min(H - y - 6, W - 16); if (s3 > 60) raccord((W - s3) / 2, y, s3, b); return; }
+  const h = H - hb - 34, s = Math.min((h - 32) / 2, W * 0.235), s3 = Math.min(h - 2, W - 2 * s - 70), x0 = Math.max(14, (W - 2 * s - s3 - 42) / 2), y = hb + 26;
+  for (let k = 0; k < 2; k++) { const yk = y + k * (s + 30); cadre(M2.m[k], x0, yk, s, s, (k ? "2. " : "1. ") + b.noms[k]); cadre(M2.f[k].img, x0 + s + 12, yk, s, s, "sa figure de diffraction", { lueur: teinte(0.4) }); }
+  raccord(x0 + 2 * s + 34, y, s3, b);
+}
+function raccord(x, y, s, b) {
+  cadre(M2.f[2].img, x, y, s, s, "Les deux moitiés mises bout à bout", { lueur: teinte(0.4) });
+  ctx.strokeStyle = "rgba(255,230,0,0.6)"; ctx.setLineDash([6, 6]); ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(x, y + s / 2); ctx.lineTo(x + s, y + s / 2); ctx.stroke(); ctx.setLineDash([]);
+  ctx.save(); ctx.shadowColor = "#000"; ctx.shadowBlur = 6; etiq("en haut: " + b.noms[0], x + 10, y + 20, "#ffe600", "left", "12px"); etiq("en bas: " + b.noms[1], x + 10, y + s - 12, "#ffe600", "left", "12px"); ctx.restore();
+}
+
+// ================================================================ vue 3 : filtrage optique et strioscopie (montage 4f)
+const coulMono = () => { if (P.source === "blanc") return [1, 0.97, 0.92]; let c = rvb(LREF).map(v => Math.max(0, v)); const m = Math.max(...c); return c.map(v => 0.92 * v / m + 0.04); };
+function enTableau(n, f, inverse) { const c = document.createElement("canvas"); c.width = c.height = n; const g = c.getContext("2d", { willReadFrequently: true }); f(g, n); const d = g.getImageData(0, 0, n, n).data, t = new Float32Array(n * n); for (let i = 0; i < t.length; i++) t[i] = d[4 * i] / 255; return t; }
+function empreinte() {      // crêtes obtenues en filtrant un bruit par des filtres de Gabor orientés selon le champ d'orientation d'une empreinte en boucle
+  const m = 256, r = alea(4242), NO = 36, K = 6, ker = [];
+  for (let o = 0; o < NO; o++) { const a = o * PI / NO, k = new Float32Array((2 * K + 1) ** 2); let s = 0; for (let y = -K, q = 0; y <= K; y++) for (let x = -K; x <= K; x++, q++) { k[q] = Math.exp(-(x * x + y * y) / 14) * Math.cos(2 * PI / 6.2 * (x * Math.cos(a) + y * Math.sin(a))); s += k[q]; } s /= k.length; for (let q = 0; q < k.length; q++) k[q] -= s; ker.push(k); }
+  const ori = new Uint8Array(m * m);
+  for (let j = 0; j < m; j++) for (let i = 0; i < m; i++) { const th = 0.5 * (Math.atan2(j - 118, i - 122) - Math.atan2(j - 235, i - 40)) , n = th + PI / 2 + 0.9 + 0.1 * Math.sin(i / 31 + j / 43); ori[j * m + i] = ((Math.round(n / PI * NO) % NO) + NO) % NO; }
+  let A = new Float32Array(m * m), B = new Float32Array(m * m); for (let i = 0; i < A.length; i++) A[i] = r() * 2 - 1;
+  for (let it = 0; it < 7; it++) { for (let j = K; j < m - K; j++) for (let i = K; i < m - K; i++) { const k = ker[ori[j * m + i]]; let s = 0; for (let y = -K, q = 0; y <= K; y++) { const o = (j + y) * m + i - K; for (let x = 0; x <= 2 * K; x++, q++) s += k[q] * A[o + x]; } B[j * m + i] = Math.tanh(s * (it < 2 ? 1.2 : 0.35)); } const t = A; A = B; B = t; }
+  const c = document.createElement("canvas"); c.width = c.height = m; const g = c.getContext("2d"), im = g.createImageData(m, m);
+  const taches = []; for (let k = 0; k < 26; k++) taches.push([40 + 176 * r(), 30 + 200 * r(), 4 + 9 * r()]);
+  for (let j = 0, q = 0; j < m; j++) for (let i = 0; i < m; i++, q++) { const e = Math.hypot((i - 128) / 88, (j - 130) / 112) + 0.05 * Math.sin(i / 9) * Math.sin(j / 13); let v = lisse(0.05, 0.6, A[q] + 0.1) * (1 - lisse(0.82, 1.02, e)); for (const [x, y, s] of taches) v *= 1 - 0.65 * Math.exp(-((i - x) ** 2 + (j - y) ** 2) / (s * s)); im.data[4 * q] = im.data[4 * q + 1] = im.data[4 * q + 2] = 255 * v; im.data[4 * q + 3] = 255; }
+  g.putImageData(im, 0, 0); return c;
+}
+const LUM = { // objets : 1 = opaque (ou épais), 0 = transparent
+  grille: (g, n) => { g.fillStyle = "#000"; g.fillRect(0, 0, n, n); g.fillStyle = "#fff"; const p = n / 24; for (let k = -1; k < 26; k++) { g.fillRect(k * p, 0, p * 0.3, n); g.fillRect(0, k * p, n, p * 0.3); } },
+  plume: (g, n) => {
+    g.fillStyle = "#000"; g.fillRect(0, 0, n, n); g.save(); g.scale(n / 512, n / 512); g.lineCap = "round"; const r = alea(77), ax = t => [150 + 225 * t + 26 * Math.sin(2.4 * t), 462 - 400 * t + 42 * t * t];
+    for (const s of [-1, 1]) for (let k = 0; k < 330; k++) { const t = 0.17 + 0.83 * k / 330, [x, y] = ax(t), [x2, y2] = ax(t + 0.01), an = Math.atan2(y2 - y, x2 - x), l = (s < 0 ? 84 : 118) * Math.pow(Math.sin(PI * Math.min(1, (t - 0.12) / 0.92) ** 0.8), 0.6) * (0.95 + 0.07 * r()), trou = (s > 0 && Math.abs(t - 0.44) < 0.018) || (s < 0 && Math.abs(t - 0.66) < 0.014), b = an + s * (trou ? 0.95 : 0.62 - 0.1 * t);
+      const xe = x + l * Math.cos(b), ye = y + l * Math.sin(b); g.strokeStyle = `rgba(255,255,255,${0.42 + 0.3 * r()})`; g.lineWidth = 0.9; g.beginPath(); g.moveTo(x, y); g.quadraticCurveTo(x + 0.55 * l * Math.cos(b + s * 0.13), y + 0.55 * l * Math.sin(b + s * 0.13), xe, ye); g.stroke(); }
+    for (let k = 0; k < 46; k++) { const t = 0.09 + 0.12 * r(), [x, y] = ax(t), a = 2 * PI * r(), l = 16 + 26 * r(); g.strokeStyle = "rgba(255,255,255,0.4)"; g.lineWidth = 0.7; g.beginPath(); g.moveTo(x, y); g.quadraticCurveTo(x + l * 0.6 * Math.cos(a), y + l * 0.6 * Math.sin(a), x + l * Math.cos(a + 0.6), y + l * Math.sin(a + 0.6)); g.stroke(); }
+    g.strokeStyle = "#fff"; for (let k = 0; k < 60; k++) { g.lineWidth = 5 * (1 - k / 62) + 0.6; g.beginPath(); g.moveTo(...ax(k / 60)); g.lineTo(...ax((k + 1) / 60)); g.stroke(); } g.restore();
+  },
+  empreinte: (g, n) => { g.fillStyle = "#000"; g.fillRect(0, 0, n, n); g.imageSmoothingQuality = "high"; g.drawImage(empreinte(), n * 0.1, n * 0.08, n * 0.8, n * 0.84); },
+  lettres: (g, n) => { g.fillStyle = "#000"; g.fillRect(0, 0, n, n); g.fillStyle = "#fff"; g.textAlign = "center"; g.textBaseline = "middle"; g.font = `700 ${n * 0.3}px system-ui, sans-serif`; g.fillText("MP*", n / 2, n * 0.42); g.font = `600 ${n * 0.1}px system-ui, sans-serif`; g.fillText("Malherbe", n / 2, n * 0.65); },
+  trame: (g, n) => {
+    const c = document.createElement("canvas"); c.width = c.height = n; const q = c.getContext("2d", { willReadFrequently: true }); q.scale(n / 512, n / 512);
+    let d = q.createLinearGradient(0, 0, 0, 512); d.addColorStop(0, "#4a4a4a"); d.addColorStop(0.5, "#bdbdbd"); d.addColorStop(0.62, "#f2f2f2"); q.fillStyle = d; q.fillRect(0, 0, 512, 512);
+    q.fillStyle = "#fff"; q.beginPath(); q.arc(330, 190, 44, 0, 7); q.fill();
+    const mont = (y0, a, f, ph, col) => { q.fillStyle = col; q.beginPath(); q.moveTo(0, 512); for (let x = 0; x <= 512; x += 4) q.lineTo(x, y0 - a * (Math.abs(Math.sin(x * f + ph)) + 0.4 * Math.abs(Math.sin(x * f * 2.7 + ph * 2)) + 0.12 * Math.sin(x * f * 9))); q.lineTo(512, 512); q.fill(); };
+    mont(350, 95, 0.011, 0.6, "#8c8c8c"); mont(385, 70, 0.014, 2.1, "#5c5c5c"); d = q.createLinearGradient(0, 380, 0, 512); d.addColorStop(0, "#d8d8d8"); d.addColorStop(1, "#777"); q.fillStyle = d; q.fillRect(0, 385, 512, 130); q.fillStyle = "rgba(255,255,255,0.8)"; for (let k = 0; k < 12; k++) q.fillRect(330 - 30 + 8 * Math.sin(k * 2.1) - k, 392 + 9 * k, 60 + 2 * k, 3.5);
+    q.fillStyle = "#1c1c1c"; q.fillRect(112, 250, 13, 200); for (let k = 0; k < 6; k++) { const w = 30 + 15 * k, y = 175 + 38 * k; q.beginPath(); q.moveTo(118, y - 32); q.lineTo(118 + w, y + 34); q.lineTo(118 - w, y + 34); q.fill(); } q.beginPath(); q.ellipse(110, 505, 210, 62, 0, 0, 7); q.fill();
+    const s = q.getImageData(0, 0, n, n), D = s.data, p = 7.0 * n / 512, k = 2 * PI / p;
+    for (let j = 0, i = 0; j < n; j++) for (let x = 0; x < n; x++, i += 4) { const l = Math.pow(D[i] / 255, 1.2), e = 0.5 + 0.25 * (Math.cos(k * x) + Math.cos(k * j)), v = 255 * (1 - clamp((l - e) * 7 + 0.5, 0, 1)); D[i] = D[i + 1] = D[i + 2] = v; } g.putImageData(s, 0, 0);
+  },
+  dessin: (g, n) => { g.imageSmoothingQuality = "high"; g.drawImage(feuille, 0, 0, n, n); },
+};
+const OBJETS = { grille: "Une grille", plume: "Une plume", empreinte: "Une empreinte digitale sur du verre", bougie: "L'air chaud d'une bougie", trame: "Une photo tramée de journal", lettres: "Des lettres", dessin: "Mon dessin (vue 1)" };
+const FILTRES = { aucun: "Aucun filtre", passehaut: "Pastille au centre (strioscopie)", passebas: "Diaphragme (passe-bas)", fenteH: "Fente horizontale", fenteV: "Fente verticale", couteau: "Couteau de Foucault", phase: "Lame de phase (contraste de phase)", arc: "Filtre arc-en-ciel" };
+const M3 = { cache: {}, n: 512, amp: null, phi: null, Fr: null, Fi: null, salO: true, salF: true, cObj: document.createElement("canvas"), cF: null, cFil: document.createElement("canvas"), cIm: document.createElement("canvas"), gain: 1, t: 0, tCalc: 0, pic: 1 };
+const LOBJ = 10, FOC3 = 500;            // champ de 10 mm (100 mm pour la bougie), lentille de 500 mm
+const binMm = () => LREF * 1e-6 * FOC3 / LOBJ;   // une case du plan de Fourier, en mm
+function phaseBougie(n, t) {            // colonne d'air chaud : laminaire puis instable
+  const phi = M3.phi, amp = M3.amp, xf = 0.5, yf = 0.80, s = 1 / n;
+  for (let j = 0; j < n; j++) {
+    const y = (j + 0.5) * s, h = yf - y; let q = j * n;
+    const am = 0.055 * Math.pow(Math.max(0, h) / 0.7, 1.7), xc = xf + am * (Math.sin(13 * h - 5.2 * t) + 0.55 * Math.sin(24 * h - 8.7 * t + 1.3) + 0.35 * Math.sin(5 * h - 2.1 * t)), w = 0.034 + 0.05 * Math.max(0, h) + 0.012 * Math.max(0, h) * Math.sin(17 * h - 6.5 * t), mont = lisse(-0.05, 0.06, h), A = 9 * mont * (1 - 0.35 * Math.max(0, h));
+    const tb = lisse(0.3, 0.75, h);
+    for (let i = 0; i < n; i++, q++) {
+      const x = (i + 0.5) * s, d = (x - xc) / w, e = Math.exp(-d * d);
+      phi[q] = e < 1e-4 ? 0 : A * e * (1 + tb * 0.4 * Math.sin(38 * (x - xc) + 21 * h - 7 * t) + tb * 0.25 * Math.sin(-55 * (x - xc) + 34 * h - 11 * t));
+    }
+  }
+  if (!M3.bougieAmp) { M3.bougieAmp = enTableau(n, g => { g.fillStyle = "#fff"; g.fillRect(0, 0, n, n); g.fillStyle = "#000"; g.beginPath(); g.roundRect(n * 0.462, n * 0.862, n * 0.076, n * 0.2, 3); g.fill(); g.fillRect(n * 0.4965, n * 0.835, n * 0.007, n * 0.04); }); }
+  for (let j = 0, q = 0; j < n; j++) for (let i = 0; i < n; i++, q++) amp[q] = M3.bougieAmp[q] * fenetre(i, j, n);
+}
+const fenetre = (i, j, n) => 1 - lisse(0.36, 0.5, Math.hypot(i + 0.5 - n / 2, j + 0.5 - n / 2) / n);
+function objet3() {
+  const n = P.obj === "bougie" ? 256 : 512;
+  if (M3.n !== n || !M3.amp) { M3.n = n; M3.amp = new Float32Array(n * n); M3.phi = new Float32Array(n * n); M3.Fr = new Float32Array(n * n); M3.Fi = new Float32Array(n * n); }
+  if (P.obj === "bougie") phaseBougie(n, M3.t);
+  else {
+    if (P.obj === "dessin" || !M3.cache[P.obj]) M3.cache[P.obj] = enTableau(n, LUM[P.obj]);
+    const m = M3.cache[P.obj], A = M3.amp, F = M3.phi;
+    for (let j = 0, q = 0; j < n; j++) for (let i = 0; i < n; i++, q++) { const w = fenetre(i, j, n); if (P.phase) { A[q] = w; F[q] = 0.8 * m[q]; } else { A[q] = w * (1 - m[q]); F[q] = 0; } }
+  }
+  const { Fr, Fi, amp, phi } = M3;
+  for (let q = 0; q < n * n; q++) { Fr[q] = amp[q] * Math.cos(phi[q]); Fi[q] = amp[q] * Math.sin(phi[q]); }
+  // l'objet tel que le voit l'œil : |t|²
+  peindre(M3.cObj, n, q => amp[q] * amp[q], 1);
+  fft2(Fr, Fi, n, false);
+  // spectre affiché : cases centrales (±n/4)
+  const S = n / 2, lin = new Float32Array(S * S * 3), c = coulMono(); let mx = 0;
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const q = j * n + i, I = Fr[q] * Fr[q] + Fi[q] * Fi[q]; if (I > mx) mx = I; }
+  if (P.obj !== "bougie") M3.pic = mx; else M3.pic = Math.max(mx, M3.pic * 0.98);
+  for (let j = 0; j < S; j++) for (let i = 0; i < S; i++) { const q = ((j - S / 2 + n) % n) * n + (i - S / 2 + n) % n, I = (Fr[q] * Fr[q] + Fi[q] * Fi[q]) / M3.pic, o = (j * S + i) * 3; lin[o] = c[0] * I; lin[o + 1] = c[1] * I; lin[o + 2] = c[2] * I; }
+  M3.cF = rendre(lin, S, P.expoF, M3.cF, 0.9);
+}
+function peindre(c, n, f, g, trois) {
+  if (c.width !== n) c.width = c.height = n;
+  const x = c.getContext("2d"), im = x.createImageData(n, n), d = im.data, t = coulMono(), lum = v => v <= 0 ? 0 : Math.pow(v, 0.55);
+  for (let q = 0, p = 0; q < n * n; q++, p += 4) {
+    d[p + 3] = 255;
+    if (trois) { d[p] = 255 * lum(f[0][q] / g); d[p + 1] = 255 * lum(f[1][q] / g); d[p + 2] = 255 * lum(f[2][q] / g); continue; }
+    const v = f(q) / g, y = Math.min(1, lum(v)), w = clamp((v - 0.55) / 0.9, 0, 0.75);
+    d[p] = 255 * (y * t[0] * (1 - w) + w); d[p + 1] = 255 * (y * t[1] * (1 - w) + w); d[p + 2] = 255 * (y * t[2] * (1 - w) + w);
+  }
+  x.putImageData(im, 0, 0);
+}
+const teinteHSV = (h) => { const f = k => { const q = (k + h * 6) % 6; return clamp(Math.min(q, 4 - q), 0, 1); }; return [f(5) === undefined ? 0 : 1 - f(5), 1 - f(3), 1 - f(1)]; };
+// transmittance du filtre en (x, y), en cases ; renvoie [amplitude réelle, amplitude imaginaire] ou, pour l'arc-en-ciel, trois amplitudes
+function transmet(x, y) {
+  x -= P.cx; y -= P.cy; const r = P.rf, ro = Math.hypot(x, y), b = u => clamp(u + 0.5, 0, 1);
+  switch (P.filtre) {
+    case "passebas": return [b(r - ro), 0];
+    case "passehaut": return [b(ro - r), 0];
+    case "fenteH": return [b(r - Math.abs(y)), 0];
+    case "fenteV": return [b(r - Math.abs(x)), 0];
+    case "couteau": { const a = P.angF * PI / 180; return [b(x * Math.cos(a) - y * Math.sin(a) - 0.6), 0]; }
+    case "phase": { const w = b(r - ro); return [1 - w, 0.45 * w]; }
+    default: return [1, 0];
+  }
+}
+function filtrer3() {
+  const n = M3.n, N2 = n * n, { Fr, Fi } = M3, arc = P.filtre === "arc", ims = [];
+  const f = arc ? 3 : 1, H = arc ? null : 1;
+  for (let c = 0; c < f; c++) {
+    const { re, im } = (M3["t" + c + n] = M3["t" + c + n] || { re: new Float32Array(N2), im: new Float32Array(N2) });
+    for (let j = 0, q = 0; j < n; j++) { const y = j < n / 2 ? j : j - n; for (let i = 0; i < n; i++, q++) { const x = i < n / 2 ? i : i - n; let hr, hi = 0;
+      if (arc) { const X = x - P.cx, Y = y - P.cy, ro = Math.hypot(X, Y); hr = clamp(ro - P.rf + 0.5, 0, 1); if (hr) hr *= Math.sqrt(teinteHSV((Math.atan2(Y, X) / (2 * PI) + 1) % 1)[c]); } else { const h = transmet(x, y); hr = h[0]; hi = h[1]; }
+      re[q] = Fr[q] * hr - Fi[q] * hi; im[q] = Fr[q] * hi + Fi[q] * hr; } }
+    fft2(re, im, n, true);
+    const I = (M3["i" + c + n] = M3["i" + c + n] || new Float32Array(N2)), k = 1 / (N2 * N2); for (let q = 0; q < N2; q++) I[q] = (re[q] * re[q] + im[q] * im[q]) * k; if (P.filtre !== "aucun") for (let j = 0, q = 0; j < n; j++) for (let i = 0; i < n; i++, q++) I[q] *= 1 - lisse(0.42, 0.47, Math.hypot(i + 0.5 - n / 2, j + 0.5 - n / 2) / n); ims.push(I);
+  }
+  let g = 1;
+  if (P.autoG) { const e = []; for (let j = n * 0.1 | 0; j < n * 0.9; j += 3) for (let i = n * 0.1 | 0; i < n * 0.9; i += 3) { const q = j * n + i; if (Math.hypot(i - n / 2, j - n / 2) > n * 0.36) continue; e.push(Math.max(ims[0][q], arc ? ims[1][q] : 0, arc ? ims[2][q] : 0)); } e.sort((a, b) => a - b); g = Math.max(1e-7, e[Math.floor(e.length * 0.985)]); if (P.obj === "bougie") g = M3.gl = (M3.gl || g) * 0.85 + 0.15 * g; else M3.gl = 0; }
+  if (!P.filtre || P.filtre === "aucun") g = 1;
+  M3.gain = 1 / g; peindre(M3.cIm, n, arc ? ims : q => ims[0][q], g, arc);
+  // dessin du filtre, posé sur le spectre
+  const S = 256, k = n / 2 / S, c = M3.cFil; if (c.width !== S) c.width = c.height = S; const x = c.getContext("2d"), im = x.createImageData(S, S), d = im.data;
+  if (P.filtre !== "aucun") for (let j = 0, p = 0; j < S; j++) for (let i = 0; i < S; i++, p += 4) { const X = (i + 0.5 - S / 2) * k, Y = (j + 0.5 - S / 2) * k;
+    if (arc) { const ro = Math.hypot(X - P.cx, Y - P.cy), t = teinteHSV((Math.atan2(Y - P.cy, X - P.cx) / (2 * PI) + 1) % 1), o = ro < P.rf; d[p] = o ? 14 : 255 * t[0]; d[p + 1] = o ? 10 : 255 * t[1]; d[p + 2] = o ? 26 : 255 * t[2]; d[p + 3] = o ? 235 : 105; }
+    else { const h = transmet(X, Y); if (P.filtre === "phase") { d[p] = 255; d[p + 1] = 230; d[p + 2] = 0; d[p + 3] = 130 * (1 - h[0]); } else { const ray = ((i + j) % 9) < 1.5; d[p] = ray ? 120 : 34; d[p + 1] = ray ? 40 : 22; d[p + 2] = ray ? 120 : 52; d[p + 3] = 205 * (1 - h[0]); } } }
+  x.putImageData(im, 0, 0);
+}
+function vueFiltrage(dt) {
+  spectre();
+  if (P.obj === "bougie" && C.lecture) { M3.t += dt * C.vitesse; M3.tCalc += dt; if (M3.tCalc > 0.045) { M3.tCalc = 0; M3.salO = true; } }
+  if (M3.salO) { objet3(); M3.salO = false; M3.salF = true; }
+  if (M3.salF) { filtrer3(); M3.salF = false; }
+  document.documentElement.style.setProperty("--hudl", "92%");
+  const ph = P.phase || P.obj === "bougie";
+  C.hud.innerHTML = `<span class="grand">${OBJETS[P.obj]}</span> · ${FILTRES[P.filtre].toLowerCase()}<br>` + (ph ? "objet <b>de phase</b>: transparent, il retarde l'onde sans l'absorber" : "objet <b>d'amplitude</b>: il absorbe une partie de la lumière") +
+    (["passehaut", "passebas", "fenteH", "fenteV", "phase", "arc"].includes(P.filtre) ? ` · ${P.filtre.startsWith("fente") ? "demi-largeur" : "rayon"} du filtre: <span class="v">${fr(P.rf * binMm(), 2)} mm</span>` : "") + (P.autoG && P.filtre !== "aucun" && M3.gain > 1.3 ? ` · image éclaircie ×<span class="v">${M3.gain < 10 ? fr(M3.gain, 1) : fr(M3.gain, 0)}</span>` : "");
+  const hb = C.basHud(), W = C.W, H = C.H - basVisite(), h = H - hb, emp = W < 620;
+  const flamme = (x, y, s) => { if (P.obj !== "bougie") return; const fx = x + s / 2, fy = y + s * 0.815, v = 1 + 0.06 * Math.sin(M3.t * 23) + 0.05 * Math.sin(M3.t * 37); ctx.save(); ctx.globalCompositeOperation = "lighter"; C.halo(fx, fy, s * 0.13, "rgba(255,150,40,0.5)", 0.7); ctx.translate(fx, fy + s * 0.025); ctx.scale(1, v); const g = ctx.createLinearGradient(0, 0, 0, -s * 0.1); g.addColorStop(0, "rgba(90,130,255,0.8)"); g.addColorStop(0.3, "rgba(255,190,70,1)"); g.addColorStop(1, "rgba(255,240,180,0.9)"); ctx.fillStyle = g; ctx.beginPath(); ctx.moveTo(0, -s * 0.1); ctx.bezierCurveTo(s * 0.028, -s * 0.05, s * 0.022, 0, 0, 0); ctx.bezierCurveTo(-s * 0.022, 0, -s * 0.028, -s * 0.05, 0, -s * 0.1); ctx.fill(); ctx.restore(); };
+  const fourier = (x, y, s, t) => { cadre(M3.cF, x, y, s, s, t, { lueur: teinte(0.4) }); if (P.filtre !== "aucun") { ctx.drawImage(M3.cFil, x, y, s, s); const u = s / (M3.n / 2), X = x + s / 2 + P.cx * u, Y = y + s / 2 + P.cy * u; ctx.strokeStyle = "#ffe600"; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.moveTo(X - 6, Y); ctx.lineTo(X + 6, Y); ctx.moveTo(X, Y - 6); ctx.lineTo(X, Y + 6); ctx.stroke(); } zones.fourier = [x, y, s, s]; const e = rond(M3.n / 2 * binMm() * 0.4); echelle(x + 10, y + s - 10, e / (M3.n / 2 * binMm()) * s, fr(e, 1) + " mm"); };
+  if (emp) { const s = Math.min(W - 16, (h - 50) * 0.6), s2 = Math.min((W - 24) / 2, h - s - 56); const x = (W - s) / 2; cadre(M3.cIm, x, hb + 20, s, s, "Image filtrée", { lueur: teinte(0.4) }); flamme(x, hb + 20, s); const y2 = hb + s + 44; cadre(M3.cObj, W / 2 - s2 - 4, y2, s2, s2, "Objet"); flamme(W / 2 - s2 - 4, y2, s2); fourier(W / 2 + 4, y2, s2, "Plan de Fourier"); return; }
+  // banc en haut, trois plans vus de face en bas
+  const avecBanc = P.banc3 !== false && h > 430, s = Math.min((W - 60) / 3, avecBanc ? h * 0.62 - 30 : h - 46), hB = avecBanc ? h - s - 44 : 0;
+  if (avecBanc) {
+    const y = hb + hB * 0.52, r = Math.min(hB * 0.33, W * 0.072), X = u => 70 + u * (W - 150); 
+    faisceau(X(0), y, 1, X(0.13), y, r, 0.16); faisceau(X(0.13), y, r, X(0.27), y, r, 0.12); boitier(X(0), y, 14); lentille(X(0.13), y, r * 1.1); planche(X(0.27), y, r * 2.1, r * 2.1, M3.cObj); faisceau(X(0.27), y, r * 0.9, X(0.41), y, r * 0.9, 0.1); lentille(X(0.41), y, r * 1.1, "L₁");
+    faisceau(X(0.41), y, r * 0.9, X(0.57), y, 2, 0.13); planche(X(0.57), y, r * 2.1, r * 2.1, M3.cF, { sur: P.filtre !== "aucun" ? M3.cFil : null, alpha: 0.95 });
+    const af = P.filtre === "passehaut" || P.filtre === "couteau" || P.filtre === "arc" ? 0.035 : 0.12; faisceau(X(0.57), y, 2, X(0.73), y, r * 0.9, af); lentille(X(0.73), y, r * 1.1, "L₂"); faisceau(X(0.73), y, r * 0.9, X(0.9), y, r * 0.9, af); planche(X(0.92), y, r * 2.5, r * 2.5, M3.cIm);
+    for (const [u, t] of [[0.27, "objet"], [0.57, "plan de Fourier + filtre"], [0.92, "image"]]) etiq(t, X(u), y + r + 38 > hb + hB - 4 ? hb + hB - 4 : y + r + 38, "#ff8cf0", "center", "12px");
+  }
+  const y = H - s - 10, g = (W - 3 * s) / 4;
+  cadre(M3.cObj, g, y, s, s, ph ? "L'objet, tel que l'œil le voit" : "L'objet"); flamme(g, y, s); fourier(2 * g + s, y, s, "Plan de Fourier (glisser le filtre)"); cadre(M3.cIm, 3 * g + 2 * s, y, s, s, "L'image", { lueur: teinte(0.4) }); flamme(3 * g + 2 * s, y, s);
+}
+const EXPLF = {
+  aucun: "La lentille L₁ étale dans son plan focal la figure de diffraction de l'objet: c'est le <b>plan de Fourier</b>. Au centre, la lumière non déviée; plus loin du centre, les détails de plus en plus fins. La lentille L₂ recompose l'image.",
+  passehaut: "La pastille arrête la lumière directe et ne laisse passer que la lumière <b>diffractée</b>: les contours et les détails brillent sur fond noir. C'est la <b>strioscopie</b>, ou méthode du fond noir.",
+  passebas: "Le diaphragme arrête la lumière loin du centre, celle des détails fins: l'image devient <b>floue</b> et perd ses petites structures. Une pupille de taille finie limite donc toujours la finesse d'une image.",
+  fenteH: "Seules passent les taches alignées sur l'horizontale: elles portent les variations selon x. Les fils <b>horizontaux</b> de la grille disparaissent, les fils verticaux restent. C'est l'expérience d'Abbe.",
+  fenteV: "Seules passent les taches alignées sur la verticale: elles portent les variations selon y. Les fils <b>verticaux</b> de la grille disparaissent, les fils horizontaux restent.",
+  couteau: "Le couteau coupe la moitié du plan de Fourier. L'image prend un aspect de <b>relief éclairé de côté</b>: la luminosité dépend du signe de la pente de l'épaisseur optique.",
+  phase: "Une petite lame, au centre, retarde la lumière directe d'un quart de longueur d'onde et l'atténue. Elle interfère alors avec la lumière diffractée: les <b>différences de phase deviennent des différences d'éclairement</b>. Frits Zernike, prix Nobel 1953.",
+  arc: "Chaque direction de déviation de la lumière traverse une zone de couleur différente (il faut alors une source blanche): la <b>couleur</b> indique la direction du gradient d'indice, le noir l'absence de déviation.",
+};
+
+// ================================================================ vue 4 : couronne lunaire (nuage de gouttelettes)
+const M4 = { cle: "", rad: null, nuages: null, fond: null, mers: null, cour: document.createElement("canvas"), t: 0 };
+const RLUNE = 0.26 * PI / 180, CHAMPL = 5.2 * PI / 180;       // rayon apparent de la Lune, demi-hauteur du champ (rad)
+function couronne() {      // éclairement diffracté en fonction de l'angle, moyenné sur les diamètres puis sur le disque lunaire
+  const N = 520, tm = CHAMPL * 2, R = new Float32Array(N * 3), brut = new Float32Array(N * 3), sp = SOURCES.blanc.raies.map(([l]) => [l * 1e-3, rvb(l)]), som = [0, 0, 0]; for (const [, c] of sp) for (let k = 0; k < 3; k++) som[k] += c[k];
+  const D = []; for (let k = -4; k <= 4; k++) D.push([P.gout * Math.max(0.15, 1 + P.gdisp * k * 0.6), Math.exp(-0.18 * k * k)]);
+  for (let i = 0; i < N; i++) { const th = Math.sin(i / N * tm); for (const [d, w] of D) for (const [l, c] of sp) { const I = w * Math.pow(d / P.gout, 4) * airy(PI * d * th / l) * (0.55 / l) ** 2; for (let k = 0; k < 3; k++) brut[3 * i + k] += I * c[k] / som[k]; } }
+  const lu = (k, t) => { const x = Math.min(N - 1.01, Math.abs(t) / tm * N), a = x | 0, f = x - a; return brut[3 * a + k] * (1 - f) + brut[3 * a + 3 + k] * f; };
+  const pts = []; for (let a = 0; a < 5; a++) for (let b = 0; b < 12; b++) { const r = Math.sqrt((a + 0.5) / 5) * RLUNE, q = b / 12 * 2 * PI; pts.push([r * Math.cos(q), r * Math.sin(q)]); }
+  let mx = 0; for (let i = 0; i < N; i++) { const t = i / N * tm; for (const [x, y] of pts) { const r = Math.hypot(t - x, y); for (let k = 0; k < 3; k++) R[3 * i + k] += Math.max(0, lu(k, r)); } mx = Math.max(mx, R[3 * i], R[3 * i + 1], R[3 * i + 2]); }
+  for (let i = 0; i < R.length; i++) R[i] /= mx; return R;
+}
+function bruitFractal(n, g) { const r = alea(g), out = new Float32Array(n * n); let amp = 1, tot = 0; for (let o = 4; o <= 128; o *= 2) { const v = new Float32Array(o * o); for (let i = 0; i < v.length; i++) v[i] = r(); tot += amp; for (let j = 0; j < n; j++) { const y = j / n * o, a = y | 0, f = y - a, fy = f * f * (3 - 2 * f), a1 = (a + 1) % o; for (let i = 0; i < n; i++) { const x = i / n * o, b = x | 0, e = x - b, fx = e * e * (3 - 2 * e), b1 = (b + 1) % o; out[j * n + i] += amp * ((v[a * o + b] * (1 - fx) + v[a * o + b1] * fx) * (1 - fy) + (v[a1 * o + b] * (1 - fx) + v[a1 * o + b1] * fx) * fy); } } amp *= 0.55; } for (let i = 0; i < out.length; i++) out[i] /= tot; return out; }
+function preparer4() {
+  const n = 512, b = bruitFractal(n, 5), c = document.createElement("canvas"); c.width = c.height = n; const g = c.getContext("2d"), im = g.createImageData(n, n);
+  for (let q = 0; q < n * n; q++) { const v = lisse(0.3, 0.68, b[q]); im.data[4 * q] = im.data[4 * q + 1] = im.data[4 * q + 2] = 0; im.data[4 * q + 3] = 235 * (1 - v); } g.putImageData(im, 0, 0); M4.nuages = c;
+  const L = document.createElement("canvas"); L.width = L.height = 200; const l = L.getContext("2d"), d = l.createRadialGradient(100, 100, 10, 100, 100, 99); d.addColorStop(0, "#fffdf4"); d.addColorStop(0.9, "#f4eede"); d.addColorStop(1, "#d8d0bd"); l.fillStyle = d; l.beginPath(); l.arc(100, 100, 98, 0, 7); l.fill(); l.globalCompositeOperation = "source-atop"; l.filter = "blur(5px)"; l.fillStyle = "rgba(120,118,125,0.42)"; for (const [x, y, r] of [[62, 62, 24], [100, 52, 17], [124, 68, 16], [138, 92, 17], [50, 102, 26], [66, 138, 16], [160, 78, 9], [92, 80, 11]]) { l.beginPath(); l.arc(x, y, r, 0, 7); l.fill(); } M4.mers = L;
+}
+function paysage4(W, H) {
+  const c = document.createElement("canvas"); c.width = W; c.height = H; const g = c.getContext("2d"), r = alea(31);
+  for (let k = 0; k < 3; k++) { g.fillStyle = ["#0a1226", "#060b1a", "#02040a"][k]; g.beginPath(); g.moveTo(0, H); for (let x = 0; x <= W; x += 3) g.lineTo(x, H * (0.86 + 0.045 * k) - H * 0.05 * (Math.sin(x / W * (5 + 2 * k) + k * 2) + 0.4 * Math.sin(x / W * 17 + k))); g.lineTo(W, H); g.fill(); }
+  g.fillStyle = "#010207"; for (let k = 0; k < 46; k++) { const x = r() < 0.6 ? r() * W * 0.34 : W * (0.7 + 0.3 * r()), h = H * (0.09 + 0.16 * r()) * (1 - 0.5 * Math.abs(0.5 - Math.abs(x / W - 0.5) * 1.0)), y = H * 1.005; for (let e = 0; e < 9; e++) { const u = e / 9, w = h * 0.2 * (1 - u) + 1; g.beginPath(); g.moveTo(x, y - h * (u + 0.2)); g.lineTo(x + w, y - h * u); g.lineTo(x - w, y - h * u); g.fill(); } }
+  return c;
+}
+function vueCouronne(dt) {
+  if (!M4.nuages) preparer4();
+  if (C.lecture) M4.t += dt * C.vitesse;
+  const W = C.W, H = C.H, cx = W / 2, cy = H * 0.42, pr = H * 0.5 / CHAMPL, cle = [P.gout, P.gdisp, W | 0, H | 0].join();
+  if (cle !== M4.cle) {
+    M4.cle = cle; const R = couronne(); M4.rad = R; M4.fond = paysage4(Math.max(2, W | 0), Math.max(2, H | 0));
+    const S = 620, rm = CHAMPL * 1.9, c = M4.cour; c.width = c.height = S; const g = c.getContext("2d"), im = g.createImageData(S, S), d = im.data, N = 520, tm = CHAMPL * 2, k = 330, nk = 1 / Math.asinh(k), rn = alea(3);
+    for (let j = 0, p = 0; j < S; j++) for (let i = 0; i < S; i++, p += 4) { const t = Math.hypot(i + 0.5 - S / 2, j + 0.5 - S / 2) / (S / 2) * rm, x = Math.min(N - 1.01, t / tm * N), a = x | 0, f = x - a, c3 = [0, 1, 2].map(q => R[3 * a + q] * (1 - f) + R[3 * a + 3 + q] * f), m = Math.max(...c3, 1e-9), moy = (c3[0] + c3[1] + c3[2]) / 3, bord = 1 - lisse(rm * 0.8, rm, t), y = Math.asinh(k * m) * nk * bord * 0.85, z = rn() * 1.6 - 0.8; for (let q = 0; q < 3; q++) d[p + q] = 255 * y * clamp((moy + (c3[q] - moy) * 1.35) / m, 0, 1) + z; d[p + 3] = 255; }
+    g.putImageData(im, 0, 0); M4.S = 2 * rm;
+  }
+  const g = ctx.createLinearGradient(0, 0, 0, H); g.addColorStop(0, "#01030c"); g.addColorStop(0.75, "#0a1530"); g.addColorStop(1, "#142244"); ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  const r = alea(9); for (let k = 0; k < 170; k++) { const x = r() * W, y = r() * H * 0.85, a = r(); if (Math.hypot(x - cx, y - cy) < H * 0.3) continue; ctx.fillStyle = `rgba(230,238,255,${(0.15 + 0.6 * a * a) * (1 - 0.75 * P.brume)})`; ctx.fillRect(x, y, 1 + a, 1 + a); }
+  // la couronne n'existe que là où il y a des gouttelettes : elle est modulée par le nuage qui passe
+  const s = M4.S * pr, off = M4.off || (M4.off = document.createElement("canvas")); if (off.width !== 620) off.width = off.height = 620; const o = off.getContext("2d");
+  o.globalCompositeOperation = "source-over"; o.drawImage(M4.cour, 0, 0);
+  const v = (M4.t * 9) % 1024, e = 1024; o.globalAlpha = P.brume; for (let i = 0; i < 2; i++) o.drawImage(M4.nuages, v - e * i, -200, e, e); o.globalAlpha = 1;
+  ctx.globalCompositeOperation = "lighter"; ctx.imageSmoothingQuality = "high"; ctx.drawImage(off, cx - s / 2, cy - s / 2, s, s); ctx.globalCompositeOperation = "source-over";
+  const rl = RLUNE * pr; ctx.globalCompositeOperation = "lighter"; C.halo(cx, cy, rl * 2.6, "rgba(255,252,240,0.95)", 0.6); ctx.globalCompositeOperation = "source-over"; ctx.drawImage(M4.mers, cx - rl, cy - rl, 2 * rl, 2 * rl);
+  ctx.drawImage(M4.fond, 0, 0, W, H);
+  if (P.cercle) { const t = 1.22 * 0.57 / P.gout, R = t * pr; ctx.strokeStyle = "#ffe600"; ctx.lineWidth = 1.5; ctx.setLineDash([7, 6]); ctx.beginPath(); ctx.arc(cx, cy, R, 0, 2 * PI); ctx.stroke(); ctx.setLineDash([]); ctx.save(); ctx.shadowColor = "#000"; ctx.shadowBlur = 6; etiq("sin θ = 1,22 λ/D", cx + R * 0.72 + 8, cy - R * 0.72, "#ffe600"); ctx.restore(); }
+  document.documentElement.style.setProperty("--hudl", "60%");
+  C.hud.innerHTML = `<span class="grand">La couronne de la Lune à travers un nuage</span><br>gouttelettes de diamètre D = <span class="v">${fr(P.gout, 0)} µm</span>: premier anneau vers <span class="v">${fr(1.22 * 0.57 / P.gout * 180 / PI, 1)}°</span> de la Lune (rayon de la Lune: 0,26°)`;
+}
+
+// ================================================================ vue 5 : pouvoir de résolution
+const PUP = {
+  cercle: { nom: "Pupille circulaire", t: (g, D) => { g.beginPath(); g.arc(0, 0, D / 2, 0, 7); g.fill(); } },
+  obstr: { nom: "Télescope à miroir secondaire (Hubble)", t: (g, D) => { g.beginPath(); g.arc(0, 0, D / 2, 0, 7); g.arc(0, 0, D * 0.165, 0, 7, true); g.fill(); g.fillStyle = "#000"; g.save(); g.rotate(PI / 4); g.fillRect(-D / 2, -D * 0.011, D, D * 0.022); g.fillRect(-D * 0.011, -D / 2, D * 0.022, D); g.restore(); g.fillStyle = "#fff"; } },
+  jwst: { nom: "James-Webb (18 miroirs hexagonaux)", t: (g, D) => { const p = D / 5.05, R = p / Math.sqrt(3) * 0.985; for (let q = -2; q <= 2; q++) for (let r = -2; r <= 2; r++) { if (Math.abs(q + r) > 2 || (q === 0 && r === 0)) continue; poly_(g, 1.5 * p / Math.sqrt(3) * q, p * (r + q / 2), R, 6, 0); } g.fillStyle = "#000"; const e = D * 0.02; g.fillRect(-e / 2, -D, e, D); for (const s of [-1, 1]) { g.save(); g.rotate(s * PI / 6); g.fillRect(-e / 2, 0, e, D); g.restore(); } g.fillStyle = "#fff"; } },
+  apod: { nom: "Pupille apodisée (bords estompés)", t: (g, D) => { const d = g.createRadialGradient(0, 0, 0, 0, 0, D / 2); for (let k = 0; k <= 20; k++) { const u = k / 20, v = Math.round(255 * Math.pow(1 - u * u, 1.6)); d.addColorStop(u, `rgb(${v},${v},${v})`); } g.fillStyle = d; g.beginPath(); g.arc(0, 0, D / 2, 0, 7); g.fill(); g.fillStyle = "#fff"; } },
+  carre: { nom: "Pupille carrée", t: (g, D) => g.fillRect(-D / 2, -D / 2, D, D) },
+};
+const M5 = { pow: {}, sale: true, fig: null, psf: null, clePsf: "", ciel: null };
+const LP = 8000, unite5 = 550e-6 * FOC;       // pupille de 1 mm dans une fenêtre de 8 mm ; unité : λ/D à 550 nm (mm)
+const pow5 = () => M5.pow[P.pup] || (M5.pow[P.pup] = densite(1024, LP, g => PUP[P.pup].t(g, 1000)));
+function calcul5() {
+  const S = 420, F = 6 * unite5, kl = LREF / 550, l1 = figure(pow5(), 1024, LP, S, F), d = P.sep * 1.22 * kl * unite5 / 2 / F * S / 2, lin = new Float32Array(l1.length), de = Math.round(d);
+  const A = new Float32Array(l1.length), B = new Float32Array(l1.length);
+  for (let j = 0; j < S; j++) for (let i = 0; i < S; i++) for (let c = 0; c < 3; c++) { const q = (j * S + i) * 3 + c, a = i + de, b = i - de; A[q] = a < S ? l1[(j * S + a) * 3 + c] : 0; B[q] = b >= 0 ? P.ratio * l1[(j * S + b) * 3 + c] : 0; lin[q] = A[q] + B[q]; }
+  let pic = 0; for (const v of lin) if (v > pic) pic = v; for (let q = 0; q < lin.length; q++) { lin[q] /= pic; A[q] /= pic; B[q] /= pic; }
+  const lg = (S >> 1) * S * 3, prof = X => u => { const i = clamp(((u + 1) / 2 * S) | 0, 0, S - 1), q = lg + 3 * i; return Math.max(X[q], X[q + 1], X[q + 2]); };
+  M5.fig = { lin, S, F, expo: P.expoR, img: rendre(lin, S, P.expoR, M5.fig && M5.fig.img), env: [prof(A), prof(B)] };
+  let c0 = lg + 3 * (S >> 1), mm = 0; for (let i = 0; i < S; i++) mm = Math.max(mm, lin[lg + 3 * i], lin[lg + 3 * i + 1], lin[lg + 3 * i + 2]); M5.creux = Math.max(lin[c0], lin[c0 + 1], lin[c0 + 2]) / mm;
+  if (!M5.pup) M5.pup = document.createElement("canvas"); M5.pup.width = M5.pup.height = 400; tracerMotif(M5.pup.getContext("2d"), 400, 1150, g => PUP[P.pup].t(g, 1000));
+}
+function champEtoiles(W, H) {
+  const cle = P.pup + (W | 0) + "x" + (H | 0); if (M5.clePsf === cle) return M5.ciel; M5.clePsf = cle;
+  const sv = [P.source, SPECcle]; P.source = "blanc"; spectre(); const S = 480, F = 27 * unite5, lin = figure(pow5(), 1024, LP, S, F); P.source = sv[0]; spectre();
+  const psf = {}; const teintes = [[1, 0.72, 0.5], [1, 0.95, 0.88], [0.68, 0.82, 1]];
+  teintes.forEach((t, k) => { [0.5, 1.0, 1.6, 2.3].forEach((e, m) => { const l = new Float32Array(lin.length), a = Math.pow(10, e); for (let q = 0; q < l.length; q += 3) { const i = (q / 3) % S, j = (q / 3 / S) | 0, b = 1 - lisse(0.75, 1, Math.hypot(i - S / 2, j - S / 2) / (S / 2)); for (let c = 0; c < 3; c++) l[q + c] = Math.min(1, lin[q + c] * a * t[c] * b * b); } psf[k + "_" + m] = rendre(l, S, 0.6, null, 1); }); });
+  const c = document.createElement("canvas"); c.width = Math.max(2, W * C.dpr | 0); c.height = Math.max(2, H * C.dpr | 0); const g = c.getContext("2d"); g.scale(C.dpr, C.dpr); g.fillStyle = "#03030a"; g.fillRect(0, 0, W, H);
+  const n = 320, b = bruitFractal(n, 21), b2 = bruitFractal(n, 99), nb = document.createElement("canvas"); nb.width = nb.height = n; const ng = nb.getContext("2d"), im = ng.createImageData(n, n); for (let q = 0; q < n * n; q++) { const y = (q / n | 0) / n, v = lisse(0.42, 0.75, b[q] + 0.25 * (y - 0.45)), w = lisse(0.4, 0.72, b2[q]); im.data[4 * q] = 190 * v * (0.45 + 0.55 * w); im.data[4 * q + 1] = 95 * v * w + 26 * w; im.data[4 * q + 2] = 60 * v * (1 - w) + 88 * w * (1 - v); im.data[4 * q + 3] = 255; } ng.putImageData(im, 0, 0); g.globalCompositeOperation = "lighter"; g.globalAlpha = 0.75; g.imageSmoothingQuality = "high"; g.drawImage(nb, 0, 0, W, H); g.globalAlpha = 1;
+  const r = alea(52), T = Math.min(W, H); for (let k = 0; k < 330; k++) { const u = r(), m = k < 3 ? 3 : k < 12 ? 2 : k < 60 ? 1 : 0, s = T * [0.07, 0.17, 0.4, 0.9][m] * (0.8 + 0.4 * r()), x = r() * W, y = r() * H; g.drawImage(psf[(u < 0.3 ? 0 : u < 0.7 ? 1 : 2) + "_" + m], x - s / 2, y - s / 2, s, s); }
+  return (M5.ciel = c);
+}
+function vueResolution() {
+  spectre(); if (M5.sale) { M5.sale = false; calcul5(); }
+  const W = C.W, et = W < 620; document.documentElement.style.setProperty("--hudl", "92%");
+  C.hud.innerHTML = `<span class="grand">${PUP[P.pup].nom}</span><br>` + (P.ciel ? "un champ d'étoiles vu avec cette pupille: chaque étoile dessine la figure de diffraction de l'instrument" : `deux étoiles séparées de <span class="v">${fr(P.sep, 2)}</span> × 1,22 λ/D · ` + (P.ratio < 0.99 ? `rapport des éclats: ${fr(P.ratio, 3)}` : `creux central: <span class="v">${fr(100 * M5.creux, 0)} %</span> du maximum · ${M5.creux > 0.96 ? "étoiles <b>confondues</b>" : M5.creux > 0.8 ? "<b>à peine</b> séparées" : "étoiles <b>séparées</b>"}`));
+  const hb = C.basHud(), H = C.H - basVisite(), h = H - hb;
+  if (P.ciel) { ctx.drawImage(champEtoiles(W, C.H), 0, 0, W, C.H); const s = Math.min(150, W * 0.28); cadre(M5.pup, W - s - 16, et ? hb + 22 : 30, s, s, "La pupille"); return; }
+  if (et) { const s = Math.min(W - 16, h * 0.58), x = (W - s) / 2; cadre(M5.fig.img, x, hb + 20, s, s, "Image des deux étoiles"); const y = hb + s + 44, s2 = Math.min(H - y - 8, W * 0.36); if (s2 > 40) { cadre(M5.pup, 8, y, s2, s2, "Pupille"); profil(M5.fig, s2 + 18, y, W - s2 - 26, Math.min(s2, H - y - 34), "Profil", { env: M5.fig.env }); } return; }
+  const s = Math.min(h - 38, W * 0.55), x = W - s - 14, y = hb + 26, gw = x - 34, sp = Math.min(gw, (h - 70) * 0.52); cadre(M5.fig.img, x, y, s, s, "Image des deux étoiles", { lueur: teinte(0.4) }); echelle(x + 12, y + s - 12, s / 12, "λ/D (à 550 nm)".replace("λ/D (à 550 nm)", "λ/D"));
+  cadre(M5.pup, 14 + (gw - sp) / 2, y, sp, sp, "La pupille"); const yp = y + sp + 28; profil(M5.fig, 14, yp, gw, Math.max(40, H - yp - 28), "Profil (jaune: chaque étoile seule)", { env: M5.fig.env });
+}
+
+// ================================================================ vue 6 : de Fresnel à Fraunhofer
+const FOB = { disque: ["un disque opaque", "rayon"], trou: ["un trou circulaire", "rayon"], fente: ["une fente", "demi-largeur"], carre: ["un trou carré", "demi-côté"] };
+function fresnelCS(x) { const s = x < 0 ? -1 : 1; x = Math.abs(x); if (x < 1.6) { const t = PI / 2 * x * x; let c = 0, si = 0, a = x; for (let k = 0; k < 16; k++) { const e = a / (2 * k + 1) * 1; if (k % 2 === 0) c += (k % 4 === 0 ? 1 : -1) * e; else si += (k % 4 === 1 ? 1 : -1) * e; a *= t / (k + 1); } return [s * c, s * si]; }
+  const f = (1 + 0.926 * x) / (2 + 1.792 * x + 3.104 * x * x), g = 1 / (2 + 4.142 * x + 3.492 * x * x + 6.670 * x * x * x), p = PI / 2 * x * x, c = Math.cos(p), i = Math.sin(p); return [s * (0.5 + f * i - g * c), s * (0.5 - f * c - g * i)]; }
+// éclairement I(v), v = r/a, pour un nombre de Fresnel N = a²/(λz) ; onde incidente d'éclairement 1
+function iFente(v, N) { const k = Math.sqrt(2 * N), a = fresnelCS(k * (v + 1)), b = fresnelCS(k * (v - 1)); return ((a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2) / 2; }
+function iRond(v, N, disque) {
+  const M = Math.min(900, 2 * Math.ceil(14 + 5 * N * (v + 1))), h = 1 / M, k = 2 * PI * N * v; let re = 0, im = 0;
+  for (let i = 1; i <= M; i++) { const s = i * h, w = (i === M ? 1 : i % 2 ? 4 : 2) * s * J0(k * s), p = PI * N * s * s; re += w * Math.cos(p); im += w * Math.sin(p); }
+  re *= h / 3 * 2 * PI * N; im *= h / 3 * 2 * PI * N; if (!disque) return re * re + im * im;
+  const p = PI * N * v * v, c = Math.cos(p), s = Math.sin(p), ur = im * c + re * s, ui = im * s - re * c; return (1 - ur) ** 2 + ui * ui;       // U = −i e^{iπNv²}(re + i im)
+}
+const eclair = (t, v, N) => t === "disque" ? iRond(v, N, true) : t === "trou" ? iRond(v, N, false) : iFente(v, N);
+const M6 = { cartes: {}, sale: true, fig: null, LZ0: -1.25, LZ1: 1.1, VM: 4 };
+function carte6(t) {
+  if (t === "carre") t = "fente"; if (M6.cartes[t]) return M6.cartes[t];
+  const W = 420, H = 150, I = new Float32Array(W * H); for (let i = 0; i < W; i++) { const N = Math.pow(10, -(M6.LZ0 + (i + 0.5) / W * (M6.LZ1 - M6.LZ0))); for (let j = 0; j < H; j++) I[j * W + i] = eclair(t, (j + 0.5) / H * M6.VM, N); }
+  return (M6.cartes[t] = { W, H, I });
+}
+function imageCarte(t) {
+  spectre(); const cle = t + coulMono().map(v => v.toFixed(2)); if (M6.cleIm === cle) return M6.imC; M6.cleIm = cle; const k = carte6(t), c = M6.imC || (M6.imC = document.createElement("canvas")); c.width = k.W; c.height = 2 * k.H; const g = c.getContext("2d"), im = g.createImageData(k.W, 2 * k.H), d = im.data, T = coulMono(), nz = t === "disque" ? 1.9 : 3;
+  for (let j = 0; j < 2 * k.H; j++) for (let i = 0; i < k.W; i++) { const v = Math.max(0, k.I[(j < k.H ? k.H - 1 - j : j - k.H) * k.W + i]) / nz, y = Math.min(1, Math.pow(v, 0.55)), w = clamp((v - 0.45) / 0.8, 0, 0.85), p = (j * k.W + i) * 4; for (let q = 0; q < 3; q++) d[p + q] = 255 * (y * T[q] * (1 - w) + w); d[p + 3] = 255; }
+  g.putImageData(im, 0, 0); return c;
+}
+function calcul6() {
+  const N0 = Math.pow(10, -P.logz), S = 400, VF = 1.7 + 1.9 / N0, sp = spectre(), lin = new Float32Array(S * S * 3), t = P.fob, rond_ = t === "disque" || t === "trou", nb = rond_ ? 420 : 200, pas = Math.max(1, Math.ceil(sp.length / 15)); let mx = 0; const poids = [0, 0, 0];
+  for (let l = 0; l < sp.length; l += pas) { const N = N0 * LREF * 1e-6 / sp[l][0], A = new Float32Array(nb + 2); for (let i = 0; i < nb + 2; i++) A[i] = eclair(t, rond_ ? i / nb * VF * 1.4143 : (i + 0.5) / nb * VF, N); for (let c = 0; c < 3; c++) poids[c] += sp[l][c + 1];
+    for (let j = 0; j < S / 2; j++) for (let i = 0; i < S / 2; i++) { let I; const x = (i + 0.5) / (S / 2), y = (j + 0.5) / (S / 2); if (rond_) { const r = Math.hypot(x, y) / 1.4143 * nb, a = r | 0, f = r - a; I = A[a] * (1 - f) + A[a + 1] * f; } else I = t === "carre" ? A[i] * A[j] : A[i]; const q = (j * S + i) * 3; for (let c = 0; c < 3; c++) lin[q + c] += I * sp[l][c + 1]; } }
+  // quadrant calculé en haut à gauche, puis symétries
+  const out = new Float32Array(S * S * 3), D = S / 2; for (let j = 0; j < S; j++) for (let i = 0; i < S; i++) { const a = i < D ? D - 1 - i : i - D, b = j < D ? D - 1 - j : j - D, q = (b * S + a) * 3, p = (j * S + i) * 3; for (let c = 0; c < 3; c++) { out[p + c] = lin[q + c]; } mx = Math.max(mx, out[p], out[p + 1], out[p + 2]); }
+  for (let q = 0; q < out.length; q++) out[q] /= mx; const e = N0 < 0.6 ? 1.2 : 0.2; M6.fig = { lin: out, S, F: VF, expo: e, img: rendre(out, S, e, M6.fig && M6.fig.img) }; M6.mx = mx; M6.N = N0;
+}
+let sens6 = 1;
+function vueFresnel(dt) {
+  if (P.anim && C.lecture) { P.logz += sens6 * dt * 0.22 * C.vitesse; if (P.logz > 1.08) { P.logz = 1.08; sens6 = -1; } if (P.logz < -1.2) { P.logz = -1.2; sens6 = 1; } cZ.fixer(P.logz); M6.sale = true; }
+  spectre(); if (M6.sale) { M6.sale = false; calcul6(); }
+  const N = M6.N, a = P.rayF, z = a * a / (LREF * 1e-6 * N) / 1000, f = FOB[P.fob]; document.documentElement.style.setProperty("--hudl", "92%");
+  C.hud.innerHTML = `<span class="grand">Derrière ${f[0]}: ${N > 1.5 ? "diffraction de Fresnel" : N > 0.25 ? "zone de transition" : "diffraction de Fraunhofer"}</span><br>${f[1]} a = <span class="v">${fr(a, 2)} mm</span> · écran à z = <span class="v">${z < 1 ? fr(z * 100, 1) + " cm" : fr(z, 2) + " m"}</span> · nombre de Fresnel a²/(λz) = <span class="v">${fr(N, 2)}</span>` + (P.fob === "disque" ? "<br>au centre de l'ombre: la <b>tache de Poisson</b>" : "");
+  const hb = C.basHud(), W = C.W, H = C.H - basVisite(), h = H - hb, emp = W < 620, im = imageCarte(P.fob);
+  const carte = (x, y, w, hh) => { cadre(im, x, y, w, hh, emp ? "Coupe: la lumière va vers la droite" : "Coupe du faisceau derrière l'écran: la lumière va vers la droite (distance z en échelle logarithmique)", { lueur: teinte(0.3) }); zones.carte = [x, y, w, hh];
+    const X = x + (P.logz - M6.LZ0) / (M6.LZ1 - M6.LZ0) * w, u = hh / 2 / M6.VM, m = y + hh / 2; ctx.strokeStyle = "#ffe600"; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(X, y); ctx.lineTo(X, y + hh); ctx.stroke(); C.halo(X, y + hh / 2, 10, "#ffe600", 0.9);
+    ctx.fillStyle = "#d8d0f0"; if (P.fob === "disque") ctx.fillRect(x - 5, m - u, 5, 2 * u); else { ctx.fillRect(x - 5, y, 5, hh / 2 - u); ctx.fillRect(x - 5, m + u, 5, hh / 2 - u); }
+    for (const n of [10, 1, 0.1]) { const q = x + (-Math.log10(n) - M6.LZ0) / (M6.LZ1 - M6.LZ0) * w; ctx.fillStyle = "#cfc8e8"; ctx.fillRect(q, y + hh, 1, 5); etiq("N = " + fr(n, n < 1 ? 1 : 0), q, y + hh + 18, "#cfc8e8", "center", "11.5px"); } };
+  const ombre = (x, y, s) => { const r = s / 2 / M6.fig.F, X = x + s / 2, Y = y + s / 2; ctx.save(); ctx.strokeStyle = "rgba(255,255,255,0.5)"; ctx.setLineDash([3, 5]); ctx.lineWidth = 1; ctx.beginPath(); if (P.fob === "fente") { ctx.moveTo(X - r, y); ctx.lineTo(X - r, y + s); ctx.moveTo(X + r, y); ctx.lineTo(X + r, y + s); } else if (P.fob === "carre") ctx.rect(X - r, Y - r, 2 * r, 2 * r); else ctx.arc(X, Y, r, 0, 7); ctx.stroke(); ctx.restore(); };
+  if (emp) { const hc = h * 0.3; carte(14, hb + 20, W - 24, hc); const y = hb + hc + 62, s = Math.min(W - 20, H - y - 8); if (s > 50) { cadre(M6.fig.img, (W - s) / 2, y, s, s, "Sur l'écran"); ombre((W - s) / 2, y, s); } return; }
+  const hc = Math.max(110, h * 0.4); carte(20, hb + 26, W - 36, hc); const y = hb + hc + 82, s = Math.min(H - y - 12, W * 0.45); if (s < 60) return;
+  cadre(M6.fig.img, 20, y, s, s, s < 380 ? "Sur l'écran" : "Ce que l'on voit sur l'écran (pointillés: ombre géométrique)", { lueur: teinte(0.4) }); ombre(20, y, s); const e = rond(M6.fig.F * a * 0.6); echelle(32, y + s - 12, e / (2 * M6.fig.F * a) * s, fr(e, e < 1 ? (e < 0.1 ? 2 : 1) : 0) + " mm"); profil(M6.fig, s + 44, y + (s < 330 ? 0 : 20), W - s - 60, Math.min(s, 300) - 6, null, { max: 1 }); etiq("Profil", s + 44, y - 7, "#ff8cf0");
+}
+
+// ================================================================ panneau
+const VUES = { motifs: vueMotifs, babinet: vueBabinet, filtrage: vueFiltrage, couronne: vueCouronne, resolution: vueResolution, fresnel: vueFresnel };
+function salir() { salir1(); salir2(); M3.salO = true; M5.sale = true; M6.sale = true; }
+function dessiner(dt) { ctx.setTransform(C.dpr, 0, 0, C.dpr, 0, 0); ctx.globalAlpha = 1; ctx.fillStyle = "#04030a"; ctx.fillRect(0, 0, C.W, C.H); zones = {}; VUES[P.vue](dt); }
+function pas(dt) { V.avancer(dt); }
+
+C.note(C.pan, "Une onde lumineuse limitée par un motif s'étale: c'est la diffraction. Loin de l'écran, ou au foyer d'une lentille, la figure obtenue est la transformée de Fourier du motif. En agissant sur elle, on modifie l'image.").style.fontStyle = "normal";
+let V;
+const secVisite = C.el("div", {}, C.pan);
+const sV = C.section("Expérience");
+const rVue = C.radios(sV, [["motifs", "1. Figures de diffraction"], ["babinet", "2. Théorème de Babinet"], ["filtrage", "3. Filtrage optique et strioscopie"], ["couronne", "4. Couronne lunaire (brouillard)"], ["resolution", "5. Pouvoir de résolution"], ["fresnel", "6. De Fresnel à Fraunhofer"]], P, "vue", majPan);
+const sE = C.section("Ce que l'on voit"), explic = C.el("div", { class: "texte", id: "explic" }, sE);
+
+const sS = C.section("Source de lumière");
+const selS = C.select(sS, Object.entries(SOURCES).map(([k, s]) => [k, s.nom]), P, "source", () => { salir(); majPan(); });
+const cLam = C.curseur(sS, "Longueur d'onde λ", P, "lam", 400, 700, 1, v => `<span class="pastille" style="background:rgb(${rvb(v).map(x => Math.max(0, x)).map((x, i, t) => Math.round(255 * Math.pow(x / Math.max(...t), 0.6)))})"></span>${v} nm`, salir);
+const bGeo = C.el("div", {}, sS); C.el("div", { class: "note", html: "Taille de la source (vue à travers le montage)" }, bGeo);
+const rGeo = C.radios(bGeo, [["point", "ponctuelle"], ["disque", "disque étendu"], ["fente", "fente source verticale"], ["double", "deux points incohérents"]], P, "geom", () => { salir1(); majPan(); });
+const cEt = C.curseur(bGeo, "Rayon de l'image de la source", P, "etendue", 0.1, 6, 0.1, v => fr(v, 1) + " mm", salir1), cEc = C.curseur(bGeo, "Écart entre les deux points", P, "ecart", 0.2, 16, 0.1, v => fr(v, 1) + " mm", salir1);
+
+// vue 1
+const s1 = C.section("Motif");
+const selM = C.select(s1, Object.entries(MOTIFS).map(([k, m]) => [k, m.nom]), P, "motif", () => choisirMotif(P.motif));
+const pMotif = C.el("div", {}, s1);
+let curM = {};
+function choisirMotif(k, sans) { P.motif = k; selM.value = k; if (!sans) { P.desordre = 0; P.disp = 0; P.opaque = false; P.moyenne = false; P.forme = "disque"; Object.assign(P, MOTIFS[k].def); if (k === "grains") P.opaque = true; } cChamp.fixer(clamp(P.champ, 2, 80)); parametres(); salir1(); majPan(); }
+function parametres() {
+  pMotif.innerHTML = ""; curM = {}; const m = MOTIFS[P.motif], q = m.par;
+  for (const k in q) if (Array.isArray(q[k])) curM[k] = C.curseur(pMotif, q[k][0], P, k, q[k][1], q[k][2], q[k][3], v => k[0] === "N" ? fr(v, 0) : U.mm(v), salir1);
+  if (q.forme) C.select(pMotif, [["disque", "éléments circulaires"], ["carre", "éléments carrés"], ["triangle", "éléments triangulaires"]], P, "forme", salir1);
+  if (q.desordre) { curM.desordre = C.curseur(pMotif, "Désordre des positions", P, "desordre", 0, 0.6, 0.01, v => v ? fr(100 * v, 0) + " % du pas" : "aucun", salir1); }
+  if (q.disp) curM.disp = C.curseur(pMotif, "Dispersion des tailles", P, "disp", 0, 0.5, 0.01, v => v ? "± " + fr(100 * v, 0) + " %" : "aucune", salir1);
+  const b = C.boutons(pMotif);
+  if (q.desordre || P.motif === "grains") C.bouton(b, "⚄ Nouveau tirage", () => { tirage++; salir1(); });
+  if (P.motif === "grains") { curM.opaque = C.caseC(pMotif, "Grains opaques (sinon: trous)", P, "opaque", salir1); curM.moyenne = C.caseC(pMotif, "Grains en mouvement (brouillard): moyenne", P, "moyenne", salir1); }
+  if (P.motif === "texte") { const i = C.el("input", { type: "text", class: "saisie", maxlength: 8, "aria-label": "Texte à découper" }, pMotif); i.value = P.texte; i.addEventListener("input", () => { P.texte = i.value || " "; salir1(); }); }
+  if (P.motif === "dessin") { C.curseur(pMotif, "Épaisseur du trait", P, "trait", 2, 40, 1, v => U.mm(v * 2000 / 512)); C.caseC(pMotif, "Gomme", P, "gomme"); C.bouton(b, "Tout effacer", () => { feuilleVide(); salir1(); }); C.bouton(b, "Spirale", () => { dessinInitial(); salir1(); }); }
+  if (P.motif === "image") { const i = C.el("input", { type: "file", accept: "image/*", "aria-label": "Choisir une image" }, pMotif); i.addEventListener("change", () => { const f = i.files[0]; if (!f) return; const u = URL.createObjectURL(f), im = new Image(); im.onload = () => { const g = imageMotif.getContext("2d"), s = Math.min(im.width, im.height); g.fillStyle = "#000"; g.fillRect(0, 0, 512, 512); g.filter = "grayscale(1)"; g.drawImage(im, (im.width - s) / 2, (im.height - s) / 2, s, s, 0, 0, 512, 512); g.filter = "none"; imageOk = true; URL.revokeObjectURL(u); salir1(); }; im.src = u; }); C.note(pMotif, "L'image reste dans le navigateur: elle n'est envoyée nulle part."); }
+}
+const sO = C.section("Observation");
+const cChamp = C.curseur(sO, "Champ observé sur l'écran", P, "champ", 2, 80, 1, v => "± " + fr(v, 0) + " mm", salir1);
+const cExpo = C.curseur(sO, "Exposition (révèle les zones sombres)", P, "expo", 0.3, 6, 0.1, v => v < 0.5 ? "naturelle" : "×" + fr(Math.pow(10, v), 0).replace(/\B(?=(\d{3})+(?!\d))/g, " "), () => { salir1(); salir2(); });
+const cBanc = C.caseC(sO, "Voir le banc d'optique", P, "banc");
+const cCer = C.caseC(sO, "Cercle de mesure", P, "cercle"), cRc = C.curseur(sO, "Rayon du cercle", P, "rc", 0.2, 60, 0.02, v => fr(v, 2) + " mm");
+// vue 2
+const s2 = C.section("Écrans complémentaires");
+const selB = C.select(s2, Object.entries(BAB).map(([k, b]) => [k, b.nom[0].toUpperCase() + b.nom.slice(1)]), P, "bab", salir2);
+const cBA = C.curseur(s2, "Largeur (cheveu: 50 à 100 µm)", P, "babA", 40, 200, 2, U.mm, salir2);
+const cExpo2 = C.curseur(s2, "Exposition", P, "expo", 0.3, 6, 0.1, v => v < 0.5 ? "naturelle" : "×" + fr(Math.pow(10, v), 0).replace(/\B(?=(\d{3})+(?!\d))/g, " "), salir2);
+// vue 3
+const sal3 = () => { M3.salO = true; }, fil3 = () => { M3.salF = true; };
+const s3 = C.section("Objet");
+const selO = C.select(s3, Object.entries(OBJETS), P, "obj", () => { P.phase = P.obj === "empreinte"; cPh.checked = P.phase; sal3(); majPan(); });
+const cPh = C.caseC(s3, "Objet transparent (de phase)", P, "phase", () => { sal3(); majPan(); });
+const s3b = C.section("Filtre dans le plan de Fourier");
+const rFil = C.radios(s3b, Object.entries(FILTRES), P, "filtre", () => { P.cx = P.cy = 0; if (P.filtre === "arc") { P.source = "blanc"; selS.value = "blanc"; if (P.rf > 6) cRf.fixer(1.5); salir(); } fil3(); majPan(); });
+const cRf = C.curseur(s3b, "Taille du filtre", P, "rf", 1, 90, 0.5, v => fr(v * binMm(), 2) + " mm", fil3), cAn = C.curseur(s3b, "Orientation du couteau", P, "angF", 0, 360, 5, v => v + "°", fil3);
+const bC = C.boutons(s3b); C.bouton(bC, "Recentrer le filtre", () => { P.cx = P.cy = 0; fil3(); });
+C.caseC(s3b, "Éclaircir l'image filtrée", P, "autoG", fil3); const cEF = C.curseur(s3b, "Exposition du plan de Fourier", P, "expoF", 1, 8, 0.1, v => "10" + `<sup>${fr(v, 1)}</sup>`, sal3);
+// vue 4
+const s4 = C.section("Le nuage");
+const cGo = C.curseur(s4, "Diamètre des gouttelettes", P, "gout", 8, 50, 1, v => v + " µm"), cGd = C.curseur(s4, "Dispersion des tailles", P, "gdisp", 0, 0.4, 0.01, v => "± " + fr(100 * v, 0) + " %");
+C.curseur(s4, "Irrégularité du nuage", P, "brume", 0, 1, 0.05, v => fr(100 * v, 0) + " %"); const cCer4 = C.caseC(s4, "Montrer le premier anneau sombre théorique", P, "cercle", () => { cCer.checked = P.cercle; });
+// vue 5
+const sal5 = () => { M5.sale = true; };
+const s5 = C.section("Instrument");
+const selP = C.select(s5, Object.entries(PUP).map(([k, p]) => [k, p.nom]), P, "pup", sal5);
+const cSep = C.curseur(s5, "Écart entre les étoiles (critère de Rayleigh: 1)", P, "sep", 0, 4, 0.02, v => fr(v, 2), sal5), cRat = C.curseur(s5, "Éclat de la seconde étoile", { get x() { return Math.log10(P.ratio); }, set x(v) { P.ratio = Math.pow(10, v); } }, "x", -4, 0, 0.1, v => v > -0.05 ? "égal" : "÷" + fr(Math.pow(10, -v), 0), sal5), cER = C.curseur(s5, "Exposition", P, "expoR", 0.3, 6, 0.1, v => "×" + fr(Math.pow(10, v), 0), sal5), cCiel = C.caseC(s5, "Champ d'étoiles", P, "ciel");
+// vue 6
+const sal6 = () => { M6.sale = true; };
+const s6 = C.section("Obstacle et écran");
+const selF = C.select(s6, [["disque", "Un disque opaque (tache de Poisson)"], ["trou", "Un trou circulaire"], ["fente", "Une fente"], ["carre", "Un trou carré"]], P, "fob", sal6);
+const cZ = C.curseur(s6, "Éloigner l'écran", P, "logz", -1.2, 1.08, 0.01, v => "N = " + fr(Math.pow(10, -v), 2), sal6), cRF = C.curseur(s6, "Rayon ou demi-largeur a", P, "rayF", 0.1, 3, 0.05, v => fr(v, 2) + " mm"); const cAnim = C.caseC(s6, "Balayer automatiquement", P, "anim");
+C.temps(null, { vitesse: false });
+const montre = (e, b) => (e.closest ? e.closest(".curseur, .choix") || e : e).classList.toggle("cache", !b);
+const EXPLV = {
+  babinet: () => P.bab === "fil" ? "Un cheveu et une fente de même largeur donnent les mêmes franges, sauf dans la tache très brillante du faisceau direct. En mesurant l'interfrange i, on obtient le diamètre du cheveu: <b>a = λf'/i</b>." : "Ce que l'écran 1 laisse passer, l'écran 2 l'arrête. La somme des deux ondes est le faisceau incident, qui n'arrive qu'<b>au centre</b>: ailleurs, les deux ondes sont opposées et leurs éclairements égaux.",
+  couronne: () => "Chaque gouttelette diffracte comme un disque opaque, donc comme un trou. Placées au hasard et toujours en mouvement, elles ajoutent leurs <b>éclairements</b>: on voit la figure d'Airy d'une seule goutte. Le bleu diffracte moins que le rouge: l'auréole est blanc bleuté, bordée de brun-rouge, puis viennent des anneaux colorés. <b>Petites gouttes, grands anneaux</b>. Des gouttes de tailles différentes brouillent les couleurs.",
+  resolution: () => P.ciel ? "Les <b>aigrettes</b> ne viennent pas des étoiles mais de l'instrument. Pour le James-Webb, les bords des hexagones donnent six grandes branches; le support vertical du miroir secondaire ajoute la petite aigrette horizontale." : P.pup === "apod" ? "Une pupille dont les bords s'estompent n'a presque plus d'anneaux: on peut voir une étoile <b>très faible</b> près d'une étoile brillante. En échange, la tache centrale est plus large." : "L'image d'une étoile n'est pas un point mais une tache d'Airy. Deux étoiles sont dites séparées si leur écart angulaire dépasse <b>1,22 λ/D</b> (critère de Rayleigh): le maximum de l'une tombe sur le premier zéro de l'autre. Un instrument plus grand sépare mieux.",
+  fresnel: () => P.fob === "disque" ? "Au centre de l'ombre d'un disque, il y a un <b>point brillant</b>! Toutes les ondes issues du bord y arrivent en phase. Poisson pensait ainsi ridiculiser la théorie de Fresnel (1818); Arago fit l'expérience et vit la tache." : "Tout près de l'ouverture, on voit son ombre, bordée de franges fines. En s'éloignant, la figure se simplifie; quand <b>a²/(λz) ≪ 1</b>, elle ne change plus de forme et s'élargit seulement: c'est la diffraction de Fraunhofer.",
+};
+function majPan() {
+  const v = P.vue, m = (e, b) => e.classList.toggle("cache", !b);
+  m(s1, v === "motifs"); m(sO, v === "motifs"); m(bGeo, v === "motifs"); m(s2, v === "babinet"); m(s3, v === "filtrage"); m(s3b, v === "filtrage"); m(s4, v === "couronne"); m(s5, v === "resolution"); m(s6, v === "fresnel"); m(sS, v !== "couronne");
+  montre(cLam, P.source === "regl"); montre(cEt, P.geom === "disque" || P.geom === "fente"); montre(cEc, P.geom === "double"); montre(cRf, !["aucun", "couteau"].includes(P.filtre)); montre(cAn, P.filtre === "couteau"); montre(cPh, P.obj !== "bougie"); montre(cRc, P.cercle);
+  explic.innerHTML = v === "motifs" ? EXPL[P.motif] + (P.desordre > 0.02 ? " Avec du <b>désordre</b>, les taches éloignées du centre faiblissent d'abord, et un fond diffus apparaît: la figure d'un seul élément." : "") : v === "filtrage" ? EXPLF[P.filtre] : EXPLV[v]();
+}
+let clePan = ""; setInterval(() => { const c = [P.vue, P.motif, P.desordre > 0.02, P.bab, P.filtre, P.pup, P.ciel, P.fob, P.cercle, P.geom, P.source].join(); if (c !== clePan) { clePan = c; majPan(); } }, 150);
+
+// pointeur : filtre à déplacer, dessin libre, cercle de mesure, plan d'observation
+let saisi = null, der = null;
+function agir(X, Y, debut) {
+  if (debut) { saisi = P.vue === "filtrage" && P.filtre !== "aucun" && dansZone("fourier", X, Y) ? "filtre" : P.vue === "motifs" && P.motif === "dessin" && dansZone("masque", X, Y) ? "dessin" : P.vue === "motifs" && P.cercle && dansZone("figure", X, Y) ? "cercle" : P.vue === "fresnel" && dansZone("carte", X, Y) ? "carte" : null; der = null; }
+  if (saisi === "filtre" && zones.fourier) { const [x, y, s] = zones.fourier, k = M3.n / 2 / s; P.cx = clamp((X - x - s / 2) * k, -M3.n / 4, M3.n / 4); P.cy = clamp((Y - y - s / 2) * k, -M3.n / 4, M3.n / 4); if (Math.hypot(P.cx, P.cy) < 2.2) P.cx = P.cy = 0; fil3(); }
+  if (saisi === "dessin" && zones.masque) { const [x, y, s] = zones.masque, p = [(X - x) / s * 512, (Y - y) / s * 512]; fg.strokeStyle = P.gomme ? "#000" : "#fff"; fg.lineWidth = P.trait; fg.lineCap = "round"; fg.beginPath(); fg.moveTo(...(der || p)); fg.lineTo(p[0] + 0.01, p[1]); fg.stroke(); der = p; salir1(); }
+  if (saisi === "cercle" && zones.figure) { const [x, y, s] = zones.figure; cRc.fixer(clamp(Math.hypot(X - x - s / 2, Y - y - s / 2) / (s / 2) * P.champ, 0.2, 60)); }
+  if (saisi === "carte" && zones.carte) { const [x, , w] = zones.carte; P.anim = false; cAnim.checked = false; cZ.fixer(clamp(M6.LZ0 + (X - x) / w * (M6.LZ1 - M6.LZ0), -1.2, 1.08)); sal6(); }
+}
+C.pointeur({ bas: (X, Y) => agir(X, Y, true), glisse: (X, Y) => agir(X, Y, false), haut: () => { saisi = null; } });
+
+// ================================================================ visite guidée
+const reg = (curseur, v) => curseur.fixer(v);
+function source(k) { P.source = k; selS.value = k; }
+function filtre(k, r) { rFil.fixer(k); P.cx = P.cy = 0; if (r) reg(cRf, r); }
+function objet(k, ph) { P.obj = k; selO.value = k; P.phase = !!ph; cPh.checked = P.phase; }
+const base = { vue: "motifs", source: "hene", geom: "point", banc: false, cercle: false, expo: 3 };
+const ETAPES = [
+  { t: "La lumière s'étale", f: () => { choisirMotif("fente"); P.banc = true; }, d: 16, a: u => { const a = Math.round((500 - 420 * lisse(0.1, 0.9, u)) / 10) * 10; if (a !== P.a) { reg(curM.a, a); salir1(); } }, x: "Un laser éclaire une fente; une lentille ramène la figure lointaine sur un écran. On rétrécit la fente: loin de s'amincir, la tache <b>s'élargit</b>. Plus on limite l'onde, plus elle s'étale: sin θ ≈ λ/a." },
+  { t: "La tache d'Airy", f: () => choisirMotif("trou"), d: 12, x: "Avec un trou circulaire, la figure a la même symétrie: un disque brillant entouré d'anneaux. Le premier anneau sombre est à sin θ = <b>1,22 λ/D</b>. C'est l'image que donne d'une étoile tout instrument d'optique parfait." },
+  { t: "Du motif à la périodicité", f: () => { choisirMotif("reseau1"); reg(curM.N, 1); }, d: 18, a: u => { const N = [1, 2, 3, 4, 6, 8, 12, 16][Math.min(7, Math.floor(u * 8))]; if (N !== P.N) { reg(curM.N, N); salir1(); } }, x: "On ajoute des fentes une à une, à intervalles réguliers. Les ondes ne sont en phase que dans certaines directions, sin θ = kλ/d: les maxima s'affinent. L'enveloppe (en jaune) reste celle d'<b>une seule fente</b>." },
+  { t: "Un cristal à deux dimensions", f: () => { choisirMotif("hexa"); source("blanc"); reg(cExpo, 3.6); }, d: 12, x: "Un nid d'abeille en lumière blanche: chaque tache devient un <b>petit spectre</b>, le rouge étant le plus dévié. Avec des rayons X et de vrais atomes, ces taches ont révélé la structure des cristaux, puis celle de l'ADN." },
+  { t: "De l'ordre au désordre", f: () => { choisirMotif("carre"); reg(cExpo, 3.4); }, d: 18, a: u => { const s = Math.round(45 * lisse(0.15, 0.95, u)) / 100; if (s !== P.desordre) { reg(curM.desordre, s); salir1(); } }, x: "On déplace peu à peu les trous au hasard. Les taches s'éteignent, d'abord les plus éloignées, et laissent place à un fond diffus moucheté. Ce qui reste, c'est la figure <b>d'un seul trou</b>." },
+  { t: "Lycopodes et brouillard", f: () => { choisirMotif("grains"); source("blanc"); reg(cExpo, 2.4); P.moyenne = true; curM.moyenne.checked = true; }, d: 16, x: "Des spores de lycopode, toutes de même taille mais placées au hasard. On fait la moyenne sur beaucoup de positions: le grain s'efface et des <b>anneaux irisés</b> apparaissent. Leur rayon donne le diamètre des spores, sans microscope." },
+  { t: "La couronne de la Lune", v: "couronne", f: () => { reg(cGo, 32); reg(cGd, 0.04); }, d: 18, a: u => { const g = Math.round(32 - 20 * lisse(0.15, 0.9, u)); if (g !== P.gout) reg(cGo, g); }, x: "Le même phénomène dans le ciel: un nuage mince de gouttelettes passe devant la Lune. Quand les gouttes sont <b>plus petites</b>, les anneaux s'agrandissent. Ne pas confondre avec le halo à 22°, dû à la réfraction dans des cristaux de glace." },
+  { t: "Le théorème de Babinet", v: "babinet", f: () => { P.bab = "fil"; selB.value = "fil"; reg(cExpo2, 3); reg(cBA, 80); }, d: 14, x: "Une fente, puis un cheveu de même largeur. Les deux figures sont ensuite mises bout à bout: elles <b>se raccordent parfaitement</b>, sauf au centre. En mesurant l'écart entre les zéros, on mesure l'épaisseur du cheveu." },
+  { t: "Le plan de Fourier", v: "filtrage", f: () => { objet("grille"); filtre("aucun"); }, d: 14, x: "Une grille est éclairée par un laser. Dans le plan focal de la première lentille, on voit sa figure de diffraction: des taches régulières. Une seconde lentille recombine toute cette lumière et forme l'image." },
+  { t: "L'expérience d'Abbe", v: "filtrage", f: () => { objet("grille"); filtre("fenteH", 4); }, d: 14, x: "Une fente horizontale, posée dans le plan de Fourier, ne garde qu'une ligne de taches. Sur l'image, <b>les fils horizontaux ont disparu</b>! Rien n'a pourtant touché la grille: l'information sur ces fils passait par les taches supprimées." },
+  { t: "La strioscopie", v: "filtrage", f: () => { objet("plume"); filtre("passehaut", 2); }, d: 14, x: "On cache seulement la tache centrale avec une petite pastille. Le fond devient noir et les barbes de la plume brillent: il ne reste que la lumière <b>diffractée</b> par les détails." },
+  { t: "Voir l'invisible: une empreinte", v: "filtrage", f: () => { objet("empreinte", true); filtre("aucun"); }, d: 12, a: u => { const k = u > 0.4 ? "passehaut" : "aucun"; if (P.filtre !== k) { filtre(k, 4); fil3(); } }, x: "Une trace de doigt sur du verre est transparente: elle retarde un peu l'onde, sans l'absorber. L'œil ne voit rien. On place la pastille au centre du plan de Fourier... et <b>l'empreinte apparaît</b>." },
+  { t: "L'air chaud d'une bougie", v: "filtrage", f: () => { objet("bougie"); source("blanc"); filtre("arc", 1.5); }, d: 16, x: "L'air chaud a un indice un peu plus faible et dévie légèrement la lumière. Avec un filtre coloré, chaque direction de déviation prend une <b>teinte</b>. C'est ainsi que l'on visualise les ondes de choc en soufflerie." },
+  { t: "Détramer une photo", v: "filtrage", f: () => { objet("trame"); filtre("passebas", 70); }, d: 16, a: u => { const r = Math.round(2 * (88 - 56 * lisse(0.15, 0.8, u))) / 2; if (r !== P.rf) { reg(cRf, r); fil3(); } }, x: "Une photo de journal est faite de points. Leur périodicité donne des taches loin du centre, alors que l'image elle-même occupe la région centrale. En fermant le diaphragme, on arrête ces taches: <b>la trame disparaît</b>, l'image reste." },
+  { t: "Séparer deux étoiles", v: "resolution", f: () => { P.pup = "cercle"; selP.value = "cercle"; P.ciel = false; cCiel.checked = false; reg(cRat, 0); reg(cER, 1.2); }, d: 16, a: u => { const s = Math.round(50 * (2 - 1.6 * lisse(0.1, 0.9, u))) / 50; if (s !== P.sep) { reg(cSep, s); sal5(); } }, x: "Deux étoiles se rapprochent. Tant que leur écart dépasse 1,22 λ/D, on en voit deux; en dessous, les taches se confondent. Aucun grossissement n'y changera rien: il faut un instrument <b>plus grand</b>." },
+  { t: "Les aigrettes du James-Webb", v: "resolution", f: () => { P.pup = "jwst"; selP.value = "jwst"; P.ciel = true; cCiel.checked = true; }, d: 14, x: "Un champ d'étoiles vu à travers la pupille du télescope James-Webb. Les <b>six grandes aigrettes</b> viennent des bords des miroirs hexagonaux, la petite aigrette horizontale d'un bras qui porte le miroir secondaire." },
+  { t: "La tache de Poisson", v: "fresnel", f: () => { P.fob = "disque"; selF.value = "disque"; reg(cZ, -1); }, d: 18, a: u => { reg(cZ, Math.round(100 * (-1 + 1.2 * lisse(0.1, 0.95, u))) / 100); sal6(); }, x: "Plus près de l'obstacle, la figure est plus complexe. Derrière un disque opaque, un <b>point brillant</b> reste au centre de l'ombre, à toute distance. Prévu par Poisson pour réfuter Fresnel, observé par Arago, il a fait triompher la théorie ondulatoire." },
+];
+function appliquer(e) { Object.assign(P, base, { vue: e.v || "motifs", anim: false }); cAnim.checked = false; cBanc.checked = false; cCer.checked = cCer4.checked = false; source("hene"); rGeo.fixer("point"); rVue.fixer(P.vue); reg(cExpo, 3); e.f(); cBanc.checked = P.banc; salir(); majPan(); C.lecture = true; C.majLecture(); }
+V = Visite(C, ETAPES, appliquer);
+secVisite.appendChild(V.bouton());
+
+// ================================================================ comprendre
+const q = Comprendre(C);
+q("Le principe de Huygens-Fresnel", "Chaque point P de l'ouverture atteint par la lumière se comporte comme une source secondaire, qui émet une onde sphérique de même amplitude et de même phase que l'onde incidente en P. Ces sources sont <b>cohérentes</b> entre elles: l'onde diffractée est la somme de leurs amplitudes." +
+  "<span class='fbloc'>s(M) = K ∬ t(P) s<sub>i</sub>(P) e<sup>−i 2π PM/λ</sup> dS</span>La <b>transparence</b> t(P) vaut 1 dans un trou, 0 sur une partie opaque, et e<sup>iφ</sup> pour un objet transparent qui déphase l'onde. La diffraction devient sensible lorsque la taille a de l'ouverture n'est plus très grande devant λ, ou lorsque l'on observe assez loin.");
+q("Pourquoi une transformée de Fourier?", "À l'infini, ou dans le plan focal image d'une lentille, on observe la lumière diffractée dans une direction donnée. Entre l'onde issue de P(x, y) et celle issue de O, la différence de marche dans la direction (α, β) vaut −(αx + βy). Avec une onde plane en incidence normale:" +
+  "<span class='fbloc'>s(α, β) = K ∬ t(x, y) e<sup>i 2π(αx + βy)/λ</sup> dx dy</span>C'est la <b>transformée de Fourier</b> de t, prise aux fréquences spatiales u = α/λ et v = β/λ. Au point (X, Y) de l'écran, α = X/f' et β = Y/f'. Une période d de l'objet donne donc des taches distantes de λf'/d: les <b>détails fins</b> sont envoyés <b>loin du centre</b>.");
+q("La fente et le trou", "Pour une fente de largeur a:<span class='fbloc'>I = I₀ [sin(πa sin θ/λ) / (πa sin θ/λ)]²</span>Les zéros sont en sin θ = kλ/a (k entier non nul). La tache centrale est deux fois plus large que les autres; le premier maximum secondaire n'atteint que 4,7 % de I₀.<br>Pour un trou de diamètre D, la fonction de Bessel J₁ remplace le sinus:<span class='fbloc'>I = I₀ [2J₁(x)/x]², x = πD sin θ/λ</span>Premier zéro: sin θ = 1,22 λ/D; premier anneau brillant: 1,75 % de I₀. La tache d'Airy contient 84 % de la lumière.");
+q("N motifs identiques: forme et structure", "Si le même motif t₀ est répété aux positions r<sub>1</sub>, ..., r<sub>N</sub>, chaque translation multiplie l'amplitude par un simple facteur de phase:<span class='fbloc'>I(u) = |t̂₀(u)|² × |Σ<sub>j</sub> e<sup>i2πu·r<sub>j</sub></sup>|²</span>Le premier facteur (<b>facteur de forme</b>) ne dépend que du motif, le second (<b>facteur de structure</b>) que des positions.<br>• <b>Positions périodiques</b>: le facteur de structure vaut N² dans les directions où tout est en phase, presque 0 ailleurs.<br>• <b>Positions au hasard</b>: les termes croisés ont une moyenne nulle et il reste N. Au centre, tout est en phase: N².<br>• <b>Petit désordre</b> d'écart type σ dans chaque direction: les pics sont atténués par e<sup>−4π²u²σ²</sup> et la lumière perdue se retrouve dans le fond diffus. C'est le facteur de Debye-Waller, qui décrit l'agitation des atomes d'un cristal.");
+q("Lycopodes, brouillard et tavelures", "Avec un laser et des grains immobiles, la somme de N vecteurs de phases aléatoires fluctue d'un point à l'autre de l'écran: ce sont les <b>tavelures</b> (speckle), dont la taille est environ λf' divisé par la largeur éclairée. Si les grains bougent, si la source est étendue ou si l'on fait la moyenne de plusieurs tirages, elles disparaissent et l'on trouve N fois la figure d'un grain.<br>Une spore de lycopode mesure environ 30 à 40 µm: premier anneau sombre vers 1,1° dans le vert. C'est la méthode de l'<b>ériomètre</b> de Young, qui mesurait ainsi des fibres de laine et des cellules sanguines. La <b>granulométrie laser</b> en est l'héritière.<br>Pour mesurer ici: cocher « Cercle de mesure » et placer le cercle sur le premier anneau sombre.");
+q("Le théorème de Babinet", "Deux écrans sont complémentaires si t₁ + t₂ = 1. La transformée de Fourier est linéaire: s₁ + s₂ = s<sub>inc</sub>, l'onde sans écran. Au foyer, un faisceau large se concentre au centre; partout ailleurs s<sub>inc</sub> = 0, donc" +
+  "<span class='fbloc'>s₂ = − s₁ et I₂ = I₁</span>Un corps opaque et une ouverture de même forme donnent la même figure hors de la direction incidente. Le théorème ne dit <b>rien</b> du centre, où l'écran opaque laisse passer presque tout le faisceau. Il ne vaut pas non plus, sous cette forme, à distance finie.");
+q("La strioscopie et les objets de phase", "Un objet transparent peu épais a une transparence t = e<sup>iφ</sup> ≈ 1 + iφ. L'œil est sensible à |t|² = 1: il ne voit <b>rien</b>. Le « 1 » est la lumière directe, concentrée au centre du plan de Fourier; iφ est la lumière diffractée, étalée autour.<br>• <b>Strioscopie</b>: on supprime le « 1 », il reste I = φ². L'image est brillante sur fond noir, mais φ et −φ donnent le même éclairement.<br>• <b>Contraste de phase</b> (Zernike): on déphase le « 1 » de π/2, il devient i, et I = |i + iφ|² ≈ 1 + 2φ: l'éclairement suit φ. Atténuer la lumière directe augmente encore le contraste.<br>• <b>Couteau</b> (Foucault, 1858): l'éclairement dépend du gradient de φ. Foucault contrôlait ainsi les miroirs de télescope.");
+q("Résolution et formation des images", "Pour Abbe (1873), une image se forme en deux temps: l'objet diffracte la lumière, puis les ordres recueillis interfèrent. Si l'objectif ne laisse passer que l'ordre 0, l'image est uniforme. Pour voir une période d, il faut recueillir au moins un ordre de plus: un détail plus fin que λ/2 environ échappe donc à un microscope ordinaire.<br>Pour un télescope de diamètre D, la limite est 1,22 λ/D: 0,06″ pour Hubble (2,4 m, 550 nm). Depuis le sol, sans optique adaptative, l'atmosphère limite la résolution à environ 1″.");
+q("Fresnel ou Fraunhofer?", "À distance finie z, la phase contient un terme quadratique en πr²/(λz). Il est négligeable sur toute l'ouverture, de rayon a, si le <b>nombre de Fresnel</b><span class='fbloc'>N = a²/(λz)</span>est très petit devant 1. Pour a = 0,5 mm et λ = 633 nm, N = 1 à z = 40 cm. Une lentille compense ce terme et ramène la figure de l'infini dans son plan focal.<br>Sur l'axe d'un trou, I = 4I₀ sin²(πN/2): quand N est pair, le centre de la tache est <b>noir</b>! Derrière un disque opaque, l'éclairement au centre vaut I₀, comme s'il n'y avait pas d'obstacle.");
+q("Plusieurs sources", "Deux points d'une source étendue émettent des ondes <b>incohérentes</b>: leurs éclairements s'ajoutent. Déplacer le point source translate la figure en bloc. Une source large donne donc une superposition de figures décalées: les détails plus fins que l'image de la source sont <b>brouillés</b>. Une fente source parallèle aux fentes du motif étire la figure sans la brouiller, et la rend plus lumineuse.<br>En lumière blanche, la figure de chaque couleur a une taille proportionnelle à λ: le centre reste blanc, les bords sont irisés.");
+q("Ce qui est calculé, ce qui est simplifié", "Les figures des vues 1, 2, 3 et 5 sont calculées par transformée de Fourier rapide (jusqu'à 1024 × 1024 points). La vue 4 utilise la formule d'Airy, moyennée sur 30 longueurs d'onde et sur le disque de la Lune; la vue 6, les intégrales de Fresnel exactes. Approximations: petits angles, éclairement uniforme, polarisation ignorée.<br>L'<b>exposition</b> comprime les écarts d'éclairement, comme l'œil ou une photo surexposée: à l'exposition « naturelle », les anneaux sont bien plus faibles. La plume, l'empreinte, la photo, la bougie et le paysage sont dessinés par le programme. Après un filtrage, l'image est souvent très sombre: elle est éclaircie, et le facteur est affiché. Le montage renverse l'image; elle est redressée ici.");
+choisirMotif("trou"); majPan();
+C.ajuster();
+C.demarrer(pas, dessiner);
+</script>
+<script src="mobile.js"></script>
+</body>
+</html>
