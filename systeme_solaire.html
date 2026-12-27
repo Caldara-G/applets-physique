@@ -8,6 +8,7 @@
 <link rel="stylesheet" href="domaines.css">
 </head>
 <body>
+<script src="textes.js"></script>
 <script src="complements.js"></script>
 <script>
 "use strict";
@@ -180,7 +181,7 @@ function dessiner() {
 }
 const RESO = [["4:1", 4], ["3:1", 3], ["5:2", 2.5], ["7:3", 7 / 3], ["2:1", 2], ["3:2", 1.5]];
 function histogramme() {
-  const w = Math.min(460, C.W * 0.42), hgt = 170, x0 = C.W - w - 14, y0 = C.H - hgt - 14;
+  const tel = C.W < 500, w = tel ? C.W * 0.62 : Math.min(460, C.W * 0.42), hgt = tel ? 120 : 170, x0 = C.W - w - 14, y0 = C.H - hgt - (tel ? 48 : 14);
   ctx.fillStyle = "rgba(14,11,24,0.92)"; ctx.fillRect(x0, y0, w, hgt);
   ctx.strokeStyle = "rgba(255,43,214,0.45)"; ctx.strokeRect(x0, y0, w, hgt);
   const amin = 1.9, amax = 4.2, nb = 115, cpt = new Array(nb).fill(0);
@@ -195,10 +196,10 @@ function histogramme() {
   for (const [lab, ratio] of RESO) {
     const a = JUP[1] * Math.pow(1 / ratio, 2 / 3), x = X(a);
     ctx.strokeStyle = "rgba(255,230,0,0.6)"; ctx.setLineDash([3, 3]); ctx.beginPath(); ctx.moveTo(x, y0 + 24); ctx.lineTo(x, y0 + hgt - 22); ctx.stroke(); ctx.setLineDash([]);
-    ctx.fillStyle = "#ffe600"; ctx.fillText(lab, x, y0 + hgt - 8);
+    ctx.fillStyle = "#ffe600"; ctx.fillText(lab, x, tel && lab === "7:3" ? y0 + 34 : y0 + hgt - 8);
   }
   ctx.textAlign = "left"; ctx.fillStyle = "#fff"; ctx.font = "12px system-ui";
-  ctx.fillText("nombre d'astéroïdes selon le demi-grand axe a (de 1,9 à 4,2 UA)", x0 + 10, y0 + 15);
+  ctx.fillText(tel ? "astéroïdes selon a (1,9 à 4,2 UA)" : "nombre d'astéroïdes selon le demi-grand axe a (de 1,9 à 4,2 UA)", x0 + 10, y0 + 15);
 }
 let ch = 0;
 function majHud() {

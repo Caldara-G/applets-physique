@@ -84,6 +84,7 @@ button.b:disabled { opacity: 0.45; cursor: default; }
   </div>
   <div id="panneau"></div>
 </div>
+<script src="textes.js"></script>
 <script src="thermo_ph.js"></script>
 <script src="neon.js"></script>
 <script>
@@ -257,13 +258,14 @@ function canevas(conteneur, dessiner) {
   function taille() {
     const r = conteneur.getBoundingClientRect();
     const dpr = window.devicePixelRatio || 1;
-    obj.w = Math.max(10, Math.floor(r.width));
-    obj.h = Math.max(10, Math.floor(r.height));
-    cv.width = Math.round(obj.w * dpr);
-    cv.height = Math.round(obj.h * dpr);
-    cv.style.width = obj.w + "px";
-    cv.style.height = obj.h + "px";
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const k = obj.k = echelleTelephone(r.width, 560);      // téléphone: scène réduite pour garder sa disposition
+    obj.w = Math.max(10, Math.floor(r.width / k));
+    obj.h = Math.max(10, Math.floor(r.height / k));
+    cv.width = Math.round(obj.w * k * dpr);
+    cv.height = Math.round(obj.h * k * dpr);
+    cv.style.width = obj.w * k + "px";
+    cv.style.height = obj.h * k + "px";
+    ctx.setTransform(k * dpr, 0, 0, k * dpr, 0, 0);
     if (obj.dessiner) obj.dessiner(obj);
   }
   obj.effacer = (fond) => {
@@ -451,6 +453,7 @@ function phase(h, P) {
 const cv = canevas(document.getElementById("z_vue"), () => {});
 /** Texte avec indices: « P_e » ou « P_{HP} », centré en (x, y). */
 function texteIndices(ctx, x, y, t, police, aligne) {
+  if (texteTelephone(ctx, x, y, t, police, aligne)) return;      // cadrage en mode téléphone
   const morceaux = []; let i = 0;
   while (i < t.length) {
     if (t[i] === "_") { if (t[i + 1] === "{") { const j = t.indexOf("}", i); morceaux.push([t.slice(i + 2, j), 1]); i = j + 1; }
@@ -506,18 +509,18 @@ function schema(ctx, R, k, u) {
   ctx.save(); neonRemplir(ctx, actif(0) ? "#f3e5f5" : "#f7f7f7"); neonTrace(ctx, actif(0) ? COUL.w : "#888"); ctx.lineWidth = 2.5;
   ctx.beginPath(); ctx.arc(d, yc, r, 0, 2 * Math.PI); ctx.fill(); ctx.stroke();
   ctx.beginPath(); ctx.moveTo(d - r * 0.7, yc + r * 0.55); ctx.lineTo(d + r * 0.7, yc + r * 0.55); ctx.lineTo(d, yc - r * 0.75); ctx.closePath(); ctx.stroke(); ctx.restore();
-  txt(ctx, d, yc + r + 18, "compresseur", "#444", "13px system-ui");
+  txt(ctx, cv.k < 1 ? d - r - 8 : d, cv.k < 1 ? yc + 5 : yc + r + 18, "compresseur", "#444", "13px system-ui", cv.k < 1 ? "d" : undefined);
   // détendeur (vanne en nœud papillon)
   ctx.save(); neonRemplir(ctx, actif(2) ? "#e0f2f1" : "#f7f7f7"); neonTrace(ctx, actif(2) ? "#00897b" : "#888"); ctx.lineWidth = 2.5;
   ctx.beginPath(); ctx.moveTo(g - 14, yc - 16); ctx.lineTo(g + 14, yc - 16); ctx.lineTo(g - 14, yc + 16); ctx.lineTo(g + 14, yc + 16); ctx.closePath();
   ctx.fill(); ctx.stroke(); ctx.restore();
   txt(ctx, g + 20, yc + 5, "détendeur", "#444", "13px system-ui", "g");
   // sources
-  txt(ctx, (g + d) / 2, y + h * 0.07, "source chaude (extérieur)", COUL.HP, "bold 13px system-ui");
-  txt(ctx, (g + d) / 2, y + h * 0.985, "source froide (intérieur)", COUL.BP, "bold 13px system-ui");
+  txt(ctx, (g + d) / 2 - (cv.k < 1 ? 44 : 0), y + h * 0.07, "source chaude (extérieur)", COUL.HP, "bold 13px system-ui", cv.k < 1 ? "d" : undefined);
+  txt(ctx, (g + d) / 2 - (cv.k < 1 ? 44 : 0), y + h * 0.985 - (cv.k < 1 ? 4 : 0), "source froide (intérieur)", COUL.BP, "bold 13px system-ui", cv.k < 1 ? "d" : undefined);
   // échanges
-  if (k === 1 || k === 4) { fleche(ctx, (g + d) / 2, hh - 44, (g + d) / 2, y + h * 0.1, COUL.q, 3); txt(ctx, (g + d) / 2 + 14, hh - 50, "|q_c|", COUL.q, "bold 14px system-ui", "g"); }
-  if (k === 3 || k === 4) { fleche(ctx, (g + d) / 2, y + h * 0.94, (g + d) / 2, bb + 44, COUL.q, 3); txt(ctx, (g + d) / 2 + 14, bb + 62, "q_f", COUL.q, "bold 14px system-ui", "g"); }
+  if (k === 1 || k === 4) { fleche(ctx, (g + d) / 2, hh - 44, (g + d) / 2, y + h * 0.1, COUL.q, 3); txt(ctx, (g + d) / 2 + (cv.k < 1 ? 44 : 14), hh - (cv.k < 1 ? 26 : 50), "|q_c|", COUL.q, "bold 14px system-ui", "g"); }
+  if (k === 3 || k === 4) { fleche(ctx, (g + d) / 2, y + h * 0.94, (g + d) / 2, bb + 44, COUL.q, 3); txt(ctx, (g + d) / 2 + (cv.k < 1 ? 44 : 14), bb + (cv.k < 1 ? 38 : 62), "q_f", COUL.q, "bold 14px system-ui", "g"); }
   if (k === 0 || k === 4) { fleche(ctx, d + r + 50, yc + 24, d + r + 4, yc + 14, COUL.w, 3); txt(ctx, d + r + 54, yc + 30, "w_u", COUL.w, "bold 14px system-ui", "g"); }
   // numéros des états
   const num = (n, xx, yy) => { ctx.save(); neonRemplir(ctx, "#fff"); neonTrace(ctx, "#222"); ctx.lineWidth = 1.5;
@@ -547,7 +550,7 @@ function diagramme(ctx, R, k, u) {
   const S = F.sat(Math.sqrt(CY.PB * CY.PH)), Pm = S.P;
   // zones
   txt(ctx, X(S.hL) - 30, Y(Pm * 1.3), "L", COUL.liq, "bold 18px system-ui");
-  txt(ctx, (X(S.hL) + X(S.hV)) / 2, Y(CY.PB) + 34, "L + V", "#5577aa", "bold 17px system-ui");
+  txt(ctx, (X(S.hL) + X(S.hV)) / 2, cv.k < 1 ? Y(Pm) - 6 : Y(CY.PB) + 34, "L + V", "#5577aa", "bold 17px system-ui");
   txt(ctx, X(S.hV) + 40, Y(Pm * 1.3), "V", "#5a8fd0", "bold 18px system-ui");
   const [cx, cy] = V.Q(F.hc, F.Pc); txt(ctx, cx, cy - 8, "C", COUL.dome, "bold 14px system-ui");
   if (p.etape === 0) {
@@ -570,7 +573,7 @@ function diagramme(ctx, R, k, u) {
   // pressions
   for (const [P, nom, coul] of [[CY.PB, "P_{BP}", COUL.BP], [CY.PH, "P_{HP}", COUL.HP]]) {
     trace(ctx, [[z.x0, Y(P)], [z.x1, Y(P)]], coul, 0.8, [3, 5]);
-    txt(ctx, z.x1 - 4, Y(P) - 5, nom + " = " + PH.fmtS(P, 3) + " bar", coul, "bold 12px system-ui", "d");
+    txt(ctx, cv.k < 1 ? z.x0 + 6 : z.x1 - 4, Y(P) - 5, nom + " = " + PH.fmtS(P, 3) + " bar", coul, "bold 12px system-ui", cv.k < 1 ? "g" : "d");
   }
   // isentrope
   if (k === 0) {
@@ -660,7 +663,7 @@ requestAnimationFrame(tickEnch);
 boucle((dt) => { p.t += dt * p.vitesse; p.tau += dt * 0.35 * p.vitesse; dessiner(); });
 // zoom et déplacement sur le diagramme
 {
-  const pos = (ev) => { const r = cv.cv.getBoundingClientRect(); return [ev.clientX - r.left, ev.clientY - r.top]; };
+  const pos = (ev) => { const r = cv.cv.getBoundingClientRect(); return [(ev.clientX - r.left) / cv.k, (ev.clientY - r.top) / cv.k]; };
   let pan = null;
   cv.cv.addEventListener("wheel", (ev) => { if (!V) return; const [x, y] = pos(ev); if (!V.dedans(x, y)) return;
     ev.preventDefault(); V.zoom(x, y, ev.deltaY > 0 ? 1.15 : 1 / 1.15); }, { passive: false });

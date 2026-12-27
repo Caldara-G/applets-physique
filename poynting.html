@@ -80,6 +80,7 @@ button.b.actif { background: #dce7f7; border-color: #7f9fcf; }
   </div>
   <div id="panneau"></div>
 </div>
+<script src="textes.js"></script>
 <script src="neon.js"></script>
 <script>
 "use strict";
@@ -602,7 +603,7 @@ function dessinerGraphe(o) {
     const f = fil(), m = Math.max(f.PJ, f.flux) * 1.3;
     const R = repere(ctx, { x: 70, y: 30, w: o.w - 100, h: o.h - 74 }, 0, 3, 0, m, { ylabel: "puissance (W)", etiquettesX: false, titre: "Bilan de puissance: flux de Π entrant = puissance Joule" });
     const barre = (x, v, coul, lab) => { ctx.save(); ctx.fillStyle = nc(coul); ctx.globalAlpha = 0.85; ctx.fillRect(R.X(x - 0.35), R.Y(v), R.X(x + 0.35) - R.X(x - 0.35), R.Y(0) - R.Y(v)); ctx.restore(); texte(ctx, lab, R.X(x), R.Y(0) + 16, { align: "center", gras: true }); texte(ctx, fmt(v, 3) + " W", R.X(x), R.Y(v) - 6, { align: "center", couleur: coul, gras: true }); };
-    barre(1, f.flux, C_P, "flux de Π (surface latérale)"); barre(2, f.PJ, C_E, "R I² (effet Joule)");
+    barre(1, f.flux, C_P, o.w < 450 ? "flux de Π" : "flux de Π (surface latérale)"); barre(2, f.PJ, C_E, o.w < 450 ? "R I² (Joule)" : "R I² (effet Joule)");
   } else if (etat.mode === 1) {
     const T = etat.tau * 5, n = 200, ts = [], dw = [], fl = [];
     for (let k = 0; k <= n; k++) { const t = T * k / n, c = cond(t); ts.push(t); dw.push(c.dW * 1e6); fl.push(c.flux * 1e6); }

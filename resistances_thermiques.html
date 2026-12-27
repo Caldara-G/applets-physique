@@ -80,6 +80,7 @@ button.b:disabled { opacity: 0.45; cursor: default; }
   </div>
   <div id="panneau"></div>
 </div>
+<script src="textes.js"></script>
 <script src="neon.js"></script>
 <script>
 "use strict";
@@ -252,13 +253,14 @@ function canevas(conteneur, dessiner) {
   function taille() {
     const r = conteneur.getBoundingClientRect();
     const dpr = window.devicePixelRatio || 1;
-    obj.w = Math.max(10, Math.floor(r.width));
-    obj.h = Math.max(10, Math.floor(r.height));
-    cv.width = Math.round(obj.w * dpr);
-    cv.height = Math.round(obj.h * dpr);
-    cv.style.width = obj.w + "px";
-    cv.style.height = obj.h + "px";
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const k = obj.k = echelleTelephone(r.width, 560);      // téléphone: scène réduite pour garder sa disposition
+    obj.w = Math.max(10, Math.floor(r.width / k));
+    obj.h = Math.max(10, Math.floor(r.height / k));
+    cv.width = Math.round(obj.w * k * dpr);
+    cv.height = Math.round(obj.h * k * dpr);
+    cv.style.width = obj.w * k + "px";
+    cv.style.height = obj.h * k + "px";
+    ctx.setTransform(k * dpr, 0, 0, k * dpr, 0, 0);
     if (obj.dessiner) obj.dessiner(obj);
   }
   obj.effacer = (fond) => {
@@ -283,6 +285,7 @@ function boucle(pas) {
 }
 // ---------------------------------------------------------------- outils communs de dessin
 function texteIndices(ctx, x, y, t, police, aligne) {
+  if (texteTelephone(ctx, x, y, t, police, aligne)) return;      // cadrage en mode téléphone
   const morceaux = []; let i = 0;
   while (i < t.length) {
     if (t[i] === "_") { if (t[i + 1] === "{") { const j = t.indexOf("}", i); morceaux.push([t.slice(i + 2, j), 1]); i = j + 1; }
@@ -441,8 +444,8 @@ function dessiner() {
   pts.push([x1, Y(p.Te)]);
   trace(ctx, pts, "#c62828", 3);
   Tbords.forEach((t, k) => { point(ctx, [bords[k], Y(t)], "", "#c62828", 0, 0, 4); txt(ctx, bords[k] + (k ? 6 : -6), Y(t) - 8, fmt(t, 1) + " °C", "#c62828", "12px system-ui", k ? "g" : "d"); });
-  txt(ctx, x0 + 4, Y(p.Ti) - 8, fmt(p.Ti, 1) + " °C", "#c62828", "bold 13px system-ui", "g");
-  txt(ctx, x1 - 4, Y(p.Te) - 8, fmt(p.Te, 1) + " °C", "#1565c0", "bold 13px system-ui", "d");
+  txt(ctx, x0 + 4, Y(p.Ti) - (cv.k < 1 ? 16 : 8), fmt(p.Ti, 1) + " °C", "#c62828", "bold 13px system-ui", "g");
+  txt(ctx, x1 - 4, Y(p.Te) + (cv.k < 1 ? 20 : -8), fmt(p.Te, 1) + " °C", "#1565c0", "bold 13px system-ui", "d");
   if (p.newton) { txt(ctx, (x0 + X0) / 2, y1 + 26, "couche limite", "#888", "11px system-ui"); txt(ctx, (bords[bords.length - 1] + x1) / 2, y1 + 26, "couche limite", "#888", "11px system-ui"); }
   for (let k = 0; k < 3; k++) fleche(ctx, x0 + 10, y0 + 30 + k * 60, x1 - 10, y0 + 30 + k * 60, "rgba(230,126,34,0.35)", 2);
   // schéma électrique équivalent

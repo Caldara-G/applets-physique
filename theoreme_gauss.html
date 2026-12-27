@@ -80,6 +80,7 @@ button.b:disabled { opacity: 0.45; cursor: default; }
   </div>
   <div id="panneau"></div>
 </div>
+<script src="textes.js"></script>
 <script src="neon.js"></script>
 <script>
 "use strict";
@@ -252,13 +253,14 @@ function canevas(conteneur, dessiner) {
   function taille() {
     const r = conteneur.getBoundingClientRect();
     const dpr = window.devicePixelRatio || 1;
-    obj.w = Math.max(10, Math.floor(r.width));
-    obj.h = Math.max(10, Math.floor(r.height));
-    cv.width = Math.round(obj.w * dpr);
-    cv.height = Math.round(obj.h * dpr);
-    cv.style.width = obj.w + "px";
-    cv.style.height = obj.h + "px";
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const k = obj.k = echelleTelephone(r.width, 560);      // téléphone: scène réduite pour garder sa disposition
+    obj.w = Math.max(10, Math.floor(r.width / k));
+    obj.h = Math.max(10, Math.floor(r.height / k));
+    cv.width = Math.round(obj.w * k * dpr);
+    cv.height = Math.round(obj.h * k * dpr);
+    cv.style.width = obj.w * k + "px";
+    cv.style.height = obj.h * k + "px";
+    ctx.setTransform(k * dpr, 0, 0, k * dpr, 0, 0);
     if (obj.dessiner) obj.dessiner(obj);
   }
   obj.effacer = (fond) => {
@@ -283,6 +285,7 @@ function boucle(pas) {
 }
 // ---------------------------------------------------------------- outils communs de dessin
 function texteIndices(ctx, x, y, t, police, aligne) {
+  if (texteTelephone(ctx, x, y, t, police, aligne)) return;      // cadrage en mode téléphone
   const morceaux = []; let i = 0;
   while (i < t.length) {
     if (t[i] === "_") { if (t[i + 1] === "{") { const j = t.indexOf("}", i); morceaux.push([t.slice(i + 2, j), 1]); i = j + 1; }
@@ -434,7 +437,7 @@ function dessiner() {
     ctx.save(); ctx.fillStyle = nc("rgba(21,101,192,0.07)"); ctx.strokeStyle = nc(COUL.S); ctx.lineWidth = 2.5; ctx.beginPath();
     for (let i = 0; i <= 200; i++) { const th = 2 * Math.PI * i / 200, r = surf(th); i ? ctx.lineTo(cx + r * Math.cos(th), cy - r * Math.sin(th)) : ctx.moveTo(cx + r * Math.cos(th), cy - r * Math.sin(th)); }
     ctx.closePath(); ctx.fill(); ctx.stroke(); ctx.restore();
-    txt(ctx, cx + s * 0.9, cy - s * 1.1, "Σ (fermée)", COUL.S, "bold 15px system-ui", "g");
+    txt(ctx, cx + s * (cv.k < 1 ? -0.3 : 0.9), cy - s * (cv.k < 1 ? 1.25 : 1.1), "Σ (fermée)", COUL.S, "bold 15px system-ui", "g");
     const q = [[cx - s * 0.3, cy + s * 0.1, 1], [cx + s * 0.25, cy - s * 0.25, 1], [cx + s * 1.6, cy + s * 0.2, 1]];
     // champ de la charge extérieure: lignes qui entrent et ressortent
     if (e === 0) {
@@ -461,9 +464,9 @@ function dessiner() {
       txt(ctx, B.x + B.w / 2, H * 0.4, "∯ E · dS = (q_1 + q_2) / ε_0", "#222", "bold 24px 'Times New Roman', serif");
       txt(ctx, B.x + B.w / 2, H * 0.4 + 40, "q_3 ne contribue pas au flux", COUL.E, "bold 15px system-ui");
     } else {
-      const lignes = ["1. symétries → direction de E", "2. invariances → variables de E", "3. surface de Gauss adaptée", "4. flux = Q_int / ε_0"];
+      const lignes = ["1. symétries → direction de E", "2. invariances → variables de E", "3. surface de Gauss adaptée", "4. flux = Q_{int} / ε_0"];
       const u = Math.min(4, Math.floor(p.tau * 5) + 1);
-      lignes.slice(0, u).forEach((l, i) => txt(ctx, B.x + 30, H * 0.3 + 44 * i, l, i === u - 1 ? COUL.g : "#333", "bold 18px system-ui", "g"));
+      lignes.slice(0, u).forEach((l, i) => txt(ctx, B.x + 30, cv.k < 1 ? H * 0.2 + 32 * i : H * 0.3 + 44 * i, l, i === u - 1 ? COUL.g : "#333", cv.k < 1 ? "bold 16px system-ui" : "bold 18px system-ui", "g"));
     }
     return;
   }

@@ -78,6 +78,7 @@ button.b.actif { background: #dce7f7; border-color: #7f9fcf; }
   </div>
   <div id="panneau"></div>
 </div>
+<script src="textes.js"></script>
 <script src="neon.js"></script>
 <script>
 "use strict";
@@ -799,28 +800,29 @@ function dessinerEcran(o) {
   if (!calc.off) return;
   const q = calc.q, d = q.demi * 1e3;
   const hp = 110;
-  const s = Math.max(80, Math.min(o.h - hp - 70, o.w * 0.6 - 80));
-  const x0 = 62, y0 = 30;
+  const etroit = o.w < 450;      // téléphone: profil à droite de l'image, grandeurs dessous
+  const s = etroit ? Math.max(80, Math.min(o.h - 180, o.w * 0.5 - 40)) : Math.max(80, Math.min(o.h - hp - 70, o.w * 0.6 - 80));
+  const x0 = etroit ? 50 : 62, y0 = 30;
   const R = repere(ctx, { x: x0, y: y0, w: s, h: s }, -d, d, -d, d,
     { grille: false, etiquettesX: false, ylabel: "Y (mm)", titre: "Écran — " + SOURCES[q.source] });
   ctx.imageSmoothingEnabled = true;
   ctx.drawImage(calc.off, x0 + 1, y0 + 1, s - 1, s - 1);
   ctx.strokeStyle = nc("#666"); ctx.strokeRect(x0 + 0.5, y0 + 0.5, s, s);
-  const Rp = repere(ctx, { x: x0, y: y0 + s + 14, w: s, h: hp - 30 }, -d, d, 0, 1.05,
+  const Rp = repere(ctx, etroit ? { x: x0 + s + 52, y: y0, w: o.w - x0 - s - 66, h: s } : { x: x0, y: y0 + s + 14, w: s, h: hp - 30 }, -d, d, 0, 1.05,
     { xlabel: "X (mm)", ylabel: "I (Y = 0)", ny: 2 });
   courbe(ctx, Rp, calc.xmm, calc.profil, "#111", 1.2);
   // informations
-  const xi = x0 + s + 40;
-  let yi = y0 + 10;
+  const xi = etroit ? 16 : x0 + s + 40;
+  let yi = etroit ? y0 + s + 52 : y0 + 10;
   texte(ctx, "Grandeurs caractéristiques", xi, yi, { gras: true }); yi += 22;
-  for (const ligne of infos(q)) { texte(ctx, ligne, xi, yi); yi += 20; }
-  yi += 12;
+  for (const ligne of infos(q)) { texte(ctx, ligne, xi, yi); yi += etroit ? 17 : 20; }
+  yi += etroit ? 4 : 12;
   const aide = ["e = 0 et θ ≠ 0: coin d'air (franges rectilignes)",
                 "e ≠ 0 et θ = 0: lame d'air (anneaux)",
                 "Lumière blanche: chercher la frange blanche (e ≈ 0)",
                 "Doublet: premier brouillage vers e = 0,15 mm",
                 "D = " + fmt(D_ECRAN, 2) + " m (sources → écran)"];
-  for (const ligne of aide) { texte(ctx, ligne, xi, yi, { couleur: "#666", taille: 11.5 }); yi += 18; }
+  for (const ligne of aide) { if (etroit && yi > o.h - 34) break; texte(ctx, ligne, xi, yi, { couleur: "#666", taille: 11.5 }); yi += 18; }
 }
 
 function dessinerInterf(o) {

@@ -80,6 +80,7 @@ button.b.actif { background: #dce7f7; border-color: #7f9fcf; }
   </div>
   <div id="panneau"></div>
 </div>
+<script src="textes.js"></script>
 <script src="neon.js"></script>
 <script>
 "use strict";
@@ -557,14 +558,14 @@ function dessinerBas(o) {
   const w1 = o.w * 0.38;
   // barres de puissance à la température actuelle
   const T = valeurA(etat.t), P = puissances(T), Pt = P[0] + P[1] + P[2], m = Math.max(Pt, 1) * 1.15;
-  const R = repere(ctx, { x: 58, y: 28, w: w1 - 70, h: o.h - 70 }, 0, 4, 0, m, { ylabel: "P (W)", etiquettesX: false, titre: "Puissances perdues à T = " + fmt(T, 1) + " °C" });
+  const R = repere(ctx, { x: 58, y: 28, w: w1 - 70, h: o.h - 70 }, 0, 4, 0, m, { ylabel: "P (W)", etiquettesX: false, titre: (o.w < 450 ? "P à T = " : "Puissances perdues à T = ") + fmt(T, 1) + " °C" });
   [[P[0], C_COND, "cond."], [P[1], C_CONV, "conv."], [P[2], C_RAY, "ray."]].forEach(([v, c, n], i) => {
     ctx.save(); ctx.fillStyle = nc(c); ctx.fillRect(R.X(i + 0.6), R.Y(v), R.X(i + 1.4) - R.X(i + 0.6), R.Y(0) - R.Y(v)); ctx.restore();
-    texte(ctx, n, R.X(i + 1), R.Y(0) + 15, { align: "center", gras: true }); texte(ctx, fmt(v, 2), R.X(i + 1), R.Y(v) - 5, { align: "center", couleur: c, gras: true });
+    texte(ctx, n, R.X(i + 1), R.Y(0) + 15, { align: "center", gras: true, taille: o.w < 450 ? 8 : 12 }); texte(ctx, fmt(v, o.w < 450 ? 1 : 2), R.X(i + 1), R.Y(v) - 5, { align: "center", couleur: c, gras: true, taille: o.w < 450 ? 9 : 12 });
   });
   // courbe de refroidissement
   const R2 = repere(ctx, { x: w1 + 60, y: 28, w: o.w - w1 - 84, h: o.h - 70 }, 0, 120, etat.Ta - 2, Math.max(etat.T, etat.Ta + 5) + 3,
-    { xlabel: "t (min)", ylabel: "T (°C)", titre: "Refroidissement du café (250 g d'eau + tasse)" });
+    { xlabel: "t (min)", ylabel: "T (°C)", titre: o.w < 450 ? "Refroidissement du café" : "Refroidissement du café (250 g d'eau + tasse)" });
   courbe(ctx, R2, courbeT.map((p) => p[0]), courbeT.map((p) => p[1]), C_TOT, 2.4);
   courbe(ctx, R2, [0, 120], [etat.Ta, etat.Ta], "#9aa7b8", 1.2, [5, 4]);
   point(ctx, [R2.X(etat.t), R2.Y(T)], "", "#e67e22", 0, 0, 5);

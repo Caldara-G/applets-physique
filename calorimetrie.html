@@ -80,6 +80,7 @@ button.b.actif { background: #dce7f7; border-color: #7f9fcf; }
   </div>
   <div id="panneau"></div>
 </div>
+<script src="textes.js"></script>
 <script src="neon.js"></script>
 <script>
 "use strict";
@@ -559,7 +560,7 @@ function dessinerCalo(o) {
   ctx.save(); ctx.fillStyle = "#0b1a0b"; ctx.fillRect(cx - 70, 14, 140, 44); ctx.fillStyle = "#39ff14"; ctx.font = "bold 28px 'DejaVu Sans Mono', monospace"; ctx.textAlign = "center";
   ctx.fillText((mesures.length ? mesures[mesures.length - 1][1] : S.T).toFixed(1).replace(".", ",") + " °C", cx, 46); ctx.restore();
   texte(ctx, "t = " + Math.round(etat.t) + " s", cx, H - 12, { align: "center", gras: true });
-  if (!etat.verse) texte(ctx, ["eau chaude prête", "base prête", "solide prêt"][etat.manip], cx, top - 26, { align: "center", couleur: "#e67e22", gras: true });
+  if (!etat.verse) texte(ctx, ["eau chaude prête", "base prête", "solide prêt"][etat.manip], cx, o.w < 450 ? top + 60 : top - 26, { align: "center", couleur: "#e67e22", gras: true });
 }
 function droite(pts) { const n = pts.length, mx = pts.reduce((s, p) => s + p[0], 0) / n, my = pts.reduce((s, p) => s + p[1], 0) / n; let a = 0, b = 0; for (const p of pts) { a += (p[0] - mx) * (p[1] - my); b += (p[0] - mx) ** 2; } const k = b ? a / b : 0; return (x) => my + k * (x - mx); }
 function correction() {

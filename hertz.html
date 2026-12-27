@@ -99,6 +99,7 @@ html:not(.theme-clair) #galerie img { border-radius: 4px; }
   </div>
   <div id="panneau"></div>
 </div>
+<script src="textes.js"></script>
 <script src="neon.js"></script>
 <script>
 "use strict";
@@ -271,13 +272,14 @@ function canevas(conteneur, dessiner) {
   function taille() {
     const r = conteneur.getBoundingClientRect();
     const dpr = window.devicePixelRatio || 1;
-    obj.w = Math.max(10, Math.floor(r.width));
-    obj.h = Math.max(10, Math.floor(r.height));
-    cv.width = Math.round(obj.w * dpr);
-    cv.height = Math.round(obj.h * dpr);
-    cv.style.width = obj.w + "px";
-    cv.style.height = obj.h + "px";
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const k = obj.k = echelleTelephone(r.width, 560);      // téléphone: scène réduite pour garder sa disposition
+    obj.w = Math.max(10, Math.floor(r.width / k));
+    obj.h = Math.max(10, Math.floor(r.height / k));
+    cv.width = Math.round(obj.w * k * dpr);
+    cv.height = Math.round(obj.h * k * dpr);
+    cv.style.width = obj.w * k + "px";
+    cv.style.height = obj.h * k + "px";
+    ctx.setTransform(k * dpr, 0, 0, k * dpr, 0, 0);
     if (obj.dessiner) obj.dessiner(obj);
   }
   obj.effacer = (fond) => {
@@ -302,6 +304,7 @@ function boucle(pas) {
 }
 // ---------------------------------------------------------------- outils communs de dessin
 function texteIndices(ctx, x, y, t, police, aligne) {
+  if (texteTelephone(ctx, x, y, t, police, aligne)) return;      // cadrage en mode téléphone
   const morceaux = []; let i = 0;
   while (i < t.length) {
     if (t[i] === "_") { if (t[i + 1] === "{") { const j = t.indexOf("}", i); morceaux.push([t.slice(i + 2, j), 1]); i = j + 1; }
@@ -750,13 +753,13 @@ function dessin6(ctx) {
 }
 function versRes(ev) {
   if (p.etape !== 4 || !zone6) return false;
-  const r = cv.cv.getBoundingClientRect(), x = ev.clientX - r.left;
+  const r = cv.cv.getBoundingClientRect(), x = (ev.clientX - r.left) / cv.k;
   const u = (x - zone6.b.x0) / zone6.b.w;
   reg.xr = Math.max(0.12, Math.min(0.9, u)); if (CTRL.gx) CTRL.gx.value = reg.xr; return true;
 }
 let tire = false;
 cv.cv.addEventListener("pointerdown", (ev) => {
-  if (p.etape === 4 && zone6) { const r = cv.cv.getBoundingClientRect(), y = ev.clientY - r.top;
+  if (p.etape === 4 && zone6) { const r = cv.cv.getBoundingClientRect(), y = (ev.clientY - r.top) / cv.k;
     if (Math.abs(y - zone6.yr) < zone6.R * 2.2) { tire = true; versRes(ev); cv.cv.setPointerCapture(ev.pointerId); } }
   if (p.etape === 6 && zone10) { tire = true; versSpectre(ev); cv.cv.setPointerCapture(ev.pointerId); }
 });
@@ -774,7 +777,21 @@ const FRISE = [
   [1922, "Radiodiffusion", "émissions régulières pour le public"],
   [1935, "Radar", "détection par réflexion des ondes"],
 ];
+/** Frise verticale (téléphone). */
+function dessin9Tel(ctx) {
+  const pas = (cv.h - 40) / FRISE.length, x = 84;
+  fleche(ctx, x, 12, x, cv.h - 14, "#333", 2.5);
+  FRISE.forEach(([a, nom, quoi], i) => {
+    const u = fr(p.tau, i * 0.1, i * 0.1 + 0.08); if (u <= 0) return;
+    const y = 34 + i * pas, c = i === 1 ? COUL.E : COUL.B;
+    ctx.save(); ctx.globalAlpha = u; point(ctx, [x, y], "", c, 0, 0, 6);
+    txt(ctx, x - 16, y + 5, String(a), i === 1 ? COUL.E : "#222", "bold 16px system-ui", "d");
+    txt(ctx, x + 20, y, nom, i === 1 ? COUL.E : "#222", "bold 16px system-ui", "g");
+    paragraphe(ctx, x + 20, y + 19, quoi + ".", cv.w - x - 40, 17, "14px system-ui", "#444"); ctx.restore();
+  });
+}
 function dessin9(ctx) {
+  if (cv.k < 1) { dessin9Tel(ctx); return; }
   const b = boite(1.9), X = b.X, Y = b.Y, a0 = 1860, a1 = 1940, xa = (a) => X(0.04 + 0.92 * (a - a0) / (a1 - a0)), yl = Y(0.5);
   fleche(ctx, X(0.02), yl, X(0.99), yl, "#333", 2.5);
   for (let a = a0; a <= a1; a += 10) { seg(ctx, [xa(a), yl - 6], [xa(a), yl + 6], "#333", 1.5); txt(ctx, xa(a), yl + 24, String(a), "#555", "12px system-ui"); }
@@ -846,7 +863,7 @@ function rgbBande(l) {
 const css = (c, a) => "rgba(" + c[0] + "," + c[1] + "," + c[2] + "," + (a === undefined ? 1 : a) + ")";
 let zone10 = null, barre = null;
 function versSpectre(ev) {
-  const r = cv.cv.getBoundingClientRect(), x = ev.clientX - r.left;
+  const r = cv.cv.getBoundingClientRect(), x = (ev.clientX - r.left) / cv.k;
   reg.logl = Math.max(-14, Math.min(4, -14 + 18 * (x - zone10.x0) / zone10.w)); if (CTRL.gl) CTRL.gl.value = reg.logl;
 }
 function txtLum(ctx, x, y, t, coul, police, aligne, flou) {
@@ -933,7 +950,7 @@ function dessin10(ctx) {
   // fond nuit
   const g0 = ctx.createLinearGradient(0, 0, 0, cv.h); g0.addColorStop(0, nc("#060816")); g0.addColorStop(1, nc("#0d1230"));
   ctx.fillStyle = nc(g0); ctx.fillRect(0, 0, cv.w, cv.h);
-  const b = boite(1.9), X = b.X, Y = b.Y, x0 = X(0.02), w = X(0.98) - x0, xl = (l) => x0 + w * (l + 14) / 18, lx = (x) => -14 + 18 * (x - x0) / w;
+  const tel = cv.k < 1, b = boite(tel ? 1.02 : 1.9), X = b.X, Y = b.Y, x0 = X(0.02), w = X(0.98) - x0, xl = (l) => x0 + w * (l + 14) / 18, lx = (x) => -14 + 18 * (x - x0) / w;
   zone10 = { x0, w };
   // onde « chirpée » au-dessus du spectre
   const yw = Y(0.075), A = b.h * 0.04;
@@ -960,7 +977,7 @@ function dessin10(ctx) {
   ctx.save(); ctx.beginPath(); ctx.roundRect(x0, yb, w, hb, 8); ctx.clip(); ctx.drawImage(barre, x0, yb); ctx.restore();
   for (const [l1, l2, nom] of DOM) {
     if (l1 > -14) seg(ctx, [xl(l1), yb], [xl(l1), yb + hb], "rgba(6,8,22,0.55)", 1.5);
-    if (nom !== "visible") { ctx.save(); ctx.shadowColor = "rgba(0,0,0,0.9)"; ctx.shadowBlur = 6; txt(ctx, (xl(l1) + xl(l2)) / 2, yb + hb / 2 + 5, nom, "#fff", "bold 14px system-ui"); ctx.restore(); }
+    if (nom !== "visible") { ctx.save(); ctx.shadowColor = "rgba(0,0,0,0.9)"; ctx.shadowBlur = 6; txt(ctx, (xl(l1) + xl(l2)) / 2, yb + hb / 2 + 5, nom, "#fff", tel ? "bold 11px system-ui" : "bold 14px system-ui"); ctx.restore(); }
   }
   txtLum(ctx, xl(-6.26), yb - 8, "visible", "#b6ff9a", "bold 12px system-ui");
   // échelles
@@ -999,13 +1016,13 @@ function dessin10(ctx) {
   y = paragraphe(ctx, xg, y, "Exemples: " + dom[4] + ".", wc1 - 32, 18, "13px system-ui", "#aab2c8");
   paragraphe(ctx, xg, y + 2, opacite(l) > 0.6 ? "Absorbé par l'atmosphère: on l'observe depuis l'espace." : "Traverse l'atmosphère.", wc1 - 32, 18, "13px system-ui", "#aab2c8");
   // mode d'émission
-  const xe = x0 + wc1 + w * 0.02, we = w - wc1 - w * 0.02, s = Math.min(hc * 0.4, we * 0.21);
+  const xe = x0 + wc1 + w * 0.02, we = w - wc1 - w * 0.02, s = Math.min(hc * 0.4, we * (tel ? 0.14 : 0.21));
   const LEG = { antenne: "charges oscillant dans une antenne", rotation: "molécule qui tourne", vibration: "molécule qui vibre",
     niveaux: "électron qui change de niveau", freinage: "électron rapide freiné par un noyau", noyau: "noyau qui se désexcite" };
   txtLum(ctx, xe + 16, yc0 + 30, "Mode d'émission", "#ffffff", "bold 16px system-ui", "g", 6);
   emission(ctx, dom[6], xe + 24 + s * 1.15, yc0 + hc * 0.53, s, dom[2] === "visible" ? rgbVisible(10 ** l * 1e9) : cc, p.t);
   txt(ctx, xe + 16, yc0 + hc - 16, LEG[dom[6]], "#c9cdd6", "italic 13px system-ui", "g");
-  paragraphe(ctx, xe + 30 + s * 2.6, yc0 + 58, dom[5], we - s * 2.6 - 46, 21, "15px system-ui", "#e6e9f2");
+  paragraphe(ctx, xe + 30 + s * 2.6, yc0 + 58, dom[5], we - s * 2.6 - 46, tel ? 16 : 21, tel ? "13px system-ui" : "15px system-ui", "#e6e9f2");
 }
 
 

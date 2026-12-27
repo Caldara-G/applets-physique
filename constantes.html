@@ -27,6 +27,7 @@ h3.cat { font-size: 13px; text-transform: uppercase; letter-spacing: 0.06em; col
   <div id="principal"></div>
   <div id="panneau"></div>
 </div>
+<script src="textes.js"></script>
 <script src="outils.js"></script>
 <script src="unites_si.js"></script>
 <script>
@@ -191,7 +192,7 @@ function dessinerEchelle(ctx, w, h) {
   const { a, b } = vueE, x0 = 40, x1 = w - 40, X = v => x0 + (v - a) / (b - a) * (x1 - x0);
   // fond dégradé
   const g = ctx.createLinearGradient(0, 0, w, 0); g.addColorStop(0, "#f7f9fc"); g.addColorStop(1, "#eef2f8"); ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
-  const ya = h * 0.62;
+  const etroit = w < 500, ya = h * (etroit ? 0.78 : 0.62), hE = etroit ? 16 : 21;
   // bande
   const gb = ctx.createLinearGradient(x0, 0, x1, 0); gb.addColorStop(0, O.coul + "33"); gb.addColorStop(1, O.coul + "aa");
   ctx.fillStyle = gb; ctx.fillRect(x0, ya - 6, x1 - x0, 12);
@@ -207,18 +208,18 @@ function dessinerEchelle(ctx, w, h) {
   }
   ctx.fillStyle = "#4b5563"; ctx.font = "13px system-ui"; ctx.textAlign = "right"; ctx.fillText("en " + O.u, x1, ya + 42);
   // objets: placement en couches pour éviter les chevauchements
-  ctx.font = "600 12.5px system-ui";
-  const items = O.l.map(([n, v]) => ({ n, v, x: X(Math.log10(v)), w: ctx.measureText(n).width + 14 })).filter(it => it.x > x0 - 50 && it.x < x1 + 50).sort((p, q) => p.x - q.x);
+  ctx.font = etroit ? "600 10px system-ui" : "600 12.5px system-ui";
+  const items = O.l.map(([n, v]) => ({ n, v, x: X(Math.log10(v)), w: ctx.measureText(n).width + (etroit ? 9 : 14) })).filter(it => it.x > x0 - 50 && it.x < x1 + 50).sort((p, q) => p.x - q.x);
   const couches = [];
-  items.forEach(it => { let k = 0; while (couches[k] !== undefined && couches[k] > it.x - it.w / 2 - 4) k++; couches[k] = it.x + it.w / 2; it.k = k; });
+  items.forEach(it => { const xc = Math.max(it.w / 2 + 4, Math.min(w - it.w / 2 - 4, it.x)); let k = 0; while (couches[k] !== undefined && couches[k] > xc - it.w / 2 - 4) k++; couches[k] = xc + it.w / 2; it.k = k; });
   cibles = [];
-  const nc = Math.max(1, couches.length), dy = Math.min(46, (ya - 60) / nc);
+  const nc = Math.max(1, couches.length), dy = Math.min(46, (ya - (etroit ? 48 : 60)) / nc);
   items.forEach(it => {
-    const y = ya - 30 - it.k * dy;
+    const y = ya - (etroit ? 20 : 30) - it.k * dy;
     const xl = Math.max(it.w / 2 + 4, Math.min(w - it.w / 2 - 4, it.x));
     ctx.strokeStyle = O.coul + "88"; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.moveTo(it.x, ya - 6); ctx.lineTo(it.x, y + 14); ctx.lineTo(xl, y + 10); ctx.stroke();
     ctx.fillStyle = O.coul; ctx.beginPath(); ctx.arc(it.x, ya, 5, 0, 7); ctx.fill();
-    ctx.fillStyle = "#fff"; ctx.strokeStyle = O.coul; ctx.lineWidth = 1.4; rectArrondi(ctx, xl - it.w / 2, y - 10, it.w, 21, 10); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = "#fff"; ctx.strokeStyle = O.coul; ctx.lineWidth = 1.4; rectArrondi(ctx, xl - it.w / 2, y - hE / 2, it.w, hE, hE / 2); ctx.fill(); ctx.stroke();
     ctx.fillStyle = "#1e2733"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(it.n, xl, y + 0.5);
     cibles.push({ x: xl, y, w: it.w, it });
   });

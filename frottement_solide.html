@@ -80,6 +80,7 @@ button.b:disabled { opacity: 0.45; cursor: default; }
   </div>
   <div id="panneau"></div>
 </div>
+<script src="textes.js"></script>
 <script src="neon.js"></script>
 <script>
 "use strict";
@@ -252,13 +253,14 @@ function canevas(conteneur, dessiner) {
   function taille() {
     const r = conteneur.getBoundingClientRect();
     const dpr = window.devicePixelRatio || 1;
-    obj.w = Math.max(10, Math.floor(r.width));
-    obj.h = Math.max(10, Math.floor(r.height));
-    cv.width = Math.round(obj.w * dpr);
-    cv.height = Math.round(obj.h * dpr);
-    cv.style.width = obj.w + "px";
-    cv.style.height = obj.h + "px";
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const k = obj.k = echelleTelephone(r.width, 560);      // téléphone: scène réduite pour garder sa disposition
+    obj.w = Math.max(10, Math.floor(r.width / k));
+    obj.h = Math.max(10, Math.floor(r.height / k));
+    cv.width = Math.round(obj.w * k * dpr);
+    cv.height = Math.round(obj.h * k * dpr);
+    cv.style.width = obj.w * k + "px";
+    cv.style.height = obj.h * k + "px";
+    ctx.setTransform(k * dpr, 0, 0, k * dpr, 0, 0);
     if (obj.dessiner) obj.dessiner(obj);
   }
   obj.effacer = (fond) => {
@@ -283,6 +285,7 @@ function boucle(pas) {
 }
 // ---------------------------------------------------------------- outils communs de dessin
 function texteIndices(ctx, x, y, t, police, aligne) {
+  if (texteTelephone(ctx, x, y, t, police, aligne)) return;      // cadrage en mode téléphone
   const morceaux = []; let i = 0;
   while (i < t.length) {
     if (t[i] === "_") { if (t[i + 1] === "{") { const j = t.indexOf("}", i); morceaux.push([t.slice(i + 2, j), 1]); i = j + 1; }
@@ -528,9 +531,9 @@ function dessiner() {
     const N = Math.cos(al), Tt = glisse ? p.fd * Math.cos(al) : Math.sin(al);
     const n = [-Math.sin(al), Math.cos(al)], t = [Math.cos(al), Math.sin(al)];
     vect(ctx, [C[0] - 27 * n[0] * -1, C[1] - 27 * n[1]], 0, -sc, COUL.P, "P", 6, 10);
-    vect(ctx, C, sc * N * n[0], sc * N * n[1], COUL.N, "N");
+    vect(ctx, C, sc * N * n[0], sc * N * n[1], COUL.N, "N", 10, 12);
     vect(ctx, C, sc * Tt * t[0], sc * Tt * t[1], COUL.T, "T", 6, 14);
-    vect(ctx, C, sc * (N * n[0] + Tt * t[0]), sc * (N * n[1] + Tt * t[1]), COUL.R, "R");
+    vect(ctx, C, sc * (N * n[0] + Tt * t[0]), sc * (N * n[1] + Tt * t[1]), COUL.R, "R", -18, -4);
     etat.innerHTML = glisse ? "<b>glissement</b>: tan α &gt; f<sub>s</sub>" : "<b>équilibre</b>: tan α ≤ f<sub>s</sub> (R verticale, dans le cône)";
     txt(ctx, W - 20, 30, glisse ? "α > φ: le solide glisse" : "α < φ: équilibre", glisse ? COUL.T : COUL.N, "bold 16px system-ui", "d");
   }

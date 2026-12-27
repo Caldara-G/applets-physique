@@ -97,6 +97,7 @@ select.choix-exo { width: 100%; font: inherit; padding: 3px; }
   <div id="panneau"></div>
 </div>
 
+<script src="textes.js"></script>
 <script src="neon.js"></script>
 <script>
 "use strict";
@@ -269,13 +270,14 @@ function canevas(conteneur, dessiner) {
   function taille() {
     const r = conteneur.getBoundingClientRect();
     const dpr = window.devicePixelRatio || 1;
-    obj.w = Math.max(10, Math.floor(r.width));
-    obj.h = Math.max(10, Math.floor(r.height));
-    cv.width = Math.round(obj.w * dpr);
-    cv.height = Math.round(obj.h * dpr);
-    cv.style.width = obj.w + "px";
-    cv.style.height = obj.h + "px";
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const k = obj.k = echelleTelephone(r.width, 560);      // téléphone: scène réduite pour garder sa disposition
+    obj.w = Math.max(10, Math.floor(r.width / k));
+    obj.h = Math.max(10, Math.floor(r.height / k));
+    cv.width = Math.round(obj.w * k * dpr);
+    cv.height = Math.round(obj.h * k * dpr);
+    cv.style.width = obj.w * k + "px";
+    cv.style.height = obj.h * k + "px";
+    ctx.setTransform(k * dpr, 0, 0, k * dpr, 0, 0);
     if (obj.dessiner) obj.dessiner(obj);
   }
   obj.effacer = (fond) => {
@@ -300,6 +302,7 @@ function boucle(pas) {
 }
 // ---------------------------------------------------------------- outils communs de dessin
 function texteIndices(ctx, x, y, t, police, aligne) {
+  if (texteTelephone(ctx, x, y, t, police, aligne)) return;      // cadrage en mode téléphone
   const morceaux = []; let i = 0;
   while (i < t.length) {
     if (t[i] === "_") { if (t[i + 1] === "{") { const j = t.indexOf("}", i); morceaux.push([t.slice(i + 2, j), 1]); i = j + 1; }
@@ -803,7 +806,7 @@ function dessinerEtapes(ctx) {
   if (e === 1) {
     const yS = H * 0.62, xb = W * 0.2, wb = W * 0.6;
     rect(ctx, xb, yS, wb, H * 0.3, "rgba(30,136,229,0.12)"); cadre(ctx, xb, yS - 30, wb, H * 0.3 + 30, "#555", 2);
-    const xs = [xb + wb * 0.2, xb + wb * 0.5, xb + wb * 0.8], noms = ["ET (travail)", "Réf (ECS)", "CE (contre-électrode)"], cols = ["#9e9e9e", "#e67e22", "#9e9e9e"];
+    const xs = [xb + wb * 0.2, xb + wb * 0.5, xb + wb * 0.8], noms = ["ET (travail)", "Réf (ECS)", cv.k < 1 ? "CE (auxiliaire)" : "CE (contre-électrode)"], cols = ["#9e9e9e", "#e67e22", "#9e9e9e"];
     xs.forEach((x, k) => { rect(ctx, x - 9, yS - 70, 18, H * 0.25 + 40, cols[k]); txt(ctx, x, yS + H * 0.33, noms[k], "#333", "bold 13px system-ui"); });
     const yP = H * 0.12; cadre(ctx, W * 0.35, yP, W * 0.3, 50, COUL.mix, 2); txt(ctx, W * 0.5, yP + 30, "potentiostat", COUL.mix, "bold 15px system-ui");
     seg(ctx, [xs[0], yS - 70], [xs[0], yP + 25], "#333", 2); seg(ctx, [xs[0], yP + 25], [W * 0.35, yP + 25], "#333", 2);
@@ -817,7 +820,7 @@ function dessinerEtapes(ctx) {
       if (d < L1) pt = [xs[2], yS - 70 - d]; else if (d < L1 + L2) pt = [xs[2] - (d - L1), yP + 25]; else pt = [xs[0], yP + 25 + (d - L1 - L2)];
       if (!(d > L1 && d < L1 + L2 && pt[0] > W * 0.35 && pt[0] < W * 0.65)) point(ctx, pt, "", COUL.e, 0, 0, 3.5);
     }
-    txt(ctx, W * 0.5, H * 0.97, "le courant i circule entre ET et CE", "#333", "bold 13px system-ui");
+    txt(ctx, W * (cv.k < 1 ? 0.36 : 0.5), H * 0.97 + (cv.k < 1 ? 8 : 0), "le courant i circule entre ET et CE", "#333", "bold 13px system-ui");
     return;
   }
   if (e === 2) {
@@ -887,7 +890,7 @@ function dessinerEtapes(ctx) {
     courbeF(ctx, R, tot, -1.2, 2.0, -1.05, 1.05, COUL.tot, 3);
     txt(ctx, R.X(0.55), R.Y(-0.22), "Fe³⁺ → Fe²⁺", COUL.c, "bold 12px system-ui"); txt(ctx, R.X(0.15), R.Y(-0.62), "Cu²⁺ → Cu", COUL.c, "bold 12px system-ui");
     if (u > 0.5) {
-      txt(ctx, R.X(1.7), R.Y(0.6), "mur: H₂O → O₂", COUL.eau, "bold 13px system-ui"); txt(ctx, R.X(-0.4), R.Y(-0.95), "mur: H⁺ → H₂", COUL.eau, "bold 13px system-ui");
+      txt(ctx, R.X(1.7), R.Y(0.6), "mur: H₂O → O₂", COUL.eau, "bold 13px system-ui"); txt(ctx, R.X(-0.4), R.Y(cv.k < 1 ? -0.72 : -0.95), "mur: H⁺ → H₂", COUL.eau, "bold 13px system-ui");
       ctx.save(); ctx.fillStyle = nc("rgba(123,135,148,0.08)"); ctx.fillRect(R.X(-0.05), 30, R.X(1.68) - R.X(-0.05), cv.h - 60); ctx.restore();
       txt(ctx, R.X(0.8), 60, "domaine d'électroactivité (platine)", COUL.eau, "bold 13px system-ui");
     }
@@ -910,8 +913,8 @@ function dessinerEtapes(ctx) {
     }
     if (e === 8 && u > 0.4) {
       ctx.save(); ctx.fillStyle = nc("rgba(46,125,50,0.10)"); ctx.fillRect(R.X(-0.45), 30, R.X(0.16) - R.X(-0.45), cv.h - 60); ctx.restore();
-      txt(ctx, R.X(-0.15), 60, "aucune des deux réactions n'est notable", COUL.eq, "bold 13px system-ui");
-      txt(ctx, R.X(-0.15), 78, "→ pas de réaction", COUL.eq, "bold 13px system-ui");
+      txt(ctx, R.X(-0.15), cv.k < 1 ? cv.h * 0.66 : 60, "aucune des deux réactions n'est notable", COUL.eq, "bold 13px system-ui");
+      txt(ctx, R.X(-0.15), cv.k < 1 ? cv.h * 0.66 + 18 : 78, "→ pas de réaction", COUL.eq, "bold 13px system-ui");
     }
   }
 }

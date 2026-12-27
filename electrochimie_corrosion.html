@@ -97,6 +97,8 @@ select.choix-exo { width: 100%; font: inherit; padding: 3px; }
   <div id="panneau"></div>
 </div>
 
+<script src="textes.js"></script>
+<script>window.TEXTES_COURTS = {"coque en acier (cathode)": "acier (cathode)"};</script>
 <script src="neon.js"></script>
 <script>
 "use strict";
@@ -269,13 +271,14 @@ function canevas(conteneur, dessiner) {
   function taille() {
     const r = conteneur.getBoundingClientRect();
     const dpr = window.devicePixelRatio || 1;
-    obj.w = Math.max(10, Math.floor(r.width));
-    obj.h = Math.max(10, Math.floor(r.height));
-    cv.width = Math.round(obj.w * dpr);
-    cv.height = Math.round(obj.h * dpr);
-    cv.style.width = obj.w + "px";
-    cv.style.height = obj.h + "px";
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const k = obj.k = echelleTelephone(r.width, 560);      // téléphone: scène réduite pour garder sa disposition
+    obj.w = Math.max(10, Math.floor(r.width / k));
+    obj.h = Math.max(10, Math.floor(r.height / k));
+    cv.width = Math.round(obj.w * k * dpr);
+    cv.height = Math.round(obj.h * k * dpr);
+    cv.style.width = obj.w * k + "px";
+    cv.style.height = obj.h * k + "px";
+    ctx.setTransform(k * dpr, 0, 0, k * dpr, 0, 0);
     if (obj.dessiner) obj.dessiner(obj);
   }
   obj.effacer = (fond) => {
@@ -300,6 +303,7 @@ function boucle(pas) {
 }
 // ---------------------------------------------------------------- outils communs de dessin
 function texteIndices(ctx, x, y, t, police, aligne) {
+  if (texteTelephone(ctx, x, y, t, police, aligne)) return;      // cadrage en mode téléphone
   const morceaux = []; let i = 0;
   while (i < t.length) {
     if (t[i] === "_") { if (t[i + 1] === "{") { const j = t.indexOf("}", i); morceaux.push([t.slice(i + 2, j), 1]); i = j + 1; }
@@ -655,7 +659,7 @@ function dessinDiagramme(ctx, metal, x0, y0, x1, y1, opts) {
     seg(ctx, [R.X(0), R.Y(1.23)], [R.X(14), R.Y(1.23 - 0.84)], COUL.eau, 2, [7, 5]);
     seg(ctx, [R.X(0), R.Y(0)], [R.X(14), R.Y(-0.84)], COUL.eau, 2, [7, 5]);
     txt(ctx, R.X(13.8), R.Y(0.39) - 8, "O₂/H₂O", COUL.eau, "bold 12px system-ui", "d");
-    txt(ctx, R.X(13.8), R.Y(-0.84) - 8, "H₂O/H₂", COUL.eau, "bold 12px system-ui", "d");
+    txt(ctx, cv.k < 1 ? R.X(0.3) : R.X(13.8), cv.k < 1 ? R.Y(-0.36) : R.Y(-0.84) - 8, "H₂O/H₂", COUL.eau, "bold 12px system-ui", cv.k < 1 ? "g" : "d");
   }
   return R;
 }
@@ -829,9 +833,9 @@ exercicesDans(UI.zones.questions, ["Vitesse de corrosion", "Diagramme potentiel-
 /* ---------------------------------------------------------------- dessins */
 const cv = canevas(document.getElementById("z_vue"), () => {});
 let souris = null, fixe = null, RDIAG = null;
-cv.cv.addEventListener("mousemove", (ev) => { const r = cv.cv.getBoundingClientRect(); souris = [ev.clientX - r.left, ev.clientY - r.top]; });
+cv.cv.addEventListener("mousemove", (ev) => { const r = cv.cv.getBoundingClientRect(); souris = [(ev.clientX - r.left) / cv.k, (ev.clientY - r.top) / cv.k]; });
 cv.cv.addEventListener("mouseleave", () => { souris = null; });
-cv.cv.addEventListener("click", (ev) => { const r = cv.cv.getBoundingClientRect(); fixe = [ev.clientX - r.left, ev.clientY - r.top]; });
+cv.cv.addEventListener("click", (ev) => { const r = cv.cv.getBoundingClientRect(); fixe = [(ev.clientX - r.left) / cv.k, (ev.clientY - r.top) / cv.k]; });
 
 function micropiles(ctx, W, H) {
   const y0 = H * 0.55;
@@ -946,7 +950,7 @@ function dessinerEtapes(ctx) {
     const E = 0.0 - 0.9 * u, pH = 7;
     point(ctx, [R.X(pH), R.Y(E)], "", COUL.mix, 0, 0, 7);
     fleche(ctx, R.X(pH) + 16, R.Y(0), R.X(pH) + 16, R.Y(E), COUL.mix, 2);
-    txt(ctx, R.X(pH) + 24, R.Y(E) + 4, u > 0.8 ? "potentiel abaissé: immunité" : "courant imposé ou anode", COUL.mix, "bold 13px system-ui", "g");
+    txt(ctx, cv.k < 1 ? R.X(0.4) : R.X(pH) + 24, cv.k < 1 ? R.Y(-0.98) : R.Y(E) + 4, u > 0.8 ? "potentiel abaissé: immunité" : "courant imposé ou anode", COUL.mix, "bold 13px system-ui", "g");
   }
 }
 

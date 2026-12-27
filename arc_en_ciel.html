@@ -8,6 +8,7 @@
 <link rel="stylesheet" href="domaines.css">
 </head>
 <body>
+<script src="textes.js"></script>
 <script src="complements.js"></script>
 <script>
 "use strict";
@@ -109,7 +110,7 @@ function dessinerGoutte() {
       ctx.fillStyle = "#fff"; ctx.font = "13px system-ui";
       const ang = angleArc(tr.D);
       const ex = cx + pe[0] * R + tr.dir[0] * R * 1.25, ey = cy - s * (pe[1] * R + tr.dir[1] * R * 1.25);
-      ctx.fillText(`rayon de Descartes (${k === 1 ? "arc primaire" : "arc secondaire"}): ${C.fr(ang, 1)}°`, Math.max(8, Math.min(C.W - 320, ex - 120)), Math.max(110, Math.min(C.H - 70, ey + (s > 0 ? 18 : -8))));
+      ctx.fillText(`rayon de Descartes (${k === 1 ? "arc primaire" : "arc secondaire"}): ${C.fr(ang, 1)}°`, Math.max(8, Math.min(C.W - 320, ex - 120)), C.W < 500 ? C.H - 222 : Math.max(110, Math.min(C.H - 70, ey + (s > 0 ? 18 : -8))));
     }
   }
   ctx.globalCompositeOperation = "source-over";

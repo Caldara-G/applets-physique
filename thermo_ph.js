@@ -345,7 +345,7 @@ const PH = (() => {
 
     function graduations(ctx) {
       const z = V.zone();
-      ctx.save(); ctx.font = "11px system-ui"; ctx.fillStyle = "#333"; ctx.textAlign = "center";
+      ctx.save(); ctx.font = "11px system-ui"; ctx.fillStyle = typeof nc === "function" ? nc("#333") : "#333"; ctx.textAlign = "center";
       // h
       const pas = pasJoli((V.h1 - V.h0) / Math.max(4, (z.x1 - z.x0) / 70)), pas2 = pas / 5;
       for (let h = Math.ceil(V.h0 / pas2) * pas2; h <= V.h1; h += pas2) {
@@ -369,7 +369,7 @@ const PH = (() => {
       }
       ctx.restore();
       // titres
-      ctx.save(); ctx.fillStyle = "#222"; ctx.font = "12px system-ui"; ctx.textAlign = "right";
+      ctx.save(); ctx.fillStyle = typeof nc === "function" ? nc("#222") : "#222"; ctx.font = "12px system-ui"; ctx.textAlign = "right";
       ctx.fillText("h (kJ/kg)", z.x1, z.y1 + 30);
       ctx.translate(z.x0 - 44, z.y0); ctx.rotate(-Math.PI / 2); ctx.fillText("P (bar)", 0, 0); ctx.restore();
     }

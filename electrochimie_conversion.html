@@ -97,6 +97,7 @@ select.choix-exo { width: 100%; font: inherit; padding: 3px; }
   <div id="panneau"></div>
 </div>
 
+<script src="textes.js"></script>
 <script src="neon.js"></script>
 <script>
 "use strict";
@@ -269,13 +270,14 @@ function canevas(conteneur, dessiner) {
   function taille() {
     const r = conteneur.getBoundingClientRect();
     const dpr = window.devicePixelRatio || 1;
-    obj.w = Math.max(10, Math.floor(r.width));
-    obj.h = Math.max(10, Math.floor(r.height));
-    cv.width = Math.round(obj.w * dpr);
-    cv.height = Math.round(obj.h * dpr);
-    cv.style.width = obj.w + "px";
-    cv.style.height = obj.h + "px";
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const k = obj.k = echelleTelephone(r.width, 560);      // téléphone: scène réduite pour garder sa disposition
+    obj.w = Math.max(10, Math.floor(r.width / k));
+    obj.h = Math.max(10, Math.floor(r.height / k));
+    cv.width = Math.round(obj.w * k * dpr);
+    cv.height = Math.round(obj.h * k * dpr);
+    cv.style.width = obj.w * k + "px";
+    cv.style.height = obj.h * k + "px";
+    ctx.setTransform(k * dpr, 0, 0, k * dpr, 0, 0);
     if (obj.dessiner) obj.dessiner(obj);
   }
   obj.effacer = (fond) => {
@@ -300,6 +302,7 @@ function boucle(pas) {
 }
 // ---------------------------------------------------------------- outils communs de dessin
 function texteIndices(ctx, x, y, t, police, aligne) {
+  if (texteTelephone(ctx, x, y, t, police, aligne)) return;      // cadrage en mode téléphone
   const morceaux = []; let i = 0;
   while (i < t.length) {
     if (t[i] === "_") { if (t[i + 1] === "{") { const j = t.indexOf("}", i); morceaux.push([t.slice(i + 2, j), 1]); i = j + 1; }
@@ -894,7 +897,7 @@ function dessinerEtapes(ctx) {
   if (e === 8) {
     const charge = u > 0.5, sy = SYSTEMES[charge ? 4 : 3], I = sy.Imax * (charge ? 0.5 : 0.4);
     dessinIE(ctx, sy, I, 60, W - 40, H - 30, 30);
-    txt(ctx, W * 0.5, 52, charge ? "CHARGE (électrolyseur): murs de l'eau repoussés par les surpotentiels" : "DÉCHARGE (pile); pointillés gris: murs de l'eau sur Pb et PbO₂", COUL.mix, "bold 14px system-ui");
+    txt(ctx, W * 0.5, cv.k < 1 ? 16 : 52, charge ? "CHARGE (électrolyseur): murs de l'eau repoussés par les surpotentiels" : "DÉCHARGE (pile); pointillés gris: murs de l'eau sur Pb et PbO₂", COUL.mix, "bold 14px system-ui");
   }
 }
 

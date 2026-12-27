@@ -8,6 +8,7 @@
 <link rel="stylesheet" href="domaines.css">
 </head>
 <body>
+<script src="textes.js"></script>
 <script src="complements.js"></script>
 <script>
 "use strict";
@@ -295,8 +296,8 @@ function dessinerMesures() {
   ctx.shadowBlur = 0; ctx.fillStyle = "#ffe600"; ctx.font = "12px system-ui, sans-serif"; ctx.textAlign = "left"; ctx.textBaseline = "bottom";
   ctx.fillText("sonde", X + 9, Y - 7);
   // signal de la sonde
-  const w = 230, h = 70, x0 = 24, y0 = C.H - h - 74;
-  panneau(x0, y0, w, h, "Vitesse transversale à la sonde");
+  const tel = C.W < 500, w = tel ? C.W / 2 - 40 : 230, h = tel ? 56 : 70, x0 = tel ? 18 : 24, y0 = C.H - h - 74;
+  panneau(x0, y0, w, h, tel ? "Vitesse à la sonde" : "Vitesse transversale à la sonde");
   ctx.strokeStyle = "rgba(255,255,255,0.18)"; ctx.beginPath(); ctx.moveTo(x0, y0 + h / 2); ctx.lineTo(x0 + w, y0 + h / 2); ctx.stroke();
   let m = 0.05 * P.u0; for (const u of serie) m = Math.max(m, Math.abs(u));
   ctx.strokeStyle = "#00f0ff"; ctx.lineWidth = 1.8; ctx.shadowColor = "#00f0ff"; ctx.shadowBlur = 6; ctx.beginPath();
@@ -305,14 +306,14 @@ function dessinerMesures() {
   ctx.font = "11.5px system-ui, sans-serif"; ctx.textBaseline = "alphabetic";
   if (stMesure != null) {
     ctx.fillStyle = stStable ? "#ffe600" : "rgba(255,230,0,0.6)";
-    ctx.fillText(`St = fD/U = ${C.fr(stMesure, 3)}` + (stStable ? "" : "  (mesure en cours…)"), x0, y0 + h + 15);
+    ctx.fillText(`St = fD/U = ${C.fr(stMesure, 3)}` + (stStable ? "" : tel ? " …" : "  (mesure en cours…)"), x0, y0 + h + 15);
   } else {
     ctx.fillStyle = "rgba(255,255,255,0.6)";
-    ctx.fillText(P.Re < 47 ? "pas d'oscillation: sillage stationnaire" : "en attente d'oscillations régulières…", x0, y0 + h + 15);
+    ctx.fillText(P.Re < 47 ? (tel ? "sillage stationnaire" : "pas d'oscillation: sillage stationnaire") : tel ? "en attente…" : "en attente d'oscillations régulières…", x0, y0 + h + 15);
   }
   // St(Re) : mesures et loi empirique de Roshko pour le cylindre
-  const W2 = 230, H2 = 110, x1 = C.W - W2 - 24, y1 = C.H - H2 - 84;
-  panneau(x1, y1, W2, H2, "Nombre de Strouhal St en fonction de Re");
+  const W2 = tel ? C.W / 2 - 46 : 230, H2 = tel ? 56 : 110, x1 = C.W - W2 - (tel ? 18 : 24), y1 = tel ? y0 : C.H - H2 - 84;
+  panneau(x1, y1, W2, H2, tel ? "Strouhal: St(Re)" : "Nombre de Strouhal St en fonction de Re");
   const RX = r => x1 + r / 400 * W2, RY = st => y1 + H2 - st / 0.3 * H2;
   ctx.strokeStyle = "rgba(255,255,255,0.13)"; ctx.fillStyle = "rgba(255,255,255,0.45)"; ctx.font = "9.5px system-ui, sans-serif";
   ctx.beginPath();
@@ -329,8 +330,8 @@ function dessinerMesures() {
   ctx.fillStyle = "#ff2bd6"; ctx.shadowColor = "#ff2bd6"; ctx.shadowBlur = 8;
   for (const [r, st] of pointsSt) { ctx.beginPath(); ctx.arc(RX(r), RY(st), 3.6, 0, 2 * Math.PI); ctx.fill(); }
   ctx.shadowBlur = 0; ctx.textAlign = "left"; ctx.textBaseline = "alphabetic"; ctx.font = "10.5px system-ui, sans-serif";
-  ctx.fillStyle = "#00f0ff"; ctx.fillText("- - loi de Roshko", x1, y1 + H2 + 26);
-  ctx.fillStyle = "#ff2bd6"; ctx.fillText("● vos mesures (cylindre)", x1 + 100, y1 + H2 + 26);
+  ctx.fillStyle = "#00f0ff"; ctx.fillText(tel ? "- - Roshko" : "- - loi de Roshko", x1, y1 + H2 + 26);
+  ctx.fillStyle = "#ff2bd6"; ctx.fillText(tel ? "● mesures" : "● vos mesures (cylindre)", x1 + (tel ? 70 : 100), y1 + H2 + 26);
   ctx.restore();
 }
 const STOPS = [[0, 0, 4], [87, 16, 110], [188, 55, 84], [249, 142, 9], [252, 255, 164]];

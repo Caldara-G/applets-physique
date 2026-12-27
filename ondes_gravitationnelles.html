@@ -11,6 +11,7 @@
 </style>
 </head>
 <body>
+<script src="textes.js"></script>
 <script src="complements.js"></script>
 <script src="visite.js"></script>
 <script>
@@ -211,7 +212,7 @@ function dessinerBinaire(x0, y0, w, h) {
   ctx.restore();
 }
 function dessinerAnneau(x0, y0, w, h) {
-  cadreIncrust(x0, y0, w, h, P.obs === "dessus" ? "Anneau de particules (vu du dessus)" : "Anneau de particules (Terre)");
+  cadreIncrust(x0, y0, w, h, w < 200 ? "Anneau de masses" : P.obs === "dessus" ? "Anneau de particules (vu du dessus)" : "Anneau de particules (Terre)");
   const tObs = t - rObs();
   const [hp, hx] = hObs(tObs);
   const e = P.exag, cx = x0 + w / 2, cy = y0 + 14 + (h - 14) / 2, r0 = Math.min(w, h - 30) * 0.32;
@@ -228,11 +229,11 @@ function dessinerAnneau(x0, y0, w, h) {
   for (const p of pts) C.halo(p[0], p[1], 7, "rgba(255,230,0,0.9)", 0.9);
   ctx.globalCompositeOperation = "source-over";
   ctx.fillStyle = "#cfc8e8"; ctx.font = "11px system-ui"; ctx.textAlign = "center";
-  ctx.fillText("déformation exagérée environ 10²⁰ fois", cx, y0 + h - 6);
+  if (w > 200) ctx.fillText("déformation exagérée environ 10²⁰ fois", cx, y0 + h - 6);
 }
 function rObs() { const G = geom(); return 0.9 * (G.cx - 20) / G.s; }
 function dessinerSignal(x0, y0, w, h) {
-  cadreIncrust(x0, y0, w, h, "Signal reçu par le détecteur: h(t)");
+  cadreIncrust(x0, y0, w, h, C.W < 500 ? "Signal reçu: h(t)" : "Signal reçu par le détecteur: h(t)");
   const fen = 700, tObs = t - rObs();
   const yc = y0 + 14 + (h - 14) / 2, amp = (h - 30) / 2;
   ctx.strokeStyle = "rgba(255,255,255,0.15)"; ctx.beginPath(); ctx.moveTo(x0 + 8, yc); ctx.lineTo(x0 + w - 8, yc); ctx.stroke();
@@ -252,7 +253,7 @@ function dessinerSignal(x0, y0, w, h) {
   ctx.shadowBlur = 0;
   ctx.fillStyle = "#a8a2c0"; ctx.font = "11px system-ui"; ctx.textAlign = "right";
   const dur = fen * S.M * TSOL * 1000;
-  ctx.fillText("fenêtre: " + fr(dur, dur < 10 ? 1 : 0) + " ms" + (P.obs === "dessus" ? "   vert: h₊, jaune: h×" : "   (h₊ seul dans le plan de l'orbite)"), x0 + w - 10, y0 + 17);
+  ctx.fillText("fenêtre: " + fr(dur, dur < 10 ? 1 : 0) + " ms" + (P.obs === "dessus" ? "   vert: h₊, jaune: h×" : "   (h₊ seul dans le plan de l'orbite)"), x0 + w - 10, C.W < 500 ? y0 + h - 6 : y0 + 17);
 }
 
 // ---------------------------------------------------------------- dessin principal
@@ -280,6 +281,11 @@ function dessiner() {
   }
   // incrustations
   const wI = 230, hI = 210;
+  if (C.W < 500) {      // téléphone: la binaire est déjà au centre de la vue
+    dessinerAnneau(C.W - 142, C.H - 190, 132, 140); dessinerSignal(10, C.H - 112, C.W - 162, 100);
+    if (hudC++ % 6 === 0) majHud();
+    return;
+  }
   dessinerBinaire(C.W - wI - 10, 10, wI, hI);
   dessinerAnneau(C.W - wI - 10, 20 + hI, wI, hI);
   dessinerSignal(10, C.H - 120, C.W - 20 - 150, 106);

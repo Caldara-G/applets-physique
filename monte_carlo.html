@@ -80,6 +80,7 @@ button.b:disabled { opacity: 0.45; cursor: default; }
   </div>
   <div id="panneau"></div>
 </div>
+<script src="textes.js"></script>
 <script src="neon.js"></script>
 <script>
 "use strict";
@@ -252,13 +253,14 @@ function canevas(conteneur, dessiner) {
   function taille() {
     const r = conteneur.getBoundingClientRect();
     const dpr = window.devicePixelRatio || 1;
-    obj.w = Math.max(10, Math.floor(r.width));
-    obj.h = Math.max(10, Math.floor(r.height));
-    cv.width = Math.round(obj.w * dpr);
-    cv.height = Math.round(obj.h * dpr);
-    cv.style.width = obj.w + "px";
-    cv.style.height = obj.h + "px";
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const k = obj.k = echelleTelephone(r.width, 560);      // téléphone: scène réduite pour garder sa disposition
+    obj.w = Math.max(10, Math.floor(r.width / k));
+    obj.h = Math.max(10, Math.floor(r.height / k));
+    cv.width = Math.round(obj.w * k * dpr);
+    cv.height = Math.round(obj.h * k * dpr);
+    cv.style.width = obj.w * k + "px";
+    cv.style.height = obj.h * k + "px";
+    ctx.setTransform(k * dpr, 0, 0, k * dpr, 0, 0);
     if (obj.dessiner) obj.dessiner(obj);
   }
   obj.effacer = (fond) => {
@@ -283,6 +285,7 @@ function boucle(pas) {
 }
 // ---------------------------------------------------------------- outils communs de dessin
 function texteIndices(ctx, x, y, t, police, aligne) {
+  if (texteTelephone(ctx, x, y, t, police, aligne)) return;      // cadrage en mode téléphone
   const morceaux = []; let i = 0;
   while (i < t.length) {
     if (t[i] === "_") { if (t[i + 1] === "{") { const j = t.indexOf("}", i); morceaux.push([t.slice(i + 2, j), 1]); i = j + 1; }
@@ -511,7 +514,7 @@ function dessiner() {
   const [a0, b0] = ajuster(YS); seg(ctx, [X(0), Y(b0)], [X(1.4), Y(a0 * 1.4 + b0)], "#7b2d8e", 2.5);
   XS.forEach((x, i) => { seg(ctx, [X(x), Y(YS[i] - UY)], [X(x), Y(YS[i] + UY)], "#111", 1.5); point(ctx, [X(x), Y(YS[i])], "", "#111", 0, 0, 4);
     if (droites.length) point(ctx, [X(x), Y(droites[droites.length - 1][2][i])], "", "rgba(198,40,40,0.8)", 0, 0, 3.5); });
-  txt(ctx, x0 + 10, y0 + 20, "points mesurés et barres d'incertitude; en rouge: un tirage", "#555", "12px system-ui", "g");
+  txt(ctx, x0 + 10, cv.k < 1 ? 18 : y0 + 20, "points mesurés et barres d'incertitude; en rouge: un tirage", "#555", "12px system-ui", "g");
   if (pentes.length > 30) {
     const [m, s] = stats(pentes);
     histogramme(ctx, Z2, pentes, m, s, "#7b2d8e", "pente");

@@ -77,6 +77,7 @@ button.b.actif { background: #dce7f7; border-color: #7f9fcf; }
   </div>
   <div id="panneau"></div>
 </div>
+<script src="textes.js"></script>
 <script src="neon.js"></script>
 <script>
 "use strict";
@@ -965,7 +966,7 @@ function dessinerOnde(o) {
     const cmp = calc.comp.find((c) => c.sansDisp);
     if (cmp) { const l2 = largeur(x, cmp.zr, cmp.zi); if (l2) txt += " (sans dispersion: " + fmt(l2.sig, 2) + ")"; }
   }
-  texte(ctx, txt, R.cadre.x + 8, R.cadre.y + 18, { taille: 13 });
+  texte(ctx, txt, R.cadre.x + 8, o.w < 450 ? R.cadre.y + R.cadre.h - 8 : R.cadre.y + 18, { taille: o.w < 450 ? 10.5 : 13 });
   const items = [[m.quantique ? "Re ψ" : "s(x, t)", RGB_ONDE], ["enveloppe", RGB_ENV, [5, 4]]];
   if (calc.propag && calc.vg > 0) items.push(["centre (v_g)", RGB_VG], ["crête (v_φ)", RGB_VPHI, "point"]);
   for (const c of calc.comp) items.unshift([c.nom, c.couleur]);

@@ -17,6 +17,7 @@ table.iter td { text-align: right; padding: 1px 5px; }
   <div id="principal"></div>
   <div id="panneau"></div>
 </div>
+<script src="textes.js"></script>
 <script src="outils.js"></script>
 <script>
 "use strict";
@@ -271,7 +272,7 @@ function dessinZB(ctx, w, h) {
   // repère: dichotomie 2^-n
   const L0 = Math.abs(Z.b - Z.a);
   GB.courbe(ctx, [0, GB.xmax], [L0, L0 * Math.pow(2, -GB.xmax)], "rgba(90,100,120,0.45)", 1.3, [5, 4]);
-  ctx.fillStyle = "#5b6675"; ctx.font = "11px system-ui"; ctx.textAlign = "left"; ctx.fillText("pente de la dichotomie (÷2 par itération)", GB.X(1) + 4, GB.Y(L0 * Math.pow(2, -1)) - 8);
+  ctx.fillStyle = "#5b6675"; ctx.font = "11px system-ui"; ctx.textAlign = "left"; ctx.fillText("pente de la dichotomie (÷2 par itération)", GB.X(1) + (GB.x1 - GB.x0 < 400 ? 40 : 4), GB.Y(L0 * Math.pow(2, -1)) - (GB.x1 - GB.x0 < 400 ? -34 : 8));
   GB.logy = false;
   // tableau
   let html = Z.msg ? "<span class='ko'>" + Z.msg + "</span><br>" : "";

@@ -77,6 +77,7 @@ button.b.actif { background: #dce7f7; border-color: #7f9fcf; }
   </div>
   <div id="panneau"></div>
 </div>
+<script src="textes.js"></script>
 <script src="neon.js"></script>
 <script>
 "use strict";
@@ -778,7 +779,7 @@ function dessinerProfil(o) {
   courbe(ctx, R, X, th, "#d32f2f", 2.4);
   const tau = (etat.Lcm / 100) ** 2 / MATERIAUX[etat.materiau];
   texte(ctx, `t / τ = ${fmt(t, 3)}   (t = ${duree(t * tau)} pour ${etat.materiau.toLowerCase()}, L = ${fmt(etat.Lcm, 0)} cm)`,
-        R.cadre.x + 8, R.cadre.y + 18, { taille: 12.5 });
+        R.cadre.x + 8, o.w < 450 ? R.cadre.y + R.cadre.h - 10 : R.cadre.y + 18, { taille: o.w < 450 ? 10.5 : 12.5 });
   const items = [["T(x, t)", "#d32f2f"]];
   if (rp) items.push(["régime permanent", "#2e9d3a", [7, 4]]);
   if (etat.cliches) items.push(["profils antérieurs (Δt = 0,02 τ)", "#1f5fbf"]);

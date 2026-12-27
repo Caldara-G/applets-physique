@@ -80,6 +80,8 @@ button.b:disabled { opacity: 0.45; cursor: default; }
   </div>
   <div id="panneau"></div>
 </div>
+<script src="textes.js"></script>
+<script>window.TEXTES_COURTS = {"Énergie potentielle E_p = −m B cos α (en unités de m|B|)": "E_p = −m B cos α (unité: m|B|)"};</script>
 <script src="neon.js"></script>
 <script>
 "use strict";
@@ -252,13 +254,14 @@ function canevas(conteneur, dessiner) {
   function taille() {
     const r = conteneur.getBoundingClientRect();
     const dpr = window.devicePixelRatio || 1;
-    obj.w = Math.max(10, Math.floor(r.width));
-    obj.h = Math.max(10, Math.floor(r.height));
-    cv.width = Math.round(obj.w * dpr);
-    cv.height = Math.round(obj.h * dpr);
-    cv.style.width = obj.w + "px";
-    cv.style.height = obj.h + "px";
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const k = obj.k = echelleTelephone(r.width, 560);      // téléphone: scène réduite pour garder sa disposition
+    obj.w = Math.max(10, Math.floor(r.width / k));
+    obj.h = Math.max(10, Math.floor(r.height / k));
+    cv.width = Math.round(obj.w * k * dpr);
+    cv.height = Math.round(obj.h * k * dpr);
+    cv.style.width = obj.w * k + "px";
+    cv.style.height = obj.h * k + "px";
+    ctx.setTransform(k * dpr, 0, 0, k * dpr, 0, 0);
     if (obj.dessiner) obj.dessiner(obj);
   }
   obj.effacer = (fond) => {
@@ -283,6 +286,7 @@ function boucle(pas) {
 }
 // ---------------------------------------------------------------- outils communs de dessin
 function texteIndices(ctx, x, y, t, police, aligne) {
+  if (texteTelephone(ctx, x, y, t, police, aligne)) return;      // cadrage en mode téléphone
   const morceaux = []; let i = 0;
   while (i < t.length) {
     if (t[i] === "_") { if (t[i + 1] === "{") { const j = t.indexOf("}", i); morceaux.push([t.slice(i + 2, j), 1]); i = j + 1; }
@@ -544,7 +548,7 @@ const sci = (v, d) => { if (v === 0) return "0"; const e = Math.floor(Math.log10
 // ---------------------------------------------------------------- canvas et souris
 const cv = canevas(document.getElementById("z_vue"), () => {});
 let zones = {};
-function posSouris(e) { const r = cv.cv.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; }
+function posSouris(e) { const r = cv.cv.getBoundingClientRect(); return [(e.clientX - r.left) / cv.k, (e.clientY - r.top) / cv.k]; }
 cv.cv.addEventListener("pointerdown", (e) => {
   const [x, y] = posSouris(e);
   if (p.mode === 0 && zones.bous) {
@@ -593,7 +597,7 @@ function dessinerA() {
   for (let k = -3; k <= 3; k++) { const y = cy + k * S.h * 0.13; if (y < S.y + 40 || y > S.y + S.h - 10) continue;
     seg(ctx, [S.x + 14, y], [S.x + S.w - 14, y], "#9db7d9", 1.2);
     for (let j = 1; j <= 3; j++) { const x = S.x + S.w * j / 4; fleche(ctx, x - 7 * Bs, y, x + 7 * Bs, y, "#9db7d9", 1.2); } }
-  txt(ctx, S.x + 16, S.y + 26, "Vue de dessus — champ total B = B_h + B_1 = " + fmt(A.Bh + A.B1, 0) + " µT", "#333", "bold 13px system-ui", "g");
+  txt(ctx, S.x + 16, S.y + 26, (cv.k < 1 ? "Vue de dessus: B = " : "Vue de dessus — champ total B = B_h + B_1 = ") + fmt(A.Bh + A.B1, 0) + " µT", "#333", "bold 13px system-ui", "g");
   // cadran
   ctx.save(); ctx.fillStyle = nc("rgba(255,255,255,0.75)"); ctx.beginPath(); ctx.arc(cx, cy, R, 0, 2 * Math.PI); ctx.fill(); ctx.restore();
   ctx.save(); ctx.strokeStyle = nc("#666"); ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(cx, cy, R, 0, 2 * Math.PI); ctx.stroke();

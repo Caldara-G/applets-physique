@@ -80,6 +80,7 @@ button.b:disabled { opacity: 0.45; cursor: default; }
   </div>
   <div id="panneau"></div>
 </div>
+<script src="textes.js"></script>
 <script src="neon.js"></script>
 <script>
 "use strict";
@@ -252,13 +253,14 @@ function canevas(conteneur, dessiner) {
   function taille() {
     const r = conteneur.getBoundingClientRect();
     const dpr = window.devicePixelRatio || 1;
-    obj.w = Math.max(10, Math.floor(r.width));
-    obj.h = Math.max(10, Math.floor(r.height));
-    cv.width = Math.round(obj.w * dpr);
-    cv.height = Math.round(obj.h * dpr);
-    cv.style.width = obj.w + "px";
-    cv.style.height = obj.h + "px";
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const k = obj.k = echelleTelephone(r.width, 560);      // téléphone: scène réduite pour garder sa disposition
+    obj.w = Math.max(10, Math.floor(r.width / k));
+    obj.h = Math.max(10, Math.floor(r.height / k));
+    cv.width = Math.round(obj.w * k * dpr);
+    cv.height = Math.round(obj.h * k * dpr);
+    cv.style.width = obj.w * k + "px";
+    cv.style.height = obj.h * k + "px";
+    ctx.setTransform(k * dpr, 0, 0, k * dpr, 0, 0);
     if (obj.dessiner) obj.dessiner(obj);
   }
   obj.effacer = (fond) => {
@@ -283,6 +285,7 @@ function boucle(pas) {
 }
 // ---------------------------------------------------------------- outils communs de dessin
 function texteIndices(ctx, x, y, t, police, aligne) {
+  if (texteTelephone(ctx, x, y, t, police, aligne)) return;      // cadrage en mode téléphone
   const morceaux = []; let i = 0;
   while (i < t.length) {
     if (t[i] === "_") { if (t[i + 1] === "{") { const j = t.indexOf("}", i); morceaux.push([t.slice(i + 2, j), 1]); i = j + 1; }
@@ -415,14 +418,14 @@ function dessiner() {
   const c = Math.ceil(Math.sqrt(Math.min(400, n))), d = Math.min((A.w - 40) / c, (A.h - 60) / c);
   etat.forEach((s, i) => { const r = Math.floor(i / c), k = i % c; ctx.fillStyle = nc(s ? COUL.n2 : COUL.n1);
     ctx.beginPath(); ctx.arc(A.x + 20 + d * (k + 0.5), A.y + 40 + d * (r + 0.5), Math.max(1.5, d * 0.38), 0, 2 * Math.PI); ctx.fill(); });
-  txt(ctx, A.x + 20, A.y + 24, n <= 400 ? "les N = " + n + " particules (rouge: +ε, bleu: −ε)" : "400 des N = " + fmt(n, 0) + " particules", "#333", "12px system-ui", "g");
+  txt(ctx, A.x + 20, A.y + 24, n <= 400 ? (cv.k < 1 ? "N = " + n + " (rouge: +ε, bleu: −ε)" : "les N = " + n + " particules (rouge: +ε, bleu: −ε)") : "400 des N = " + fmt(n, 0) + " particules", "#333", "12px system-ui", "g");
   // histogramme de E/(Nε)
   const B = { x: W * 0.34, y: 10, w: W * 0.64, h: H * 0.55 };
   const x0 = B.x + 40, x1 = B.x + B.w - 10, y1 = B.y + B.h - 30, y0 = B.y + 30;
   const lo = Math.max(-1, mth - 5 * sth), hi = Math.min(1, mth + 5 * sth);
   const X = (v) => x0 + (x1 - x0) * (v - lo) / (hi - lo);
   fleche(ctx, x0, y1, x1 + 6, y1, "#333", 1.2);
-  txt(ctx, x1, y1 + 22, "E / (N ε)", "#333", "italic 14px 'Times New Roman', serif", "d");
+  txt(ctx, x1, y1 + (cv.k < 1 ? 36 : 22), "E / (N ε)", "#333", "italic 14px 'Times New Roman', serif", "d");
   const dec = Math.max(1, Math.ceil(-Math.log10(hi - lo)) + 1);
   for (let k = 0; k <= 4; k++) { const v = lo + (hi - lo) * k / 4; seg(ctx, [X(v), y1], [X(v), y1 + 5], "#333", 1); txt(ctx, X(v), y1 + 18, fmt(v, dec), "#333", "12px system-ui"); }
   const nb = 120, h = new Array(nb).fill(0);
@@ -436,7 +439,7 @@ function dessiner() {
   }
   seg(ctx, [X(mth), y0 - 10], [X(mth), y1], COUL.th, 1.5);
   txt(ctx, X(mth) + 6, y0 - 2, "⟨E⟩/(Nε) = −th(ε/kT)", COUL.th, "bold 13px system-ui", "g");
-  txt(ctx, x0, B.y + 8, "histogramme de " + tirages.length + " tirages (pointillés: loi gaussienne d'écart-type ΔE)", "#333", "12px system-ui", "g");
+  txt(ctx, x0, B.y + 8, "histogramme de " + tirages.length + (cv.k < 1 ? " tirages (pointillés: loi gaussienne)" : " tirages (pointillés: loi gaussienne d'écart-type ΔE)"), "#333", "12px system-ui", "g");
   // écart-type relatif en fonction de N
   const Cz = { x: W * 0.34, y: H * 0.58, w: W * 0.64, h: H * 0.42 };
   const gx0 = Cz.x + 60, gx1 = Cz.x + Cz.w - 20, gy0 = Cz.y + 20, gy1 = Cz.y + Cz.h - 34;

@@ -80,6 +80,8 @@ button.b:disabled { opacity: 0.45; cursor: default; }
   </div>
   <div id="panneau"></div>
 </div>
+<script src="textes.js"></script>
+<script>window.TEXTES_COURTS = {"Néguentropie −S en fonction de x/L (piston immobile, même énergie)": "−S en fonction de x/L (même énergie)", "−S(t) − (−S_{eq}) (unités de S_{eq} − S_0)": "(S_{eq} − S)/(S_{eq} − S_0)"};</script>
 <script src="neon.js"></script>
 <script>
 "use strict";
@@ -252,13 +254,14 @@ function canevas(conteneur, dessiner) {
   function taille() {
     const r = conteneur.getBoundingClientRect();
     const dpr = window.devicePixelRatio || 1;
-    obj.w = Math.max(10, Math.floor(r.width));
-    obj.h = Math.max(10, Math.floor(r.height));
-    cv.width = Math.round(obj.w * dpr);
-    cv.height = Math.round(obj.h * dpr);
-    cv.style.width = obj.w + "px";
-    cv.style.height = obj.h + "px";
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const k = obj.k = echelleTelephone(r.width, 560);      // téléphone: scène réduite pour garder sa disposition
+    obj.w = Math.max(10, Math.floor(r.width / k));
+    obj.h = Math.max(10, Math.floor(r.height / k));
+    cv.width = Math.round(obj.w * k * dpr);
+    cv.height = Math.round(obj.h * k * dpr);
+    cv.style.width = obj.w * k + "px";
+    cv.style.height = obj.h * k + "px";
+    ctx.setTransform(k * dpr, 0, 0, k * dpr, 0, 0);
     if (obj.dessiner) obj.dessiner(obj);
   }
   obj.effacer = (fond) => {
@@ -283,6 +286,7 @@ function boucle(pas) {
 }
 // ---------------------------------------------------------------- outils communs de dessin
 function texteIndices(ctx, x, y, t, police, aligne) {
+  if (texteTelephone(ctx, x, y, t, police, aligne)) return;      // cadrage en mode téléphone
   const morceaux = []; let i = 0;
   while (i < t.length) {
     if (t[i] === "_") { if (t[i + 1] === "{") { const j = t.indexOf("}", i); morceaux.push([t.slice(i + 2, j), 1]); i = j + 1; }
@@ -617,7 +621,7 @@ function pasGtrace(dt) {
 }
 cv.cv.addEventListener("pointerdown", (e) => {
   if (p.mode !== 1 || !zoneCarte) return;
-  const r = cv.cv.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top, g = zoneCarte;
+  const r = cv.cv.getBoundingClientRect(), x = (e.clientX - r.left) / cv.k, y = (e.clientY - r.top) / cv.k, g = zoneCarte;
   if (x < g.x0 || x > g.x1 || y < g.y0 || y > g.y1) return;
   G.V = (Vmin + (Vmax - Vmin) * (x - g.x0) / (g.x1 - g.x0)); G.T = Tmax - (Tmax - Tmin) * (y - g.y0) / (g.y1 - g.y0);
   Object.assign(G, { v: 0, h: [], t: 0, scree: 0, marche: true }); trajet = [];

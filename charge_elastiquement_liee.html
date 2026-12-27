@@ -80,6 +80,7 @@ button.b:disabled { opacity: 0.45; cursor: default; }
   </div>
   <div id="panneau"></div>
 </div>
+<script src="textes.js"></script>
 <script src="neon.js"></script>
 <script>
 "use strict";
@@ -252,13 +253,14 @@ function canevas(conteneur, dessiner) {
   function taille() {
     const r = conteneur.getBoundingClientRect();
     const dpr = window.devicePixelRatio || 1;
-    obj.w = Math.max(10, Math.floor(r.width));
-    obj.h = Math.max(10, Math.floor(r.height));
-    cv.width = Math.round(obj.w * dpr);
-    cv.height = Math.round(obj.h * dpr);
-    cv.style.width = obj.w + "px";
-    cv.style.height = obj.h + "px";
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const k = obj.k = echelleTelephone(r.width, 560);      // téléphone: scène réduite pour garder sa disposition
+    obj.w = Math.max(10, Math.floor(r.width / k));
+    obj.h = Math.max(10, Math.floor(r.height / k));
+    cv.width = Math.round(obj.w * k * dpr);
+    cv.height = Math.round(obj.h * k * dpr);
+    cv.style.width = obj.w * k + "px";
+    cv.style.height = obj.h * k + "px";
+    ctx.setTransform(k * dpr, 0, 0, k * dpr, 0, 0);
     if (obj.dessiner) obj.dessiner(obj);
   }
   obj.effacer = (fond) => {
@@ -283,6 +285,7 @@ function boucle(pas) {
 }
 // ---------------------------------------------------------------- outils communs de dessin
 function texteIndices(ctx, x, y, t, police, aligne) {
+  if (texteTelephone(ctx, x, y, t, police, aligne)) return;      // cadrage en mode téléphone
   const morceaux = []; let i = 0;
   while (i < t.length) {
     if (t[i] === "_") { if (t[i + 1] === "{") { const j = t.indexOf("}", i); morceaux.push([t.slice(i + 2, j), 1]); i = j + 1; }
@@ -432,7 +435,7 @@ function dessiner() {
   const pz = -(ye - (cy - 70));                    // p = −e x (en haut si électron en bas)
   if (Math.abs(pz) > 1) fleche(ctx, cx - 40, cy - 35, cx - 40, cy - 35 + 2.5 * pz, COUL.p, 3);
   txt(ctx, cx - 50, cy - 35, "p(t)", COUL.p, "bold 14px system-ui", "d");
-  txt(ctx, S.x + S.w / 2, S.y + 30, "déphasage de p par rapport à E: " + Math.round(phi(p.u) * 180 / Math.PI) + "°", "#333", "13px system-ui");
+  txt(ctx, cv.k < 1 ? S.x + 14 : S.x + S.w / 2, S.y + 30, "déphasage de p par rapport à E: " + Math.round(phi(p.u) * 180 / Math.PI) + "°", "#333", "13px system-ui", cv.k < 1 ? "g" : undefined);
   // courbes
   courbe(ctx, G1, A, 0.01, 60, COUL.p, "amplitude du dipôle induit |p| / p_{0} (p_{0}: réponse statique)", true);
   courbe(ctx, G2, P, 1e-5, 2000, COUL.P, "puissance diffusée (unités arbitraires)", true, (X, Y, y0, y1) => {
@@ -440,7 +443,7 @@ function dessiner() {
     ctx.save(); ctx.fillStyle = nc("rgba(46,125,50,0.08)"); ctx.fillRect(X(0.05), y0, X(0.5) - X(0.05), y1 - y0);
     ctx.fillStyle = nc("rgba(230,126,34,0.10)"); ctx.fillRect(X(0.75), y0, X(1.35) - X(0.75), y1 - y0); ctx.restore();
     txt(ctx, X(0.15), y0 + 20, "Rayleigh: ∝ ω⁴", COUL.ray, "bold 13px system-ui"); txt(ctx, X(1), y0 + 20, "résonance", COUL.res, "bold 13px system-ui");
-    txt(ctx, X(3), y0 + 20, "ω ≫ ω_0: indépendant de ω", "#555", "12px system-ui");
+    txt(ctx, X(3), y0 + (cv.k < 1 ? 78 : 20), "ω ≫ ω_0: indépendant de ω", "#555", "12px system-ui");
   });
   const u = p.u;
   etat.innerHTML = u < 0.5 ? "<b>Domaine de Rayleigh</b> (ω ≪ ω<sub>0</sub>): p quasi en phase avec E et indépendant de ω; puissance diffusée ∝ ω⁴."
