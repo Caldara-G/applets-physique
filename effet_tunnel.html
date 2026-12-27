@@ -72,6 +72,11 @@ button.b.actif { background: #dce7f7; border-color: #7f9fcf; }
 .zoom button { width: 24px; height: 22px; padding: 0; border: 1px solid #b8bec8; background: #f5f6f8;
   border-radius: 3px; cursor: pointer; font-size: 15px; line-height: 1; }
 .barre { display: flex; align-items: center; gap: 8px; flex: none; }
+/* téléphone: tous les boutons visibles, filigrane au-dessus de la barre */
+body.mode-tel .barre { flex-wrap: wrap; justify-content: center; gap: 5px; }
+body.mode-tel .barre > span[style] { display: none; }
+body.mode-tel .barre button.b { padding: 6px 9px; }
+body.mode-tel.mt-applet .filigrane { bottom: auto !important; right: 6px; top: 9px; }
 .horloge { min-width: 90px; text-align: right; font: 14px ui-monospace, monospace; background: #fff;
   border: 1px solid #ccc; border-radius: 3px; padding: 4px 8px; }
 .legende-phase { height: 12px; width: 120px; border: 1px solid #aaa;

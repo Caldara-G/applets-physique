@@ -80,7 +80,7 @@ details.comprendre div { line-height: 1.55; margin-top: 4px; }
     <div class="zone" id="z_coupe" data-mt-nom="Coupe du sol" style="flex: 0.9"></div>
     <div style="flex: 1.25; display: flex; flex-direction: column; gap: 8px; min-width: 0">
       <div class="zone" id="z_prof" data-mt-nom="Profil T(z)" style="flex: 1.1"></div>
-      <div class="zone" id="z_temps" data-mt-nom="T(t) en surface et en profondeur" style="flex: 1"></div>
+      <div class="zone" id="z_temps" data-mt-nom="T(t)" style="flex: 1"></div>
     </div>
   </div>
   <div id="panneau"></div>
@@ -514,7 +514,7 @@ let geomCoupe = null;
 function dessinerCoupe(o) {
   const ctx = o.ctx; o.effacer();
   const comp = composantes(), zm = zMax(comp), A = amplMax(comp) || 1, t = etat.t;
-  const xg = 46, xd = o.w - 58, yS = Math.max(70, o.h * 0.14), yB = o.h - 18;
+  const xg = 46, xd = o.w - 58, yS = Math.max(70, o.h * 0.14), yB = o.h - (document.body.classList.contains("mode-tel") ? 38 : 18);      // place pour le filigrane sur téléphone
   geomCoupe = { yS, yB, zm };
   const Z = (z) => yS + (yB - yS) * z / zm;
   // ciel: jour/nuit selon l'heure solaire

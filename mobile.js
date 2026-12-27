@@ -53,8 +53,9 @@
     /* applets graphiques + panneau */
     "body.mode-tel.mt-applet{overflow:hidden}",
     "body.mode-tel.mt-applet #app{position:fixed;inset:0;display:flex;flex-direction:column;height:auto}",
-    "body.mode-tel.mt-applet #principal{flex:1 1 0 !important;height:auto !important;min-height:0;min-width:0;padding:4px;gap:4px}",
-    "body.mode-tel.mt-applet .ligne-zones{display:contents}",
+    "body.mode-tel.mt-applet #principal{flex:1 1 0 !important;height:auto !important;min-height:0;min-width:0;padding:4px;gap:4px;",
+    "  flex-direction:column !important}",
+    "body.mode-tel.mt-applet .ligne-zones,body.mode-tel.mt-applet .mt-groupe{display:contents !important}",
     /* graphiques non affichés: gardés à pleine taille (hors de vue) pour que leur tracé reste valide */
     "body.mode-tel.mt-applet .zone:not(.mt-actif){position:absolute !important;left:0;top:0;width:100%;height:100%;",
     "  visibility:hidden;pointer-events:none;z-index:-1}",
@@ -219,6 +220,10 @@
     var app = doc.getElementById("app"), principal = doc.getElementById("principal");
     var panneau = doc.getElementById("panneau");
     zones = liste(".zone", principal);
+    // conteneurs intermédiaires (disposition en colonnes sur ordinateur): effacés en mode téléphone
+    zones.forEach(function (z) {
+      for (var e = z.parentNode; e && e !== principal; e = e.parentNode) e.classList.add("mt-groupe");
+    });
     var choisirZone = function (i) {
       marquer(zones, i);
       if (ongletsA) marquer(ongletsA.boutons, i);

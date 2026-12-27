@@ -337,7 +337,7 @@ function repere(ctx, cadre, xmin, xmax, ymin, ymax, o) {
   if (o.titre) {
     ctx.font = "bold 12.5px system-ui, sans-serif";
     ctx.textAlign = "center"; ctx.textBaseline = "bottom";
-    ctx.fillText(o.titre, x + w / 2, y - 5);
+    ctx.fillText(o.titre, x + w / 2, y - 5, 2 * Math.min(x + w / 2, ctx.canvas.clientWidth - x - w / 2) - 8);
   }
   ctx.restore();
   return R;
@@ -591,7 +591,7 @@ function dessinerAtm(o) {
   for (const [nom, z] of [["Mont Blanc", 4.81], ["Everest", 8.85], ["avion de ligne", 11], ["ballon-sonde", 30]]) {
     const y = Math.exp(-z / Hk);
     point(ctx, [Rg.X(z), Rg.Y(y)], "", "#e67e22", 0, 0, 4);
-    texte(ctx, nom + ": " + fmt(y, 2), Rg.X(z) + 6, Rg.Y(y) - 6, { couleur: "#e67e22", gras: true, taille: 11.5 });
+    texte(ctx, nom + ": " + fmt(y, 2), Rg.X(z) + (z > 20 ? 0 : 6), Rg.Y(y) - (z > 20 ? 10 : 6), { couleur: "#e67e22", gras: true, taille: 11.5, align: z > 20 ? "center" : "left" });
   }
   courbe(ctx, Rg, [Hk, Hk], [0, Math.exp(-1)], C_T, 1.4, [4, 4]);
   texte(ctx, "H = " + fmt(Hk, 2) + " km", Rg.X(Hk) + 4, Rg.Y(0.05), { couleur: C_T, gras: true });
