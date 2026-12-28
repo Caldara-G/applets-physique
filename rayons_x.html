@@ -1,0 +1,544 @@
+<!doctype html>
+<html lang="fr" data-domaine="complements">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rayons X: cristaux et ADN — MP* Malherbe</title>
+<link rel="stylesheet" href="complements.css">
+<link rel="stylesheet" href="domaines.css">
+<style>
+.cache { display: none !important; }
+#explic { border-left: 3px solid #00f0ff; padding-left: 9px; }
+</style>
+</head>
+<body>
+<script src="complements.js"></script>
+<script src="visite.js"></script>
+<script>
+"use strict";
+/* Diffraction des rayons X par les cristaux et par l'ADN.
+   Cristaux: facteurs de diffusion atomiques (Cromer-Mann), facteurs de structure, construction d'Ewald.
+   Méthodes: Laue (polychromatique), cristal tournant, Debye-Scherrer (poudre).
+   ADN: théorie de Cochran, Crick et Vand (fonctions de Bessel) pour une molécule en double hélice, puis désorientation de la fibre.
+   Quasi-cristal et ressort: transformée de Fourier rapide du motif. Longueurs en ångströms (0,1 nm) pour les cristaux et l'ADN. */
+const C = Cadre("Rayons X: cristaux et ADN", "Rayons X");
+const ctx = C.ctx, el = C.el, fr = C.fr, PI = Math.PI;
+const P = {
+  vue: "bragg", anim: true, neg: false,
+  th: 12, d: 2.8, lam: 1.54, np: 8,                                             // Bragg
+  st: "nacl", axe: "001", lmin: 0.4, lmax: 1.8, ch: 45, lamT: 1.54, indices: true, strates: true,   // monocristal
+  lamP: "cu", grains: 4, taille: 60, comp: false,                               // poudre
+  mode: "tournant", lamE: 1.7, phi: 0, exact: true,                               // Ewald
+  pav: "penrose", expQ: 3.6,                                                    // quasi-cristal
+  forme: "B", etape: "complet", pas: 34, N: 10, ray: 9.4, off: 0.375, sig: 5, expA: 1.6, couches: true, cristA: true,  // ADN
+  rO: "etire", rP: 3.6, rD: 3, rE: 0.35, rB: 7, rL: 650, rZ: 10, expR: 3.2,                   // ressort
+};
+const clamp = (x, a, b) => x < a ? a : x > b ? b : x;
+const lisse = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+function alea(g) { let a = g >>> 0; return () => { a = (a + 0x6D2B79F5) >>> 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+const RAD = PI / 180;
+const nm = (a, n) => fr(a / 10, n == null ? 3 : n) + " nm";
+
+// ================================================================ atomes et structures
+// f(s) = somme a_i exp(-b_i s²) + c, avec s = sin θ / λ
+const AT = {
+  C: [2.31, 20.8439, 1.02, 10.2075, 1.5886, 0.5687, 0.865, 51.6512, 0.2156],
+  O: [3.0485, 13.2771, 2.2868, 5.7011, 1.5463, 0.3239, 0.867, 32.9089, 0.2508],
+  Na: [3.2565, 2.6671, 3.9362, 6.1153, 1.3998, 0.2001, 1.0032, 14.039, 0.404],
+  Si: [6.2915, 2.4386, 3.0353, 32.3337, 1.9891, 0.6785, 1.541, 81.6937, 1.1407],
+  Cl: [18.2915, 0.0066, 7.2084, 1.1717, 6.5337, 19.5424, 2.3386, 60.4486, -16.378],
+  K: [7.9578, 12.6331, 7.4917, 0.7674, 6.359, -0.002, 1.1915, 31.9128, -4.9978],
+  Fe: [11.7695, 4.7611, 7.3573, 0.3072, 3.5222, 15.3535, 2.3045, 76.8805, 1.0369],
+  Cu: [13.338, 3.5828, 7.1676, 0.247, 5.6158, 11.3966, 1.6735, 64.8126, 1.191],
+  Cs: [20.3524, 3.552, 19.1278, 0.3086, 10.2821, 23.7128, 0.9615, 59.4565, 3.2791],
+  Po: [34.6726, 0.700999, 15.4733, 3.55078, 13.1138, 9.55642, 7.02588, 47.0045, 13.677],
+};
+const fat = (e, s2) => { const t = AT[e]; return t[0] * Math.exp(-t[1] * s2) + t[2] * Math.exp(-t[3] * s2) + t[4] * Math.exp(-t[5] * s2) + t[6] * Math.exp(-t[7] * s2) + t[8]; };
+const COUL = { C: "#b9c2d8", O: "#ff4d5e", Na: "#ffb02e", Si: "#7f9dff", Cl: "#39ff14", K: "#c77dff", Fe: "#ff7a3d", Cu: "#ffa34d", Cs: "#00d5ff", Po: "#ff5cd6" };
+const CFC = [[0, 0, 0], [0.5, 0.5, 0], [0.5, 0, 0.5], [0, 0.5, 0.5]];
+const cfc = (e, t) => CFC.map(p => [e, p[0] + (t ? t[0] : 0), p[1] + (t ? t[1] : 0), p[2] + (t ? t[2] : 0)]);
+const Q4 = [0.25, 0.25, 0.25], DEMI = [0.5, 0, 0], ZG = 0.0622;
+const ST = {
+  cs: { nom: "Cubique simple (polonium)", a: 3.345, at: [["Po", 0, 0, 0]], r: 0.2, B: 1, regle: "Un seul atome par maille: <b>toutes les raies</b> sont présentes." },
+  cc: { nom: "Cubique centré (fer)", a: 2.866, at: [["Fe", 0, 0, 0], ["Fe", 0.5, 0.5, 0.5]], r: 0.2, B: 0.4, regle: "L'atome du centre est en opposition de phase quand h + k + l est impair: ces raies <b>disparaissent</b>." },
+  cfc: { nom: "Cubique à faces centrées (cuivre)", a: 3.615, at: cfc("Cu"), r: 0.17, B: 0.5, regle: "Il ne reste que les raies dont les indices h, k, l ont <b>tous la même parité</b>." },
+  si: { nom: "Silicium (structure diamant)", a: 5.431, at: cfc("Si").concat(cfc("Si", Q4)), r: 0.1, B: 0.45, lien: 2.4, regle: "C'est un réseau cfc à deux atomes par nœud. Aux extinctions du cfc s'ajoutent celles des indices tous pairs tels que h + k + l = 4n + 2: la raie (200) <b>manque</b>." },
+  diam: { nom: "Diamant (carbone)", a: 3.567, at: cfc("C").concat(cfc("C", Q4)), r: 0.1, B: 0.2, lien: 1.6, regle: "Même structure que le silicium, mais une maille plus petite: les raies sont <b>plus écartées</b>." },
+  nacl: { nom: "Chlorure de sodium NaCl", a: 5.64, at: cfc("Cl").concat(cfc("Na", DEMI)), r: 0.12, B: 1.3, regle: "Réseau cfc. Les ondes diffusées par Na⁺ et Cl⁻ s'ajoutent si h, k, l sont pairs (raies fortes) et se <b>retranchent</b> s'ils sont impairs (raies faibles)." },
+  kcl: { nom: "Chlorure de potassium KCl", a: 6.293, at: cfc("Cl").concat(cfc("K", DEMI)), r: 0.12, B: 1.9, regle: "Même structure que NaCl. Mais K⁺ et Cl⁻ ont 18 électrons chacun: pour les rayons X ils sont presque <b>identiques</b>, et les raies impaires disparaissent. Le cristal imite un cubique simple de maille a/2." },
+  cscl: { nom: "Chlorure de césium CsCl", a: 4.123, at: [["Cl", 0, 0, 0], ["Cs", 0.5, 0.5, 0.5]], r: 0.18, B: 1.8, regle: "Le site central porte un autre ion: ce n'est <b>pas</b> un cubique centré. Les raies où h + k + l est impair sont affaiblies, mais présentes." },
+  graph: { nom: "Graphite (hexagonal)", a: 2.464, c: 6.711, hexa: 1, at: [["C", 0, 0, 0.25], ["C", 0, 0, 0.75], ["C", 1 / 3, 2 / 3, 0.25], ["C", 2 / 3, 1 / 3, 0.75]], r: 0.1, B: 0.6, lien: 1.5, rep: 2, regle: "La raie (002) domine: elle mesure la <b>distance entre les feuillets</b>, c/2 = 0,336 nm." },
+  glace: { nom: "Glace ordinaire Ih (hexagonale)", a: 4.516, c: 7.354, hexa: 1, at: [["O", 1 / 3, 2 / 3, ZG], ["O", 2 / 3, 1 / 3, 0.5 + ZG], ["O", 2 / 3, 1 / 3, 1 - ZG], ["O", 1 / 3, 2 / 3, 0.5 - ZG]], r: 0.1, B: 2, lien: 2.85, rep: 2, regle: "Trois raies serrées, (100), (002) et (101), signent la glace. Les atomes d'hydrogène, avec un seul électron, sont <b>presque invisibles</b> aux rayons X (ils sont négligés ici)." },
+};
+for (const k in ST) {
+  const S = ST[k]; S.c = S.c || S.a;
+  S.v = S.hexa ? [[S.a, 0, 0], [-S.a / 2, S.a * Math.sqrt(3) / 2, 0], [0, 0, S.c]] : [[S.a, 0, 0], [0, S.a, 0], [0, 0, S.a]];
+  S.g = S.hexa ? [[1 / S.a, 1 / (S.a * Math.sqrt(3)), 0], [0, 2 / (S.a * Math.sqrt(3)), 0], [0, 0, 1 / S.c]] : [[1 / S.a, 0, 0], [0, 1 / S.a, 0], [0, 0, 1 / S.a]];
+}
+const comb = (m, u, v, w) => [m[0][0] * u + m[1][0] * v + m[2][0] * w, m[0][1] * u + m[1][1] * v + m[2][1] * w, m[0][2] * u + m[1][2] * v + m[2][2] * w];
+const norme = v => Math.hypot(v[0], v[1], v[2]);
+function F2(S, h, k, l, g2) {          // |F|² avec agitation thermique ; g2 = |G|² = 1/d²
+  const s2 = g2 / 4; let re = 0, im = 0; const cache = {};
+  for (const [e, x, y, z] of S.at) { const f = cache[e] || (cache[e] = fat(e, s2)), p = 2 * PI * (h * x + k * y + l * z); re += f * Math.cos(p); im += f * Math.sin(p); }
+  return (re * re + im * im) * Math.exp(-2 * S.B * s2);
+}
+const memoR = {};
+function reflexions(st, gmax) {        // toutes les réflexions non éteintes de |G| <= gmax
+  const cle = st + "|" + gmax.toFixed(2); if (memoR[cle]) return memoR[cle];
+  const S = ST[st], H = Math.ceil(gmax * S.a * (S.hexa ? 1 : 1)) + 1, L = Math.ceil(gmax * S.c) + 1, out = [], f0 = S.at.reduce((s, a) => s + fat(a[0], 0), 0) ** 2;
+  for (let h = -H; h <= H; h++) for (let k = -H; k <= H; k++) for (let l = -L; l <= L; l++) {
+    if (!h && !k && !l) continue; const G = comb(S.g, h, k, l), g2 = G[0] ** 2 + G[1] ** 2 + G[2] ** 2; if (g2 > gmax * gmax) continue;
+    const f2 = F2(S, h, k, l, g2); if (f2 < f0 * 1e-6) continue; out.push({ h, k, l, G, g: Math.sqrt(g2), f2 });
+  }
+  return (memoR[cle] = out);
+}
+const moins = n => n < 0 ? String(-n).split("").map(c => c + "\u0305").join("") : String(n);
+const nomHKL = r => "(" + (Math.max(Math.abs(r.h), Math.abs(r.k), Math.abs(r.l)) > 9 ? [r.h, r.k, r.l].map(moins).join(" ") : moins(r.h) + moins(r.k) + moins(r.l)) + ")";
+const LAMP = { cr: ["Chrome Kα", 2.291], co: ["Cobalt Kα", 1.79], cu: ["Cuivre Kα", 1.5418], mo: ["Molybdène Kα", 0.7107] };
+function raies(st, lam, t2max) {       // diagramme de poudre: [{ t2, d, I, m, h, k, l }], intensités relatives (100 pour la plus forte)
+  const gm = 2 * Math.sin(t2max * RAD / 2) / lam, t = {};
+  for (const r of reflexions(st, Math.min(gm, 2.1))) { const c = Math.round(r.g * 5000); const e = t[c] || t[c - 1] || t[c + 1] || (t[c] = { g: r.g, s: 0, m: 0, r }); e.s += r.f2; e.m++; const q = e.r; if (r.h * 1e4 + r.k * 100 + r.l > q.h * 1e4 + q.k * 100 + q.l && r.h >= 0 && r.k >= 0 && r.l >= 0) e.r = r; }
+  const v = Object.values(t).map(e => { const s = e.g * lam / 2, th = Math.asin(clamp(s, 0, 1)), c2 = Math.cos(2 * th); return { t2: 2 * th / RAD, d: 1 / e.g, m: e.m, h: e.r.h, k: e.r.k, l: e.r.l, I: e.s * (1 + c2 * c2) / (s * s * Math.cos(th)) }; });
+  const M = Math.max(...v.map(x => x.I), 1e-9); for (const x of v) x.I *= 100 / M;
+  return v.filter(x => x.I > 0.15 && x.t2 < t2max).sort((a, b) => a.t2 - b.t2);
+}
+
+// ================================================================ matrices (lignes)
+const mul = (A, B) => { const o = new Array(9); for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) o[3 * i + j] = A[3 * i] * B[j] + A[3 * i + 1] * B[3 + j] + A[3 * i + 2] * B[6 + j]; return o; };
+const app3 = (A, v) => [A[0] * v[0] + A[1] * v[1] + A[2] * v[2], A[3] * v[0] + A[4] * v[1] + A[5] * v[2], A[6] * v[0] + A[7] * v[1] + A[8] * v[2]];
+const rotX = a => [1, 0, 0, 0, Math.cos(a), -Math.sin(a), 0, Math.sin(a), Math.cos(a)];
+const rotY = a => [Math.cos(a), 0, Math.sin(a), 0, 1, 0, -Math.sin(a), 0, Math.cos(a)];
+const unit = v => { const n = norme(v); return v.map(x => x / n); };
+const vect = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const scal = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+function versZ(S, axe) {               // oriente la direction [uvw] du cristal vers l'observateur (axe z)
+  const w = unit(comb(S.v, +axe[0], +axe[1], +axe[2])); let x = axe === "001" ? S.v[0] : axe === "110" ? [0, 0, 1] : [1, -1, 0];
+  const p = scal(x, w); x = unit(x.map((c, i) => c - p * w[i])); const y = vect(w, x); return [...x, ...y, ...w];
+}
+
+// ================================================================ dessin: outils
+const M = "#ff2bd6", CY = "#00f0ff", JA = "#ffe600", VE = "#39ff14";
+const pol = (t, g) => (g || "") + " " + t + "px system-ui, sans-serif";
+function texte(t, x, y, o) { o = o || {}; ctx.font = pol(o.t || 12.5, o.g); ctx.fillStyle = o.c || "#d9d3ee"; ctx.textAlign = o.a || "left"; ctx.textBaseline = o.b || "alphabetic"; if (o.o) { ctx.lineWidth = 3; ctx.strokeStyle = o.o; ctx.strokeText(t, x, y); } ctx.fillText(t, x, y); ctx.textAlign = "left"; ctx.textBaseline = "alphabetic"; }
+function ligne(x1, y1, x2, y2, c, l, d) { ctx.strokeStyle = c; ctx.lineWidth = l || 1; ctx.setLineDash(d || []); ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke(); ctx.setLineDash([]); }
+function fleche(x1, y1, x2, y2, c, l) { const a = Math.atan2(y2 - y1, x2 - x1), k = 5 + (l || 1.5) * 2; ligne(x1, y1, x2 - Math.cos(a) * k * 0.7, y2 - Math.sin(a) * k * 0.7, c, l || 1.5); ctx.fillStyle = c; ctx.beginPath(); ctx.moveTo(x2, y2); ctx.lineTo(x2 - k * Math.cos(a - 0.4), y2 - k * Math.sin(a - 0.4)); ctx.lineTo(x2 - k * Math.cos(a + 0.4), y2 - k * Math.sin(a + 0.4)); ctx.fill(); }
+function disque(x, y, r, c) { ctx.fillStyle = c; ctx.beginPath(); ctx.arc(x, y, r, 0, 2 * PI); ctx.fill(); }
+const billes = {};
+function bille(x, y, r, c) {            // sphère ombrée, mise en cache
+  let b = billes[c]; if (!b) { b = billes[c] = document.createElement("canvas"); b.width = b.height = 96; const g = b.getContext("2d"), n = parseInt(c.slice(1), 16), R = n >> 16, V = (n >> 8) & 255, B = n & 255; const gr = g.createRadialGradient(36, 32, 3, 48, 48, 47); gr.addColorStop(0, "#fff"); gr.addColorStop(0.25, c); gr.addColorStop(0.75, `rgb(${R * 0.45 | 0},${V * 0.45 | 0},${B * 0.45 | 0})`); gr.addColorStop(1, `rgb(${R * 0.18 | 0},${V * 0.18 | 0},${B * 0.18 | 0})`); g.fillStyle = gr; g.beginPath(); g.arc(48, 48, 47, 0, 2 * PI); g.fill(); }
+  ctx.drawImage(b, x - r, y - r, 2 * r, 2 * r);
+}
+const taches = {};
+function tache(x, y, r, teinte, a) {    // tache lumineuse ; teinte en degrés, -1 pour blanc bleuté
+  const q = teinte < 0 ? -6 : Math.round(teinte / 6) * 6; let b = taches[q]; if (!b) { b = taches[q] = document.createElement("canvas"); b.width = b.height = 64; const g = b.getContext("2d"), gr = g.createRadialGradient(32, 32, 0, 32, 32, 32), h = q < 0 ? "190,215,255" : null; gr.addColorStop(0, "#fff"); gr.addColorStop(0.28, h ? `rgba(${h},0.95)` : `hsla(${q},100%,72%,0.95)`); gr.addColorStop(0.55, h ? `rgba(${h},0.3)` : `hsla(${q},100%,58%,0.3)`); gr.addColorStop(1, "rgba(0,0,0,0)"); g.fillStyle = gr; g.fillRect(0, 0, 64, 64); }
+  ctx.globalAlpha = a == null ? 1 : a; ctx.drawImage(b, x - r, y - r, 2 * r, 2 * r); ctx.globalAlpha = 1;
+}
+let zones = {}, souris = null;
+const dans = (n, X, Y) => { const z = zones[n]; return z && X >= z[0] && X <= z[0] + z[2] && Y >= z[1] && Y <= z[1] + z[3]; };
+function film(nom, x, y, w, h, f) {     // plaque photographique: dessin en positif, puis négatif si demandé
+  zones[nom] = [x, y, w, h]; ctx.save(); ctx.beginPath(); ctx.rect(x, y, w, h); ctx.clip(); ctx.fillStyle = "#05040c"; ctx.fillRect(x, y, w, h); f();
+  if (P.neg) { ctx.globalCompositeOperation = "saturation"; ctx.fillStyle = "#808080"; ctx.fillRect(x, y, w, h); ctx.globalCompositeOperation = "difference"; ctx.fillStyle = "#efece2"; ctx.fillRect(x, y, w, h); }
+  ctx.restore(); ctx.strokeStyle = "rgba(0,240,255,0.55)"; ctx.lineWidth = 1.2; ctx.strokeRect(x, y, w, h);
+}
+const encre = () => P.neg ? "#31233f" : "#b9f6ff";
+function bulle(X, Y, l) {               // étiquette près du pointeur
+  ctx.font = pol(12.5); const w = Math.max(...l.map(t => ctx.measureText(t).width)) + 16, h = 17 * l.length + 8, x = clamp(X + 14, 4, C.W - w - 4), y = clamp(Y - h - 10, 4, C.H - h - 4);
+  ctx.fillStyle = "rgba(14,4,26,0.94)"; ctx.strokeStyle = M; ctx.lineWidth = 1; ctx.beginPath(); ctx.roundRect(x, y, w, h, 6); ctx.fill(); ctx.stroke(); l.forEach((t, i) => texte(t, x + 8, y + 17 + 17 * i, { c: i ? "#e8e2fa" : "#7ff9ff", g: i ? "" : "600" }));
+}
+function hautDispo() { const b = document.getElementById("visite"); if (!b || b.style.display === "none" || !b.style.display || document.body.classList.contains("mode-tel")) return C.H; return Math.max(C.H * 0.45, b.offsetTop - 4); }
+const basLibre = () => { const h = hautDispo(); return h === C.H ? h - 28 : h; };      // laisse la place du filigrane sous les axes
+const deux = () => C.W > C.H * 1.05 && C.W > 560;       // deux panneaux côte à côte
+
+// maille en 3D ; m: orientation ; o.plans: { h, k, l } à surligner
+function maille(x, y, w, h, st, m, o) {
+  o = o || {}; const S = ST[st], n = S.rep || 1, ctr = comb(S.v, n / 2, n / 2, S.rep ? 0.5 : n / 2), cor = []; let R = 0;
+  for (const u of [0, n]) for (const v of [0, n]) for (const t of [0, 1]) { const p = comb(S.v, u, v, t).map((c, i) => c - ctr[i]); cor.push(p); R = Math.max(R, norme(p)); }
+  const e = 0.46 * Math.min(w, h) / R, cx = x + w / 2, cy = y + h / 2, dis = 5 * R, pr = p => { const q = app3(m, p), k = dis / (dis - q[2]); return [cx + q[0] * e * k, cy - q[1] * e * k, q[2], k]; };
+  const objets = [];
+  for (const [el_, a, b, c] of S.at) for (let i = -1; i <= n; i++) for (let j = -1; j <= n; j++) for (let l = -1; l <= 1; l++) { const u = a + i, v = b + j, t = c + l, E = 1e-6; if (u < -E || v < -E || t < -E || u > n + E || v > n + E || t > 1 + E) continue; const p = comb(S.v, u, v, t).map((q, r) => q - ctr[r]); objets.push({ p, q: pr(p), c: COUL[el_], r: S.r * S.a * e, z: 0 }); }
+  const seg = [];
+  const ar = (a, b, coul, l) => { const A = pr(a), B = pr(b); seg.push({ A, B, c: coul, l, z: (A[2] + B[2]) / 2 }); };
+  for (let i = 0; i < 8; i++) for (const b of [1, 2, 4]) if (!(i & b)) ar(cor[i], cor[i | b], "rgba(190,175,235,0.6)", 1.3);
+  if (S.lien) for (let i = 0; i < objets.length; i++) for (let j = i + 1; j < objets.length; j++) if (Math.hypot(objets[i].p[0] - objets[j].p[0], objets[i].p[1] - objets[j].p[1], objets[i].p[2] - objets[j].p[2]) < S.lien) ar(objets[i].p, objets[j].p, "rgba(150,170,230,0.75)", Math.max(2, 0.035 * S.a * e));
+  if (o.plans && !S.rep) for (let c = 1; c <= Math.min(4, Math.abs(o.plans.h) + Math.abs(o.plans.k) + Math.abs(o.plans.l)); c++) {   // section des plans hx + ky + lz = c avec la maille
+    const f = [o.plans.h, o.plans.k, o.plans.l], pts = []; for (let i = 0; i < 8; i++) for (const [b, ax] of [[4, 0], [2, 1], [1, 2]]) if (!(i & b)) { const A = [(i & 4) / 4, (i & 2) / 2, i & 1], va = scal(f, A) - c, vb = va + f[ax]; if (va * vb <= 0 && va !== vb) { const t = -va / (vb - va), q = A.slice(); q[ax] = t; const p = comb(S.v, ...q).map((z, r) => z - ctr[r]); if (!pts.some(z => Math.hypot(z[0] - p[0], z[1] - p[1], z[2] - p[2]) < 1e-3 * S.a)) pts.push(p); } }
+    if (pts.length < 3) continue; const g = pts.reduce((s, p) => s.map((v, i) => v + p[i] / pts.length), [0, 0, 0]), nn = unit(comb(S.g, ...f)), a = unit(pts[0].map((v, i) => v - g[i])), b = vect(nn, a); pts.sort((p, q) => { const F = z => Math.atan2(scal(z.map((v, i) => v - g[i]), b), scal(z.map((v, i) => v - g[i]), a)); return F(p) - F(q); });
+    ctx.beginPath(); for (const p of pts) { const q = pr(p); ctx.lineTo(q[0], q[1]); } ctx.closePath(); ctx.fillStyle = "rgba(255,230,0,0.2)"; ctx.fill(); ctx.strokeStyle = "rgba(255,230,0,0.8)"; ctx.lineWidth = 1.2; ctx.stroke();
+  }
+  const tout = seg.concat(objets.map(b => ({ b, z: b.q[2] + 0.01 }))).sort((a, b) => a.z - b.z);
+  for (const t of tout) if (t.b) bille(t.b.q[0], t.b.q[1], t.b.r * t.b.q[3], t.b.c); else ligne(t.A[0], t.A[1], t.B[0], t.B[1], t.c, t.l);
+}
+const legendeAtomes = (st, x, y) => { let X = x; for (const e of [...new Set(ST[st].at.map(a => a[0]))]) { const t = { Na: "Na⁺", Cl: "Cl⁻", K: "K⁺", Cs: "Cs⁺" }[e] || e; bille(X + 7, y - 4, 7, COUL[e]); texte(t, X + 18, y); X += 26 + ctx.measureText(t).width; } };
+function bancX(x, y, l, txt, poly) {    // petit schéma du montage: tube, collimateur, échantillon, film
+  const yy = y; ligne(x + 26, yy, x + l * 0.55, yy, poly ? "rgba(255,255,255,0.85)" : CY, 2.4); ctx.fillStyle = "#463b69"; ctx.fillRect(x, yy - 10, 26, 20); texte("X", x + 13, yy + 4.5, { a: "center", g: "700", c: "#fff" });
+  for (const a of [-0.42, -0.2, 0.2, 0.42]) ligne(x + l * 0.55, yy, x + l - 5, yy + a * l * 0.45 * 0.6, "rgba(0,240,255,0.55)", 1.2); ligne(x + l * 0.55, yy, x + l - 5, yy, "rgba(0,240,255,0.35)", 1.2, [3, 3]);
+  bille(x + l * 0.55, yy, 7, "#ffb02e"); ctx.fillStyle = "#cfc6ef"; ctx.fillRect(x + l - 5, yy - 22, 4, 44); texte(txt, x + l * 0.55, yy + 24, { a: "center", t: 11.5, c: "#a89fc6" });
+}
+
+// ================================================================ 1. loi de Bragg
+let tB = 0;
+const iBragg = th => { const f = 2 * PI * P.d * Math.sin(th) / P.lam, s = Math.sin(f); return Math.abs(s) < 1e-6 ? 1 : (Math.sin(P.np * f) / (P.np * s)) ** 2; };
+function vueBragg(dt) {
+  const W = C.W, H = basLibre(), hc = Math.min(190, H * 0.33), hS = H - hc, th = P.th * RAD, e = Math.min(hS * 0.3, W * 0.17) / 3, dp = P.d * e, cx = W * 0.5, y0 = hS * 0.42;
+  if (C.lecture) tB += dt * C.vitesse;
+  const nl = Math.max(2, Math.min(P.np, Math.floor((hS - y0 - 8) / dp) + 1));
+  for (let j = 0; j < nl; j++) { const y = y0 + j * dp; ligne(0, y, W, y, "rgba(255,230,0,0.28)", 1); const pa = 3 * e; for (let i = -Math.ceil(cx / pa); i <= cx / pa; i++) bille(cx + i * pa, y, Math.min(8, e * 0.55), "#8f7bff"); }
+  const I = iBragg(th), lp = P.lam * e, amp = 7, L = Math.max(W, H);
+  const onde = (x, y, a, s0, long, coul, al) => { ctx.strokeStyle = coul; ctx.globalAlpha = al; ctx.lineWidth = 2; ctx.beginPath(); for (let s = 0; s <= long; s += 2) { const v = amp * Math.sin(2 * PI * ((s + s0) / lp - tB * 0.9)), X = x + s * Math.cos(a) - v * Math.sin(a), Y = y + s * Math.sin(a) + v * Math.cos(a); ctx.lineTo(X, Y); } ctx.stroke(); ctx.globalAlpha = 1; };
+  ctx.save(); ctx.beginPath(); ctx.rect(0, 0, W, hS); ctx.clip();
+  const dl = dp * Math.sin(th);
+  for (let j = 0; j < Math.min(3, nl); j++) { const y = y0 + j * dp, c = [CY, M, "#ff9d2e"][j]; onde(cx - L * Math.cos(th), y - L * Math.sin(th), th, -L + j * dl, L, c, 0.85); onde(cx, y, -th, j * dl, L, c, 0.25 + 0.7 * Math.sqrt(I)); }
+  // différence de marche: les deux segments d sin θ
+  if (nl > 1) { const y = y0 + dp, a = [cx - dl * Math.cos(th), y - dl * Math.sin(th)], b = [cx + dl * Math.cos(th), y - dl * Math.sin(th)]; ligne(cx, y0, ...a, "#fff", 1.2, [4, 3]); ligne(cx, y0, ...b, "#fff", 1.2, [4, 3]); ligne(...a, cx, y, JA, 5); ligne(cx, y, ...b, JA, 5); texte("d sin θ", a[0] - 6, a[1] + 16, { c: JA, a: "right", g: "600", o: "#000" }); texte("d sin θ", b[0] + 6, b[1] + 16, { c: JA, g: "600", o: "#000" }); }
+  const xd = Math.max(26, W * 0.08); ligne(xd, y0, xd, y0 + dp, "#fff", 1.5); ligne(xd - 5, y0, xd + 5, y0, "#fff", 1.5); ligne(xd - 5, y0 + dp, xd + 5, y0 + dp, "#fff", 1.5); texte("d", xd + 9, y0 + dp / 2 + 5, { g: "italic 700", t: 15, c: "#fff", o: "#000" });
+  const ra = Math.min(90, W * 0.12); ctx.strokeStyle = "#fff"; ctx.lineWidth = 1.4; ctx.beginPath(); ctx.arc(cx, y0, ra, PI, PI + th); ctx.stroke(); ctx.beginPath(); ctx.arc(cx, y0, ra, -th, 0); ctx.stroke(); texte("θ", cx - (ra + 10) * Math.cos(th / 2), y0 - (ra + 10) * Math.sin(th / 2) + 4, { a: "right", g: "italic", t: 15, c: "#fff", o: "#000" }); texte("θ", cx + (ra + 10) * Math.cos(th / 2), y0 - (ra + 10) * Math.sin(th / 2) + 4, { g: "italic", t: 15, c: "#fff", o: "#000" });
+  ctx.restore();
+  const del = 2 * P.d * Math.sin(th) / P.lam, ok = I > 0.5; ctx.fillStyle = "rgba(5,3,12,0.8)"; ctx.beginPath(); ctx.roundRect(8, 8, Math.min(W - 16, 330), 48, 8); ctx.fill();
+  texte("2d sin θ = " + fr(del, 2) + " λ", 18, 28, { t: 16, g: "700", c: JA }); texte(ok ? "Les ondes sont en phase: réflexion de Bragg" : P.lam > 2 * P.d ? "λ > 2d: aucune réflexion possible" : "Les ondes se détruisent", 18, 47, { c: ok ? VE : "#ff8fa3" });
+  // courbe I(θ)
+  const x1 = 44, x2 = W - 16, yb = H - 26, yh = hS + 20; ctx.fillStyle = "#070513"; ctx.fillRect(0, hS, W, H - hS); ligne(0, hS, W, hS, "#2a2340"); zones.bragg = [x1, hS, x2 - x1, H - hS];
+  const X = t => x1 + (t - 2) / 78 * (x2 - x1); ctx.beginPath(); ctx.moveTo(x1, yb); const nn = Math.round((x2 - x1) * 2); for (let i = 0; i <= nn; i++) { const t = 2 + 78 * i / nn; ctx.lineTo(X(t), yb - (yb - yh) * iBragg(t * RAD)); } ctx.lineTo(x2, yb); ctx.fillStyle = "rgba(0,240,255,0.16)"; ctx.fill(); ctx.strokeStyle = CY; ctx.lineWidth = 1.5; ctx.stroke();
+  ligne(x1, yb, x2, yb, "#8a80b0"); for (let t = 10; t <= 80; t += 10) { ligne(X(t), yb, X(t), yb + 4, "#8a80b0"); texte(t + "°", X(t), yb + 17, { a: "center", t: 11.5, c: "#a89fc6" }); }
+  for (let n = 1; n < 40; n++) { const s = n * P.lam / 2 / P.d; if (s >= Math.sin(80 * RAD)) break; texte("n = " + n, X(Math.asin(s) / RAD), yh - 5, { a: "center", c: JA, t: 12 }); }
+  texte("I(θ)", 8, yh + 6, { t: 12, c: "#cfc8e8" }); texte("θ", x2 + 2, yb + 17, { t: 12.5, c: "#cfc8e8" }); disque(X(P.th), yb - (yb - yh) * I, 6, M); ligne(X(P.th), yb, X(P.th), yh, "rgba(255,43,214,0.7)", 1.3);
+}
+
+// ================================================================ 2. monocristal: Laue et cristal tournant
+const MO = { m: versZ(ST.nacl, "001"), phi: 0, vu: null };
+function orienter() { MO.m = versZ(ST[P.st], P.axe); MO.vu = null; MO.phi = 0; }
+const teinteL = l => 275 - 265 * (l - P.lmin) / Math.max(0.05, P.lmax - P.lmin);      // fausses couleurs: violet (court) à rouge (long)
+function pointsLaue(tmax) {            // taches: chaque plan choisit sa longueur d'onde
+  const R = reflexions(P.st, Math.min(2.1, 2 * Math.sin(tmax / 2) / P.lmin)), o = []; let mx = 0;
+  for (const r of R) { const G = app3(MO.m, r.G); if (G[2] <= 0) continue; const l = 2 * G[2] / (r.g * r.g); if (l < P.lmin || l > P.lmax) continue; const s = [l * G[0], l * G[1], -1 + l * G[2]]; if (s[2] >= -Math.cos(Math.min(tmax, 1.4))) continue; const st = r.g * l / 2, sp = (l - P.lmin * 0.8) * Math.exp(-l * 1.1), I = r.f2 * l * l / (st * st) * sp; mx = Math.max(mx, I); o.push({ r, l, X: s[0] / -s[2], Y: s[1] / -s[2], I, th: Math.asin(st) }); }
+  for (const p of o) p.I /= mx || 1; return o.sort((a, b) => a.I - b.I);
+}
+const memoT = {};
+function pointsTournant() {
+  const cle = [P.st, P.axe, P.lamT].join(); if (memoT.cle === cle) return memoT.v;
+  const S = ST[P.st], m0 = versZ(S, P.axe), R = reflexions(P.st, Math.min(2.1, 1.88 / P.lamT)), v = []; let mx = 0;
+  for (const r of R) { const g = app3(m0, r.G), gy = g[2], gp = Math.hypot(g[0], g[1]), q = r.g * r.g * P.lamT / 2 / (gp || 1e-9); if (Math.abs(q) >= 1) continue; const a0 = Math.atan2(g[0], g[1]);
+    for (const sg of [1, -1]) { const a = sg * Math.acos(q), sx = P.lamT * gp * Math.sin(a), sy = P.lamT * gy, sz = -1 + P.lamT * gp * q, th = Math.asin(r.g * P.lamT / 2), t2 = 2 * th, I = r.f2 * (1 + Math.cos(t2) ** 2) / Math.sin(t2); mx = Math.max(mx, I); v.push({ r, phi: (((a - a0) % (2 * PI)) + 2 * PI) % (2 * PI), gam: Math.atan2(sx, -sz), h: sy / Math.hypot(sx, sz), I, th }); } }
+  for (const p of v) p.I /= mx; memoT.cle = cle; memoT.v = v; memoT.c = norme(comb(S.v, +P.axe[0], +P.axe[1], +P.axe[2])); MO.vu = null; return v;
+}
+function vueMono(dt, tournant) {
+  const W = C.W, H = hautDispo(), d2 = deux(), g = 10; let xa, ya, wa, ha, xf, yf, wf, hf;
+  if (d2) { wf = tournant ? Math.min(W * 0.64, (H - 44) * 1.75) : Math.min(W * 0.62, H - 44); hf = tournant ? wf / 1.75 : wf; xf = W - wf - g; yf = 30 + (H - 38 - hf) / 2; xa = g; ya = 24; wa = xf - 2 * g; ha = H - 34; } else { wf = Math.min(W - 2 * g, tournant ? 1e9 : H * 0.6); hf = tournant ? wf / 1.75 : wf; xf = (W - wf) / 2; yf = H - hf - g; xa = g; ya = 22; wa = W - 2 * g; ha = yf - 48; }
+  const S = ST[P.st]; let m = MO.m;
+  if (tournant) { if (C.lecture && P.anim) MO.phi += dt * C.vitesse * 0.35; const t = [1, 0, 0, 0, 0, 1, 0, -1, 0], m0 = versZ(S, P.axe); m = mul(rotX(0.16), mul(rotY(MO.phi), mul(t, m0))); }
+  const hb = ha > 330 ? 70 : 0; zones.cristal = [xa, ya + hb, wa, ha - hb]; if (hb) bancX(xa + wa / 2 - Math.min(110, wa * 0.42), ya + 34, Math.min(220, wa * 0.84), tournant ? "λ fixe, le cristal tourne" : "rayons X « blancs »", !tournant);
+  maille(xa, ya + hb + 6, wa, ha - hb - 40, P.st, m, {}); texte(tournant ? "Le cristal tourne sur lui-même" : "Le cristal, vu par le faisceau", xa + 2, ya - 6, { g: "600" }); legendeAtomes(P.st, xa + 6, ya + ha - 8);
+  if (tournant) { const cx = xa + wa / 2; ligne(cx, ya + hb + 4, cx, ya + ha - 30, "rgba(255,230,0,0.45)", 1.2, [6, 4]); } else texte("glisser pour tourner", xa + wa - 4, ya + ha - 8, { a: "right", t: 11.5, c: "#a89fc6" });
+  let survole = null;
+  if (!tournant) {
+    const tmax = P.ch * RAD, e = wf / 2 / Math.tan(tmax), pts = pointsLaue(Math.min(1.45, Math.atan(Math.SQRT2 * Math.tan(tmax)))), cx = xf + wf / 2, cy = yf + hf / 2;
+    film("film", xf, yf, wf, hf, () => { ctx.globalCompositeOperation = "lighter"; tache(cx, cy, wf * 0.12, -1, 0.35); for (const p of pts) { const t = Math.pow(p.I, 0.28); if (t < 0.13) continue; tache(cx + p.X * e, cy - p.Y * e, (3 + 11 * t) * wf / 520, teinteL(p.l), Math.min(1, 0.25 + t)); } ctx.globalCompositeOperation = "source-over"; disque(cx, cy, wf * 0.022, "#000"); });
+    texte("Cliché de Laue: " + S.nom, xf, yf - 8, { g: "600" });
+    if (souris && dans("film", ...souris)) { let b = 14; for (const p of pts) { if (p.I < 7e-4) continue; const q = Math.hypot(cx + p.X * e - souris[0], cy - p.Y * e - souris[1]); if (q < b) { b = q; survole = p; } } }
+    if (P.indices) { const vus = []; for (const p of pts.slice().reverse()) { if (vus.length > 13) break; const x = cx + p.X * e, y = cy - p.Y * e; if (x < xf + 20 || x > xf + wf - 20 || y < yf + 22 || y > yf + hf - 8 || vus.some(v => Math.abs(v[0] - x) < 46 && Math.abs(v[1] - y) < 24)) continue; vus.push([x, y]); texte(nomHKL(p.r), x, y - 11, { a: "center", t: 11.5, c: encre() }); } }
+    const lg = Math.min(130, wf * 0.3); for (let i = 0; i < lg; i++) { ctx.fillStyle = `hsl(${275 - 265 * i / lg},100%,60%)`; ctx.fillRect(xf + 8 + i, yf + hf - 14, 1.2, 6); } texte("λ: " + fr(P.lmin / 10, 3) + " à " + fr(P.lmax / 10, 3) + " nm", xf + 8, yf + hf - 19, { t: 11, c: encre() });
+    if (survole) bulle(souris[0], souris[1], [nomHKL(survole.r) + "  d = " + nm(1 / survole.r.g), "λ choisie = " + nm(survole.l, 4), "θ = " + fr(survole.th / RAD, 1) + "°"]);
+  } else {
+    const pts = pointsTournant(), Rf = wf / 2 / 2.35, cx = xf + wf / 2, cy = yf + hf / 2; if (!MO.vu) { MO.vu = new Float32Array(pts.length); MO.pp = MO.phi; }
+    const f0 = MO.pp, f1 = MO.phi; MO.pp = f1; if (f1 > f0) pts.forEach((p, i) => { const x = (((p.phi - f0) % (2 * PI)) + 2 * PI) % (2 * PI); if (x <= f1 - f0) MO.vu[i] = 2; });
+    film("film", xf, yf, wf, hf, () => { ctx.globalCompositeOperation = "lighter"; tache(cx, cy, 26, -1, 0.4); pts.forEach((p, i) => { const v = MO.vu[i]; if (!v) return; if (v > 1) MO.vu[i] = Math.max(1, v - dt * 1.6); const t = Math.pow(p.I, 0.3); if (t < 0.1) return; const x = cx + p.gam * Rf, y = cy - p.h * Rf; tache(x, y, (3 + 8 * t) * (0.8 + wf / 2600), 190, 0.25 + 0.75 * t); if (v > 1.02) tache(x, y, 14 + 10 * t, 312, v - 1); }); ctx.globalCompositeOperation = "source-over"; disque(cx, cy, 9, "#000");
+      if (P.strates) for (let l = -9; l <= 9; l++) { const s = l * P.lamT / memoT.c; if (Math.abs(s) >= 1) continue; const y = cy - Rf * s / Math.sqrt(1 - s * s); if (y < yf + 12 || y > yf + hf - 5) continue; ligne(xf, y, xf + wf, y, "rgba(255,230,0,0.3)", 1, [5, 5]); texte("strate " + l, xf + 6, y - 4, { t: 11, c: P.neg ? "#0a3fd0" : JA, o: "#05040c" }); } });
+    texte("Film cylindrique déroulé: " + S.nom, xf, yf - 8, { g: "600" });
+    if (souris && dans("film", ...souris)) { let b = 13; pts.forEach((p, i) => { if (!MO.vu[i] || p.I < 5e-4) return; const q = Math.hypot(cx + p.gam * Rf - souris[0], cy - p.h * Rf - souris[1]); if (q < b) { b = q; survole = p; } }); if (survole) bulle(souris[0], souris[1], [nomHKL(survole.r) + "  d = " + nm(1 / survole.r.g), "θ = " + fr(survole.th / RAD, 1) + "°"]); }
+    if (d2 && yf + hf + 22 < H) texte("Strate l: p sin μ = l λ, où μ est l'inclinaison des rayons. Période le long de l'axe: p = " + nm(memoT.c), xf, yf + hf + 17, { t: 12, c: "#bdb4d8" });
+  }
+}
+
+// ================================================================ 3. poudre: Debye-Scherrer
+const T2 = 120; let phiP = 0.5, choisi = null, clePic = "";
+function profilPoudre(R, n) {         // somme de raies gaussiennes, largeur de Scherrer
+  const lam = LAMP[P.lamP][1], y = new Float32Array(n); for (const r of R) { const th = r.t2 * RAD / 2, w = Math.hypot(0.12, 0.9 * lam / (P.taille * 10 * Math.cos(th)) / RAD) / 2.355, a = r.I * 0.1 / w; const i0 = Math.max(0, Math.floor((r.t2 - 4 * w - 8) / (T2 - 8) * n)), i1 = Math.min(n - 1, Math.ceil((r.t2 + 4 * w - 8) / (T2 - 8) * n)); for (let i = i0; i <= i1; i++) { const t = 8 + (T2 - 8) * i / n - r.t2; y[i] += a * Math.exp(-t * t / 2 / w / w); } } return y;
+}
+function vuePoudre(dt) {
+  if (P.comp) return vueCompare();
+  const W = C.W, H = basLibre(), lam = LAMP[P.lamP][1], R = raies(P.st, lam, T2), hc = Math.min(H * 0.36, 230), hS = H - hc, d2 = W > 520, s = Math.min(hS - 36, d2 ? W * 0.56 : W - 20), S = ST[P.st];
+  if (C.lecture && P.anim) phiP += dt * C.vitesse * 0.3; if (clePic !== P.st + P.lamP) { clePic = P.st + P.lamP; choisi = null; }
+  const xf = d2 ? W - s - 10 : (W - s) / 2, yf = 26, cx = xf + s / 2, cy = yf + s / 2, e = s / 2 / Math.tan(58 * RAD), ng = Math.pow(10, P.grains);
+  if (d2) { const wa = xf - 20, hb = hS > 320 ? 66 : 0; if (hb) bancX(10 + wa / 2 - Math.min(105, wa * 0.42), 56, Math.min(210, wa * 0.84), "λ fixe, poudre"); maille(10, 26 + hb, wa, hS - 66 - hb, P.st, mul(rotX(0.35), rotY(phiP)), { plans: choisi }); legendeAtomes(P.st, 14, hS - 12); texte(S.nom, 10, 18, { g: "600" }); if (choisi) texte("plans " + nomHKL(choisi), wa, hS - 12, { a: "right", c: JA, g: "600" }); }
+  film("film", xf, yf, s, s, () => {
+    ctx.globalCompositeOperation = "lighter"; tache(cx, cy, s * 0.11, -1, 0.35);
+    for (const r of R) { if (r.t2 > 66) break; const q = e * Math.tan(r.t2 * RAD), t = Math.pow(r.I / 100, 0.45), n = ng * r.m / 24, ch = choisi && Math.abs(choisi.t2 - r.t2) < 1e-6; if (q > s * 0.75) continue;
+      if (n < 1500) { const al = alea(Math.round(r.d * 1e4)), k = Math.max(1, Math.round(n)); for (let i = 0; i < k; i++) { const a = 2 * PI * al(), v = 0.35 + 0.65 * al(); tache(cx + q * Math.cos(a), cy - q * Math.sin(a), 3 + 5 * t * v, ch ? 55 : 190, (0.15 + 0.85 * t * v) * (n > 300 ? 0.6 : 1)); } }
+      if (n >= 300) { const a = clamp((n - 300) / 1500, 0, 1), l = Math.max(1.2, 0.9 * lam / (P.taille * 10) * e * 1.5 + 1.2); ctx.strokeStyle = ch ? JA : "#9fdcff"; for (const [w, b] of [[l * 4, 0.12], [l * 2, 0.28], [l, 0.8]]) { ctx.globalAlpha = a * b * (0.08 + 0.92 * t); ctx.lineWidth = w; ctx.beginPath(); ctx.arc(cx, cy, q, 0, 2 * PI); ctx.stroke(); } ctx.globalAlpha = 1; } }
+    ctx.globalCompositeOperation = "source-over"; disque(cx, cy, s * 0.02, "#000");
+  });
+  texte("Anneaux de Debye-Scherrer", xf, yf - 8, { g: "600" });
+  // diffractogramme
+  const x1 = 40, x2 = W - 12, yb = H - 24, yh = hS + 30, n = Math.round((x2 - x1) * 2), y = profilPoudre(R, n), mx = Math.max(...y, 1e-9), X = t => x1 + (t - 8) / (T2 - 8) * (x2 - x1); zones.diag = [x1, hS + 4, x2 - x1, H - hS - 4];
+  ctx.fillStyle = "#070513"; ctx.fillRect(0, hS, W, hc); ligne(0, hS, W, hS, "#2a2340"); ctx.beginPath(); ctx.moveTo(x1, yb); for (let i = 0; i < n; i++) ctx.lineTo(x1 + i / 2, yb - (yb - yh) * y[i] / mx); ctx.lineTo(x2, yb); ctx.fillStyle = "rgba(0,240,255,0.14)"; ctx.fill(); ctx.strokeStyle = CY; ctx.lineWidth = 1.5; ctx.stroke();
+  ligne(x1, yb, x2, yb, "#8a80b0"); for (let t = 20; t <= T2; t += 20) { ligne(X(t), yb, X(t), yb + 4, "#8a80b0"); texte(t + "°", X(t), yb + 16, { a: "center", t: 11.5, c: "#a89fc6" }); } texte("2θ", x1 - 6, yb + 16, { a: "right", t: 12, c: "#cfc8e8" }); texte("I", 14, yh + 4, { t: 13, g: "italic", c: "#cfc8e8" });
+  let der = -99; for (const r of R) { const x = X(r.t2), v = y[Math.min(n - 1, Math.round((x - x1) * 2))] / mx; if (r.I < 1.5 || x - der < 34) continue; der = x; texte(nomHKL(r), x, Math.max(yh - 6, yb - (yb - yh) * v - 6), { a: "center", t: 11.5, c: choisi && choisi.t2 === r.t2 ? JA : "#e6dcff" }); }
+  if (choisi) { ligne(X(choisi.t2), yb, X(choisi.t2), yh, "rgba(255,230,0,0.6)", 1.3, [4, 3]); }
+  if (souris && (dans("diag", ...souris) || dans("film", ...souris))) { const f = dans("film", ...souris), t = f ? Math.atan(Math.hypot(souris[0] - cx, souris[1] - cy) / e) / RAD : 8 + (souris[0] - x1) / (x2 - x1) * (T2 - 8); let b = f ? 1.2 : 1.6, p = null; for (const r of R) if (Math.abs(r.t2 - t) < b) { b = Math.abs(r.t2 - t); p = r; } if (p) bulle(souris[0], souris[1], [nomHKL(p) + "  2θ = " + fr(p.t2, 1) + "°", "d = " + nm(p.d) + ", " + p.m + " plans équivalents", "intensité: " + fr(p.I, p.I < 10 ? 1 : 0) + " %"]); }
+}
+function vueCompare() {                // raies en fonction de N = h² + k² + l²
+  const W = C.W, H = basLibre() + 6, L = ["cs", "cc", "cfc", "si", "nacl", "kcl", "cscl"], x1 = 14, x2 = W - 18, y0 = 58, hl = (H - y0 - 34) / L.length, Nm = 20, X = N => x1 + 10 + (N - 0.4) / Nm * (x2 - x1 - 10);
+  texte("Quelles raies pour quelle structure?", 14, 22, { t: 15, g: "700" }); texte("Abscisse: N = h² + k² + l², proportionnel à sin²θ (loi de Bragg). Cercle vide: raie éteinte.", 14, 42, { c: "#bdb4d8" });
+  const nomN = {}; for (let h = 0; h < 5; h++) for (let k = 0; k <= h; k++) for (let l = 0; l <= k; l++) { const N = h * h + k * k + l * l; if (N && N <= Nm && !nomN[N]) nomN[N] = [h, k, l]; }
+  L.forEach((st, i) => { const S = ST[st], y = y0 + hl * (i + 1) - 8, a = S.a, v = {}; let mx = 0; for (const N in nomN) { const [h, k, l] = nomN[N], g2 = N / a / a; v[N] = F2(S, h, k, l, g2); if (N == 9) v[N] = Math.max(v[N], F2(S, 2, 2, 1, g2)); mx = Math.max(mx, v[N]); }
+    ligne(x1, y, x2, y, "#3a3158"); texte(S.nom, x1, y - hl + 22, { g: "600", t: 12.5, c: ["#ff8cf0", "#ffb37a", "#ffcf7a", "#9fb4ff", "#8dff9a", "#d9a8ff", "#7fe9ff"][i] });
+    for (const N in nomN) { const t = Math.sqrt(v[N] / mx); if (t < 0.03) { ctx.strokeStyle = "#6d6290"; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.arc(X(+N), y - 5, 3.2, 0, 2 * PI); ctx.stroke(); } else ligne(X(+N), y, X(+N), y - 4 - (hl - 34) * t, CY, 4); } });
+  for (const N in nomN) if (X(1) - X(0) > 24 || N % 2) { texte(nomN[N].join(""), X(+N), H - 14, { a: "center", t: 11, c: "#cfc8e8" }); }
+}
+
+// ================================================================ 4. sphère d'Ewald
+function vueEwald(dt) {
+  const W = C.W, H = hautDispo(), d2 = deux(), S = ST[P.st], a1 = S.g[0], b1 = S.g[1], k = 1 / P.lamE; if (P.mode === "tournant" && P.anim && C.lecture) { P.phi = (P.phi + dt * C.vitesse * 7) % 360; REG.phi && REG.phi(P.phi); }
+  const wr = d2 ? W * 0.62 : W, hr = d2 ? H : H * 0.62, xr = W - wr, yr = H - hr, ph = P.phi * RAD, co = Math.cos(ph), si = Math.sin(ph), rot = (x, y) => [x * co - y * si, x * si + y * co];
+  const l1 = 1 / (P.lamE * 0.7), l2 = 1 / (P.lamE * 1.5), kM = P.mode === "laue" ? l1 : k, e = Math.min(wr * 0.35, hr * 0.42) / Math.max(kM, 0.45), cy = yr + hr / 2 + 6, ox = xr + wr * 0.5 + kM * e * 0.82, cx = ox - k * e;   // O*: origine du réseau réciproque
+  ctx.save(); ctx.beginPath(); ctx.rect(xr, yr, wr, hr); ctx.clip();
+  if (P.mode === "laue") { ctx.fillStyle = "rgba(138,92,255,0.22)"; ctx.beginPath(); ctx.arc(ox - l1 * e, cy, l1 * e, 0, 2 * PI); ctx.arc(ox - l2 * e, cy, l2 * e, 0, 2 * PI, true); ctx.fill("evenodd"); for (const q of [l1, l2]) { ctx.strokeStyle = "rgba(180,150,255,0.9)"; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(ox - q * e, cy, q * e, 0, 2 * PI); ctx.stroke(); } }
+  else { ctx.fillStyle = "rgba(0,240,255,0.05)"; ctx.strokeStyle = CY; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(cx, cy, k * e, 0, 2 * PI); ctx.fill(); ctx.stroke(); }
+  const gm = Math.hypot(wr, hr) / e, n = Math.ceil(gm * S.a) + 1, f0 = F2(S, 0, 0, 0, 0), actifs = [], anneaux = {};
+  for (let h = -n; h <= n; h++) for (let l = -n; l <= n; l++) { if (!h && !l) continue; const g = rot(h * a1[0] + l * b1[0], h * a1[1] + l * b1[1]), g2 = g[0] ** 2 + g[1] ** 2, G = Math.sqrt(g2), x = ox + g[0] * e, y = cy - g[1] * e, F = F2(S, h, l, 0, g2) / f0, vis = F > 1e-5;
+    if (P.mode === "poudre") { if (vis && G < 2 * k * 1.2) { const c = G.toFixed(3); anneaux[c] = Math.max(anneaux[c] || 0, F); } if (x < xr || x > W || y < yr || y > H) continue; if (vis) disque(x, y, 1.6, "rgba(255,160,240,0.35)"); continue; }
+    if (x < xr - 5 || x > W + 5 || y < yr - 5 || y > H + 5) continue;
+    let on = false, kk = k; if (vis) { if (P.mode === "laue") { if (g[0] < 0) { kk = -g2 / 2 / g[0]; on = kk <= l1 && kk >= l2; } } else on = Math.abs(Math.hypot(k + g[0], g[1]) - k) < 0.008 && G < 2 * k * 1.01; }
+    if (on) actifs.push({ g, G, h, l, x, y, kk, F });
+    if (vis) disque(x, y, clamp(2 + 4 * Math.pow(F, 0.35), 2, 6), on ? JA : M); else { ctx.strokeStyle = "rgba(255,43,214,0.35)"; ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(x, y, 2.4, 0, 2 * PI); ctx.stroke(); } }
+  if (P.mode === "poudre") for (const c in anneaux) { const G = +c, t = Math.pow(anneaux[c], 0.3); ctx.strokeStyle = `rgba(255,43,214,${0.12 + 0.75 * t})`; ctx.lineWidth = 1.3; ctx.beginPath(); ctx.arc(ox, cy, G * e, 0, 2 * PI); ctx.stroke(); if (G < 2 * k) { const X = -G * G / 2 / k, Y = Math.sqrt(G * G - X * X); for (const s of [1, -1]) actifs.push({ g: [X, s * Y], G, x: ox + X * e, y: cy - s * Y * e, kk: k, F: anneaux[c], p: 1 }); } }
+  // vecteurs
+  if (P.mode !== "laue") { fleche(cx, cy, ox, cy, "#fff", 2.2); texte("k₀, longueur 1/λ", (cx + ox) / 2, cy + 17, { a: "center", c: "#fff", o: "#04030a" }); bille(cx, cy, 8, "#ffb02e"); texte("C (cristal)", cx - 10, cy - 13, { a: "right", c: "#ffd08a", o: "#04030a" }); }
+  const fortes = actifs.slice().sort((a, b) => b.F - a.F);
+  fortes.slice(0, P.mode === "poudre" ? 40 : 60).forEach((p, i) => { const X = ox - p.kk * e; ligne(X, cy, p.x, p.y, P.mode === "laue" ? "rgba(255,230,0,0.28)" : "rgba(255,230,0,0.9)", P.mode === "laue" ? 1 : 2); const u = [p.x - X, p.y - cy], q = Math.hypot(...u); if (P.mode !== "laue") fleche(p.x, p.y, p.x + u[0] / q * 34, p.y + u[1] / q * 34, JA, 2); disque(p.x, p.y, 5, JA); if (!i && P.mode === "tournant") { fleche(ox, cy, p.x, p.y, VE, 2); texte("G, longueur 1/d", (ox + p.x) / 2 + 8, (cy + p.y) / 2 + (p.y > cy ? 14 : -6), { c: VE, o: "#04030a", g: "600" }); } if (!p.p && i < 8) texte(nomHKL({ h: p.h, k: p.l, l: 0 }), p.x + 8, p.y - 8, { t: 12, c: "#fff", o: "#04030a" }); });
+  disque(ox, cy, 5, "#fff"); texte("O*", ox + 8, cy - 8, { g: "700", c: "#fff", o: "#04030a" }); ctx.restore();
+  texte("Espace réciproque (section l = 0)", xr + 12, yr + 18, { g: "600", o: "#04030a" });
+  // espace réel
+  const xa = 0, wa = d2 ? xr : W, ha = d2 ? H : yr, X0 = xa + wa / 2, Y0 = ha / 2 + 8, er = Math.min(wa, ha) * 0.3 / (S.a * 3.2), Rr = 3.4 * S.a * er; ctx.save(); ctx.beginPath(); ctx.rect(xa, 0, wa, ha); ctx.clip(); if (d2) ligne(xr, 0, xr, H, "#2a2340"); else ligne(0, yr, W, yr, "#2a2340");
+  const act = P.mode === "tournant" ? fortes[0] : null;
+  if (act) { const a = Math.atan2(act.g[1], act.g[0]), ux = Math.cos(a), uy = Math.sin(a), d = er / act.G; for (let i = -40; i <= 40; i++) { const p = i * d; if (Math.abs(p) > Rr) continue; const q = Math.sqrt(Rr * Rr - p * p); ligne(X0 + p * ux - q * uy, Y0 - p * uy - q * ux, X0 + p * ux + q * uy, Y0 - p * uy + q * ux, "rgba(57,255,20,0.55)", 1.2); } }
+  if (P.mode === "poudre") { const al = alea(5); for (let g = 0; g < 14; g++) { const R0 = Rr * 0.2, q0 = g < 4 ? 0.3 * Rr : 0.77 * Rr, a0 = g < 4 ? g * PI / 2 + 0.4 : (g - 4) * PI / 5, X1 = X0 + q0 * Math.cos(a0), Y1 = Y0 + q0 * Math.sin(a0), b = 2 * PI * al(), pa = Rr * 0.115; ctx.fillStyle = "rgba(138,92,255,0.16)"; ctx.beginPath(); ctx.arc(X1, Y1, R0 * 1.15, 0, 2 * PI); ctx.fill(); for (let i = -4; i <= 4; i++) for (let j = -4; j <= 4; j++) { const p = comb(S.v, i, j, 0), x = p[0] / S.a * pa, y = p[1] / S.a * pa; if (Math.hypot(x, y) < R0 * 1.05) bille(X1 + x * Math.cos(b) - y * Math.sin(b), Y1 + x * Math.sin(b) + y * Math.cos(b), pa * 0.24, COUL[S.at[0][0]]); } } }
+  else for (let i = -8; i <= 8; i++) for (let j = -8; j <= 8; j++) for (const at of S.at) { const p = comb(S.v, i + at[1], j + at[2], 0), q = rot(p[0], p[1]); if (Math.hypot(...q) * er < Rr) bille(X0 + q[0] * er, Y0 - q[1] * er, Math.max(2.5, S.r * S.a * er * 0.62), COUL[at[0]]); }
+  const br = Math.max(12, wa / 2 - Rr - 8); fleche(X0 - Rr - br, Y0, X0 - Rr - 4, Y0, "#fff", 2.4); ligne(X0 + Rr + 4, Y0, X0 + Rr + br, Y0, "rgba(255,255,255,0.3)", 1.5, [4, 4]); texte("rayons X", X0 - Rr - br + 2, Y0 - 9, { t: 11.5 });
+  if (P.mode === "tournant") for (const p of fortes.slice(0, 8)) { const a = Math.atan2(p.g[1], k + p.g[0]); fleche(X0 + (Rr + 4) * Math.cos(a), Y0 - (Rr + 4) * Math.sin(a), X0 + (Rr + 34) * Math.cos(a), Y0 - (Rr + 34) * Math.sin(a), JA, 2.2); }
+  texte(P.mode === "poudre" ? "Espace réel: des grains de toutes orientations" : "Espace réel (vu selon [001])", 12, 18, { g: "600" });
+  const Yt = ha - 14; if (P.mode === "tournant") texte(act ? "Plans " + nomHKL({ h: act.h, k: act.l, l: 0 }) + " en position de Bragg: d = " + nm(1 / act.G) : "Aucun nœud sur la sphère: rien n'est diffracté", 12, Yt, { c: act ? VE : "#ff9fb0", g: "600" }); ctx.restore();
+}
+
+// ================================================================ transformée de Fourier rapide
+const TAB = {};
+function tables(n) {
+  if (TAB[n]) return TAB[n];
+  const L = Math.log2(n), rev = new Uint16Array(n), c = new Float64Array(n / 2), s = new Float64Array(n / 2);
+  for (let i = 0; i < n; i++) { let r = 0, x = i; for (let b = 0; b < L; b++) { r = (r << 1) | (x & 1); x >>= 1; } rev[i] = r; }
+  for (let i = 0; i < n / 2; i++) { c[i] = Math.cos(2 * PI * i / n); s[i] = Math.sin(2 * PI * i / n); }
+  return (TAB[n] = { rev, c, s });
+}
+function fft2(re, im, n, inverse) {
+  const { rev, c, s } = tables(n), sg = inverse ? 1 : -1;
+  // lignes
+  for (let j = 0; j < n; j++) {
+    const o = j * n;
+    for (let i = 0; i < n; i++) { const k = rev[i]; if (k > i) { let t = re[o + i]; re[o + i] = re[o + k]; re[o + k] = t; t = im[o + i]; im[o + i] = im[o + k]; im[o + k] = t; } }
+    for (let len = 2; len <= n; len <<= 1) {
+      const h = len >> 1, st = n / len;
+      for (let k = 0; k < h; k++) {
+        const wr = c[k * st], wi = sg * s[k * st];
+        for (let p = o + k; p < o + n; p += len) { const q = p + h, a = re[q], b = im[q], xr = a * wr - b * wi, xi = a * wi + b * wr; re[q] = re[p] - xr; im[q] = im[p] - xi; re[p] += xr; im[p] += xi; }
+      }
+    }
+  }
+  // colonnes : mêmes papillons, appliqués à des lignes entières (accès mémoire réguliers)
+  for (let j = 0; j < n; j++) { const k = rev[j]; if (k > j) { const a = j * n, b = k * n; for (let i = 0; i < n; i++) { let t = re[a + i]; re[a + i] = re[b + i]; re[b + i] = t; t = im[a + i]; im[a + i] = im[b + i]; im[b + i] = t; } } }
+  for (let len = 2; len <= n; len <<= 1) {
+    const h = len >> 1, st = n / len;
+    for (let k = 0; k < h; k++) {
+      const wr = c[k * st], wi = sg * s[k * st];
+      for (let j = k; j < n; j += len) { const p = j * n, q = (j + h) * n; for (let i = 0; i < n; i++) { const a = re[q + i], b = im[q + i], xr = a * wr - b * wi, xi = a * wi + b * wr; re[q + i] = re[p + i] - xr; im[q + i] = im[p + i] - xi; re[p + i] += xr; im[p + i] += xi; } }
+    }
+  }
+}
+const fen = r => r > 1 ? 0 : 0.5 + 0.5 * Math.cos(PI * r);
+
+// ================================================================ 5. quasi-cristal
+function penrose() {                   // pavage de Penrose par la méthode duale de de Bruijn (pentagrille)
+  const e = [], g = [0.23, -0.31, 0.17, 0.08, -0.17], A = 16, S = new Map(), tuiles = []; for (let j = 0; j < 5; j++) e.push([Math.cos(2 * PI * j / 5), Math.sin(2 * PI * j / 5)]);
+  for (let r = 0; r < 5; r++) for (let s = r + 1; s < 5; s++) for (let kr = -A; kr <= A; kr++) for (let ks = -A; ks <= A; ks++) { const D = e[r][0] * e[s][1] - e[r][1] * e[s][0], a = kr - g[r], b = ks - g[s], x = (a * e[s][1] - b * e[r][1]) / D, y = (b * e[r][0] - a * e[s][0]) / D; if (Math.hypot(x, y) > 11) continue; const K = e.map((v, j) => Math.ceil(x * v[0] + y * v[1] + g[j] - 1e-9)), q = []; for (const [u, v] of [[0, 0], [1, 0], [1, 1], [0, 1]]) { const Z = K.slice(); Z[r] = kr + u; Z[s] = ks + v; let X = 0, Y = 0; for (let j = 0; j < 5; j++) { X += Z[j] * e[j][0]; Y += Z[j] * e[j][1]; } q.push([X, Y]); S.set(Math.round(X * 500) + "," + Math.round(Y * 500), [X, Y]); } tuiles.push({ q, gros: s - r === 1 || s - r === 4 }); }
+  return { pts: [...S.values()], tuiles };
+}
+const PAV = { carre: "Cristal carré (symétrie d'ordre 4)", hexa: "Cristal hexagonal (ordre 6)", penrose: "Quasi-cristal: pavage de Penrose (ordre 5 → 10)" }, memoQ = {};
+function motifQ(t) {
+  if (memoQ[t]) return memoQ[t]; let o; if (t === "penrose") o = penrose(); else { const h = t === "hexa", pts = [], tuiles = []; for (let i = -32; i <= 32; i++) for (let j = -32; j <= 32; j++) { const p = h ? [i + j / 2, j * Math.sqrt(3) / 2] : [i, j]; if (Math.hypot(...p) < 26) { pts.push(p); const u = h ? [[0, 0], [1, 0], [1.5, 0.8660254], [0.5, 0.8660254]] : [[0, 0], [1, 0], [1, 1], [0, 1]]; tuiles.push({ q: u.map(v => [p[0] + v[0], p[1] + v[1]]), gros: (i + j) & 1 }); } } o = { pts, tuiles }; }
+  const n = 512, L = 48, re = new Float32Array(n * n), im = new Float32Array(n * n), s = n / L; for (const [x, y] of o.pts) { const w = fen(Math.hypot(x, y) / (L / 2 - 1)); if (!w) continue; const X = x * s + n / 2, Y = n / 2 - y * s; for (let j = Math.floor(Y) - 4; j <= Y + 4; j++) for (let i = Math.floor(X) - 4; i <= X + 4; i++) if (i >= 0 && j >= 0 && i < n && j < n) re[j * n + i] += w * Math.exp(-((i - X) ** 2 + (j - Y) ** 2) / 2.2); }
+  fft2(re, im, n); const m = 300, T = new Float32Array(m * m), I0 = re[0] ** 2; for (let j = 0; j < m; j++) for (let i = 0; i < m; i++) { const u = (i - m / 2 + n) % n, v = (j - m / 2 + n) % n, k = v * n + u; T[j * m + i] = (re[k] ** 2 + im[k] ** 2) / I0; } o.T = T; o.m = m; o.L = L; return (memoQ[t] = o);
+}
+function imageTF(o, expo, coul) { const c = o.img || (o.img = document.createElement("canvas")), m = o.m, cle = expo + "|" + coul; if (o.cle === cle) return c; o.cle = cle; c.width = c.height = m; const g = c.getContext("2d"), D = g.createImageData(m, m), k = Math.pow(10, expo); for (let i = 0; i < m * m; i++) { const v = Math.log(1 + k * o.T[i]) / Math.log(1 + k), t = Math.pow(v, 0.8), b = clamp((t - 0.6) / 0.4, 0, 1); for (let q = 0; q < 3; q++) D.data[4 * i + q] = 255 * Math.min(1, t * coul[q] + b * (1 - coul[q])); D.data[4 * i + 3] = 255; } g.putImageData(D, 0, 0); return c; }
+function vueQuasi() {
+  const W = C.W, H = hautDispo(), d2 = deux(), s = d2 ? Math.min(W / 2 - 15, H - 64) : Math.min(W - 20, (H - 74) / 2), o = motifQ(P.pav), xa = d2 ? W / 2 - s - 5 : (W - s) / 2, ya = d2 ? 32 + (H - 64 - s) / 2 : 26, xf = d2 ? W / 2 + 5 : xa, yf = d2 ? ya : ya + s + 24, e = s / 15;
+  ctx.save(); ctx.beginPath(); ctx.rect(xa, ya, s, s); ctx.clip(); ctx.fillStyle = "#0a0716"; ctx.fillRect(xa, ya, s, s); const cx = xa + s / 2, cy = ya + s / 2; for (const t of o.tuiles) { if (Math.hypot(...t.q[0]) > 13) continue; ctx.beginPath(); for (const p of t.q) ctx.lineTo(cx + p[0] * e, cy - p[1] * e); ctx.closePath(); ctx.fillStyle = t.gros ? "rgba(138,92,255,0.45)" : "rgba(0,200,255,0.3)"; ctx.fill(); ctx.strokeStyle = "rgba(220,205,255,0.55)"; ctx.lineWidth = 1; ctx.stroke(); } for (const p of o.pts) if (Math.hypot(...p) < 12) bille(cx + p[0] * e, cy - p[1] * e, e * 0.17, "#ffb02e"); ctx.restore(); ctx.strokeStyle = "rgba(255,43,214,0.5)"; ctx.strokeRect(xa, ya, s, s); texte("Positions des atomes (une couche)", xa, ya - 8, { g: "600" });
+  const im = imageTF(o, P.expQ + 1, [0.35, 0.8, 1]), X = xf + s / 2, Y = yf + s / 2, bin = s / o.m; film("film", xf, yf, s, s, () => { ctx.imageSmoothingEnabled = true; ctx.drawImage(im, xf - bin / 2 + bin / 2, yf, s, s); if (P.indices) { const n = P.pav === "carre" ? 4 : P.pav === "hexa" ? 6 : 10; for (let i = 0; i < n; i++) { const a = 2 * PI * i / n + (P.pav === "hexa" ? PI / 6 : 0); ligne(X + 22 * Math.cos(a), Y - 22 * Math.sin(a), X + s * Math.cos(a), Y - s * Math.sin(a), "rgba(255,230,0,0.28)", 1, [4, 6]); } } });
+  texte("Figure de diffraction", xf, yf - 8, { g: "600" }); if (d2) texte(P.pav === "penrose" ? "Dix directions équivalentes: impossible pour un cristal périodique. Les rayons des taches sont dans le rapport du nombre d'or, 1,618." : "Les taches forment un réseau périodique: le réseau réciproque.", W / 2, Math.min(H - 8, ya + s + 20), { a: "center", c: "#cfc4ea" });
+}
+
+// ================================================================ 6. ADN
+// Une paire de bases engendre toute la molécule par vissages successifs (rotation 2π/N, montée p = pas/N).
+// Couches diffractantes: z* = n/pas + m/p ; amplitude: somme des f J_n(2π ρ r) exp i(2π z* z - n φ) (Cochran, Crick et Vand, 1952).
+function diffuseurs(et) {
+  const A = P.forme === "A", dz = A ? 8.4 : 0, dphi = 2 * PI * (1 - P.off - dz / 28.2), v = [], r = P.ray; if (et === "fil") return [[60, r, 0, 0]];
+  const brin = s => { v.push([46, r, s * dphi / 2, -s * dz / 2], [16, r * 0.8, s * (dphi / 2 + 0.16), -s * dz * 0.42]); }; brin(1); if (et === "brin") return v; brin(-1); if (et === "double") return v;
+  const x0 = A ? -4.4 : 0, tan = A ? Math.tan(20 * RAD) : 0; for (let y = -4.4; y <= 4.41; y += 1.1) for (const x of [-1.6, 0, 1.6]) v.push([5, Math.hypot(x + x0, y), Math.atan2(y, x + x0), y * tan]); return v;
+}
+function besselTous(x, nm_, out) {      // J_0 à J_nm(x), récurrence descendante (Miller)
+  if (x < 1e-9) { out.fill(0); out[0] = 1; return; } const N = 2 * Math.ceil((Math.max(nm_, x) + 14) / 2) + 6; let a = 0, b = 1e-30, s = 0; for (let k = N; k > 0; k--) { const c = 2 * k / x * b - a; a = b; b = c; if (Math.abs(b) > 1e200) { a *= 1e-200; b *= 1e-200; s *= 1e-200; for (let i = 0; i <= nm_; i++) out[i] *= 1e-200; } if (k - 1 <= nm_) out[k - 1] = b; if ((k - 1) % 2 === 0) s += (k - 1 ? 2 : 1) * b; } for (let i = 0; i <= nm_; i++) out[i] /= s;
+}
+const ADN = { sale: true, rot: 0 }, QM = 0.36, NR = 240;       // rayon du cliché (1/Å), points radiaux
+function calculADN() {
+  const D = diffuseurs(P.etape), NM = 24, rs = [...new Set(D.map(d => d[1].toFixed(3)))], J = {}, p = P.pas / P.N; for (const r of rs) { const t = J[r] = []; for (let i = 0; i <= NR; i++) { const o = new Float64Array(NM + 1); besselTous(2 * PI * (i / NR * QM) * r, NM, o); t.push(o); } }
+  const co = []; for (let m = P.etape === "fil" ? 0 : -1; m <= (P.etape === "fil" ? 0 : 2); m++) for (let n = -NM; n <= NM; n++) { const z = n / P.pas + m / p; if (z < -1e-9 || z > QM + 0.01) continue; const I = new Float64Array(NR + 1), an = Math.abs(n), sg = n < 0 && an % 2 ? -1 : 1; let mx = 0; for (let i = 0; i <= NR; i++) { let re = 0, im = 0; for (const [f, r, ph, zz] of D) { const a = f * sg * J[r.toFixed(3)][i][an], q = 2 * PI * z * zz - n * ph; re += a * Math.cos(q); im += a * Math.sin(q); } I[i] = re * re + im * im; mx = Math.max(mx, I[i]); } if (mx > 0.02) co.push({ z: Math.abs(z), n, m, I }); }
+  if (P.forme === "A" && P.cristA) { const pics = []; for (let h = 0; h < 9; h++) for (let k = 0; k < 16; k++) if ((h + k) % 2 === 0 && (h || k)) pics.push([Math.hypot(h / 22.24, k / 40.62), h && k ? 2 : 1]); const mod = new Float64Array(NR + 1); for (let i = 0; i <= NR; i++) { const q = i / NR * QM; let s = 0.06; for (const [c, w] of pics) s += w * 0.8 * Math.exp(-(((q - c) / 0.0028) ** 2)); mod[i] = s; } for (const c of co) for (let i = 0; i <= NR; i++) c.I[i] *= mod[i]; }
+  const n = 230, T = new Float32Array(n * n), s0 = P.sig * RAD, sz = 0.0016; ADN.co = co;
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const x = (i + 0.5) / n * QM, y = (j + 0.5) / n * QM, q = Math.hypot(x, y); if (q > QM) { T[j * n + i] = 0; continue; } const al = Math.atan2(x, y); let v = 0;
+    for (const c of co) { let a, w = 1, ro; if (c.z >= q) { const d = (c.z - q) / sz; if (d > 4) continue; a = 0; w = Math.exp(-d * d / 2); ro = 0; } else { a = Math.acos(c.z / q); ro = q * Math.sin(a); } const sa = Math.hypot(s0, sz / (q * Math.max(0.12, Math.sin(a)))), d = (al - a) / sa, d2 = (al + a) / sa, d3 = (PI - al - a) / sa; if (d > 4 || d < -4) if (d2 > 4 && d3 > 4) continue; const t = ro / QM * NR, k = Math.min(NR - 1, t | 0), I = c.I[k] + (c.I[k + 1] - c.I[k]) * (t - k); v += w * I * (Math.exp(-d * d / 2) + Math.exp(-d2 * d2 / 2) + Math.exp(-d3 * d3 / 2)) / (sa + 0.02); }
+    T[j * n + i] = v * Math.exp(-(P.forme === "A" ? 24 : 12) * q * q); }
+  const tri = []; for (let j = 0; j < n; j += 3) for (let i = 0; i < n; i += 3) { const q = Math.hypot(i, j) / n * QM; if (q > 0.045 && q < QM) tri.push(T[j * n + i]); } tri.sort((a, b) => a - b); const ref = tri[Math.floor(tri.length * 0.985)] || 1; for (let i = 0; i < T.length; i++) T[i] /= ref; ADN.T = T; ADN.n = n; ADN.sale = false; ADN.cle = "";
+}
+function imageADN() { if (ADN.sale) calculADN(); const cle = P.expA + ""; if (ADN.cle === cle) return ADN.img; ADN.cle = cle; const n = ADN.n, m = 2 * n, c = ADN.img || (ADN.img = document.createElement("canvas")); c.width = c.height = m; const g = c.getContext("2d"), D = g.createImageData(m, m), k = Math.pow(10, P.expA - 1.2);
+  for (let j = 0; j < m; j++) for (let i = 0; i < m; i++) { const x = i < n ? n - 1 - i : i - n, y = j < n ? n - 1 - j : j - n, q = Math.hypot(x + 0.5, y + 0.5) / n; let v = 0; if (q <= 1) { v = 1 - Math.exp(-k * ADN.T[y * n + x]); v = Math.min(1, v + 0.1 * Math.exp(-((q * 3.2) ** 2)) + 0.03 * (1 - q)); } const o = 4 * (j * m + i), b = clamp((v - 0.55) / 0.45, 0, 1); D.data[o] = 255 * Math.min(1, v * 0.45 + b * 0.55); D.data[o + 1] = 255 * Math.min(1, v * 0.82 + b * 0.18); D.data[o + 2] = 255 * Math.min(1, v * 1.05); D.data[o + 3] = 255; } g.putImageData(D, 0, 0); return c; }
+function helice(x, y, w, h, dt) {       // la molécule, à l'échelle, vue de côté
+  const L = 82, e = Math.min(h / L, w / 30), cx = x + w / 2, cy = y + h / 2, A = P.forme === "A", dz = A ? 8.4 : 0, dphi = 2 * PI * (1 - P.off - dz / 28.2), nb = P.etape === "fil" || P.etape === "brin" ? 1 : 2, ob = []; if (C.lecture && P.anim) ADN.rot += dt * C.vitesse * 0.5;
+  const half = h / 2 / e, pos = (r, a, z) => [cx + r * Math.cos(a) * e, cy - z * e, r * Math.sin(a)], p = P.pas / P.N, coul = [M, CY];
+  for (let s = 0; s < nb; s++) { const sg = s ? -1 : 1, a0 = sg * dphi / 2 + ADN.rot, z0 = -sg * dz / 2; let q = null; for (let z = -half - 2; z <= half + 2; z += P.pas / 48) { const b = pos(P.ray, a0 + 2 * PI * (z - z0) / P.pas, z); if (q) ob.push({ t: 0, a: q, b, c: coul[s], z: (q[2] + b[2]) / 2 }); q = b; } }
+  const kM = Math.ceil(half / p) + 2, PAIRES = [["#ff4d5e", "#39ff14"], ["#ffb02e", "#4d8dff"], ["#39ff14", "#ff4d5e"], ["#4d8dff", "#ffb02e"]];
+  if (P.etape !== "fil") for (let k = -kM; k <= kM; k++) { const a = ADN.rot + 2 * PI * k / P.N, z = k * p, pt = []; for (let s = 0; s < nb; s++) { const sg = s ? -1 : 1, b = pos(P.ray, a + sg * dphi / 2, z - sg * dz / 2); pt.push(b); ob.push({ t: 1, a: b, c: s ? "#00c8ff" : "#ff4fdc", z: b[2] + 0.4 }); }
+    if (P.etape === "complet") { const x0 = A ? -4.4 : 0, ta = A ? Math.tan(20 * RAD) : 0, B = [-4.6, 0, 4.6].map(v => pos(Math.hypot(x0, v), a + Math.atan2(v, x0), z + v * ta)), c = PAIRES[((k * 7 + 3 * ((k * k) % 5)) % 4 + 4) % 4], i1 = dphi < PI || A ? 2 : 2, g = pt[0], d = pt[1], pr = Math.hypot(g[0] - B[i1][0], g[1] - B[i1][1]) + Math.abs(g[2] - B[i1][2]) * e < Math.hypot(g[0] - B[0][0], g[1] - B[0][1]) + Math.abs(g[2] - B[0][2]) * e; const [E1, E2] = pr ? [B[2], B[0]] : [B[0], B[2]]; ob.push({ t: 2, a: E1, b: B[1], c: c[0], z: (E1[2] + B[1][2]) / 2 }, { t: 2, a: B[1], b: E2, c: c[1], z: (E2[2] + B[1][2]) / 2 }, { t: 3, a: g, b: E1, z: (g[2] + E1[2]) / 2 }, { t: 3, a: d, b: E2, z: (d[2] + E2[2]) / 2 }); } }
+  ob.sort((a, b) => a.z - b.z); ctx.save(); ctx.beginPath(); ctx.rect(x, y, w, h); ctx.clip(); ctx.lineCap = "round";
+  for (const o of ob) { const f = 0.45 + 0.55 * (o.z / (P.ray + 1) + 1) / 2; ctx.globalAlpha = f; if (o.t === 0) ligne(o.a[0], o.a[1], o.b[0], o.b[1], o.c, 2.6 * e * (P.etape === "fil" ? 1 : 0.55)); else if (o.t === 1) bille(o.a[0], o.a[1], 1.9 * e, o.c); else if (o.t === 2) ligne(o.a[0], o.a[1], o.b[0], o.b[1], o.c, 2.3 * e); else ligne(o.a[0], o.a[1], o.b[0], o.b[1], "#8f86b5", 1.1 * e); } ctx.globalAlpha = 1; ctx.lineCap = "butt"; ctx.restore();
+  const xc = Math.min(x + w - 60, cx + (P.ray + 4) * e), yc = cy - P.pas * e / 2; const cote = (X, y1, y2, t, c) => { ligne(X, y1, X, y2, c, 1.6); ligne(X - 4, y1, X + 4, y1, c, 1.6); ligne(X - 4, y2, X + 4, y2, c, 1.6); texte(t, X + 7, (y1 + y2) / 2 + 4, { c, g: "600", o: "#04030a" }); }; cote(xc, yc, yc + P.pas * e, nm(P.pas, 2), JA); if (P.etape !== "fil") { const X = Math.max(x + 58, cx - (P.ray + 4) * e); cote(X, cy + 0.5 * p * e, cy - 0.5 * p * e, "", VE); texte(nm(p, 2), X - 7, cy + 4, { a: "right", c: VE, g: "600", o: "#04030a" }); };
+}
+function vueADN(dt) {
+  const W = C.W, H = hautDispo(), d2 = deux(), s = d2 ? Math.min(W * 0.6, H - 40) : Math.min(W - 20, H * 0.58), xf = d2 ? W - s - 10 : (W - s) / 2, yf = d2 ? 28 + (H - 36 - s) / 2 : H - s - 8, X = xf + s / 2, Y = yf + s / 2, e = s / 2 / QM, img = imageADN();
+  helice(6, 26, (d2 ? xf : W) - 12, (d2 ? H : yf - 22) - 32, dt); texte(P.etape === "fil" ? "Un fil enroulé en hélice" : P.etape === "brin" ? "Un seul brin" : P.etape === "double" ? "Deux brins décalés" : "ADN, forme " + (P.forme === "libre" ? "modifiée" : P.forme), 10, 18, { g: "600" });
+  film("film", xf, yf, s, s, () => { ctx.drawImage(img, xf, yf, s, s); disque(X, Y, s * 0.026, "#000"); });
+  if (P.couches) { const c = P.neg ? "#0a3fd0" : JA; for (let l = 1; l <= 12; l++) { const y = l / P.pas * e; if (y > s / 2 - 6) break; ligne(xf, Y - y, xf + 12, Y - y, c, 1.4); texte(String(l), xf + 16, Y - y + 4, { t: 11.5, c }); } if (P.etape !== "fil") { const y = P.N / P.pas * e; if (y < s / 2) texte("1/p", xf + s - 8, Y - y + 4, { a: "right", t: 12, c: P.neg ? "#0a7a10" : VE, g: "600" }); } }
+  texte("Cliché calculé" + (P.forme === "B" && P.etape === "complet" ? " (type « cliché 51 »)" : ""), xf, yf - 8, { g: "600" });
+  if (souris && dans("film", ...souris)) { const z = Math.abs(souris[1] - Y) / e, q = Math.hypot(souris[0] - X, souris[1] - Y) / e; if (q > 0.012) { ligne(xf, souris[1], xf + s, souris[1], "rgba(255,230,0,0.5)", 1, [4, 4]); bulle(souris[0], souris[1], ["ligne à la hauteur z", z > 0.004 ? "1/z = " + nm(1 / z, 2) : "équateur", "distance au centre q: 1/q = " + nm(1 / q, 2)]); } }
+}
+
+// ================================================================ 7. le ressort et le laser
+const RS = { sale: true };
+const OBJ = { etire: { nom: "Ressort de stylo étiré", u: 1, rP: 3.6, rD: 3, rE: 0.35, rB: 7, rZ: 10 }, stylo: { nom: "Ressort de stylo au repos", u: 1, rP: 1.2, rD: 4, rE: 0.35, rB: 6, rZ: 5 }, fil: { nom: "Filament d'ampoule halogène", u: 0.05, rP: 1.6, rD: 3, rE: 0.6, rB: 8, rZ: 3 } };
+const ech = () => OBJ[P.rO].u;           // les réglages sont en mm, multipliés par cette échelle
+function calculRessort() {
+  const n = 512, L = Math.max(3 * P.rB, 3.5 * P.rD, 22 * P.rE), re = new Float32Array(n * n), im = new Float32Array(n * n), c = document.createElement("canvas"); c.width = c.height = n; const g = c.getContext("2d", { willReadFrequently: true }), s = n / L; g.fillStyle = "#fff"; g.fillRect(0, 0, n, n); g.strokeStyle = "#000"; g.lineWidth = P.rE * s; g.beginPath(); for (let z = -L / 2 - 1; z <= L / 2 + 1; z += P.rP / 60) g.lineTo(n / 2 + (P.rD - P.rE) / 2 * Math.cos(2 * PI * z / P.rP) * s, n / 2 - z * s); g.stroke();
+  const d = g.getImageData(0, 0, n, n).data; let tot = 0; for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const r2 = ((i - n / 2) ** 2 + (j - n / 2) ** 2) / s / s, w = Math.exp(-r2 / (P.rB * P.rB / 4)); re[j * n + i] = w * d[4 * (j * n + i)] / 255; tot += w; }
+  fft2(re, im, n); const m = clamp(2 * Math.round(L / P.rP * 10.5), 60, 500), T = new Float32Array(m * m); for (let j = 0; j < m; j++) for (let i = 0; i < m; i++) { const k = ((j - m / 2 + n) % n) * n + (i - m / 2 + n) % n; T[j * m + i] = (re[k] ** 2 + im[k] ** 2) / tot / tot; } Object.assign(RS, { T, m, L, cle: "", sale: false });
+}
+const couleurLaser = l => l > 600 ? [1, 0.16, 0.12] : l > 500 ? [0.2, 1, 0.3] : [0.45, 0.3, 1];
+function vueRessort() {
+  if (RS.sale) calculRessort(); const W = C.W, H = hautDispo(), d2 = deux(), s = d2 ? Math.min(W / 2 - 15, H - 64) : Math.min(W - 20, (H - 74) / 2), xa = d2 ? W / 2 - s - 5 : (W - s) / 2, ya = d2 ? 32 + (H - 64 - s) / 2 : 26, xf = d2 ? W / 2 + 5 : xa, yf = d2 ? ya : ya + s + 24, co = couleurLaser(P.rL), vis = 12, e = s / vis;
+  ctx.save(); ctx.beginPath(); ctx.rect(xa, ya, s, s); ctx.clip(); ctx.fillStyle = "#0a0716"; ctx.fillRect(xa, ya, s, s); const cx = xa + s / 2, cy = ya + s / 2, g = ctx.createRadialGradient(cx, cy, 0, cx, cy, P.rB * e); g.addColorStop(0, `rgba(${co.map(v => 255 * v | 0)},0.95)`); g.addColorStop(0.5, `rgba(${co.map(v => 255 * v | 0)},0.45)`); g.addColorStop(1, "rgba(0,0,0,0)"); ctx.fillStyle = g; ctx.fillRect(xa, ya, s, s);
+  for (const av of [false, true]) { ctx.strokeStyle = av ? "#c9c4da" : "#77708f"; ctx.lineWidth = P.rE * e; ctx.beginPath(); for (let z = -vis / 2 - 2; z < vis / 2 + 2; z += P.rP / 60) { const a = 2 * PI * z / P.rP, f = Math.sin(a) >= 0; const x = cx + (P.rD - P.rE) / 2 * Math.cos(a) * e, y = cy - z * e; if (f === av) ctx.lineTo(x, y); else ctx.moveTo(x, y); } ctx.stroke(); } ctx.restore(); ctx.strokeStyle = "rgba(255,43,214,0.5)"; ctx.strokeRect(xa, ya, s, s); texte(OBJ[P.rO].nom + " dans le faisceau laser", xa, ya - 8, { g: "600" }); ligne(xa + 14, ya + s - 14, xa + 14 + 2 * e, ya + s - 14, "#fff", 2); texte(ech() === 1 ? "2 mm" : "0,1 mm", xa + 14 + e, ya + s - 20, { a: "center", c: "#fff", o: "#000" });
+  const im = imageTF(RS, P.expR + 1, co), dem = P.rL * 1e-6 * P.rZ * 1e3 * (RS.m / 2) / RS.L / ech();        // demi-champ sur l'écran (mm)
+  film("film", xf, yf, s, s, () => { ctx.drawImage(im, xf, yf, s, s); }); texte("Sur un écran à " + fr(P.rZ, 1) + " m", xf, yf - 8, { g: "600" }); const u = [1, 2, 5, 10, 20, 50, 100, 200].filter(v => v < dem * 0.7).pop() || 1, pu = u / dem * s / 2; ligne(xf + 14, yf + s - 14, xf + 14 + pu, yf + s - 14, encre(), 2); texte(u + " mm", xf + 14 + pu / 2, yf + s - 20, { a: "center", c: encre() });
+  if (d2) texte("Écart entre les lignes: λD/P = " + fr(P.rL * 1e-6 * P.rZ * 1e3 / P.rP / ech(), 1) + " mm", xf + s / 2, Math.min(H - 8, yf + s + 20), { a: "center", c: "#cfc4ea" });
+}
+
+// ================================================================ panneau de commandes
+const VUES = { bragg: dt => { if (P.anim && C.lecture && !V.etat) { P.th += dt * C.vitesse * 3 * P.sens; if (P.th > 78) P.sens = -1; if (P.th < 4) P.sens = 1; REG.th(clamp(P.th, 3, 80)); } vueBragg(dt); }, laue: dt => vueMono(dt, false), tournant: dt => vueMono(dt, true), poudre: vuePoudre, ewald: vueEwald, quasi: vueQuasi, adn: vueADN, ressort: vueRessort };
+P.sens = 1;
+function dessiner(dt) { ctx.setTransform(C.dpr, 0, 0, C.dpr, 0, 0); ctx.globalAlpha = 1; ctx.globalCompositeOperation = "source-over"; ctx.fillStyle = "#04030a"; ctx.fillRect(0, 0, C.W, C.H); zones = {}; VUES[P.vue](dt); }
+function pas(dt) { V.avancer(dt); }
+let V; const REG = {};
+const cur = (p, lab, k, a, b, s, f, ap) => { const c = C.curseur(p, lab, P, k, a, b, s, f, () => { if (ap) ap(); }); REG[k] = v => c.fixer(v); return c; };
+const cas = (p, lab, k, ap) => { const c = C.caseC(p, lab, P, k, ap); REG[k] = v => { P[k] = v; c.checked = v; }; return c; };
+const sel = (p, o, k, ap) => { const c = C.select(p, o, P, k, ap); REG[k] = v => { P[k] = v; c.value = v; }; return c; };
+const rad = (p, o, k, ap) => { const c = C.radios(p, o, P, k, ap); REG[k] = v => c.fixer(v); return c; };
+function regler(o) { for (const k in o) if (REG[k]) REG[k](o[k]); else P[k] = o[k]; }
+
+C.note(C.pan, "Les rayons X ont une longueur d'onde voisine de la distance entre atomes: un cristal ou une molécule les diffracte. À partir des taches, on remonte à la position des atomes.").style.fontStyle = "normal";
+const secVisite = el("div", {}, C.pan);
+const sV = C.section("Expérience");
+rad(sV, [["bragg", "1. La loi de Bragg"], ["laue", "2. Méthode de Laue"], ["tournant", "3. Cristal tournant"], ["poudre", "4. Poudre (Debye-Scherrer)"], ["ewald", "5. Sphère d'Ewald"], ["quasi", "6. Quasi-cristal"], ["adn", "7. La molécule d'ADN"], ["ressort", "8. Un ressort et un laser"]], "vue", majPan);
+const sE = C.section("Ce que l'on voit"), explic = el("div", { class: "texte", id: "explic" }, sE);
+const S = {}, sec = (k, t) => (S[k] = C.section(t));
+sec("bragg", "Les plans et l'onde"); cur(S.bragg, "Angle θ", "th", 3, 80, 0.1, v => fr(v, 1) + "°", () => REG.anim(false)); cur(S.bragg, "Distance entre plans d", "d", 1, 4, 0.05, v => nm(v)); cur(S.bragg, "Longueur d'onde λ", "lam", 0.5, 3, 0.02, v => nm(v)); cur(S.bragg, "Nombre de plans", "np", 2, 40, 1, v => v);
+sec("st", "Cristal"); const selSt = sel(S.st, Object.entries(ST).map(([k, s]) => [k, s.nom]), "st", () => { orienter(); majPan(); });
+const bAxe = el("div", {}, S.st), nAxe = el("div", { class: "note" }, bAxe), selAxe = sel(bAxe, [["001", "[001]"], ["110", "[110]"], ["111", "[111]"]], "axe", () => { orienter(); majPan(); });
+sec("laue", "Rayons X"); cur(S.laue, "Plus petite longueur d'onde", "lmin", 0.3, 1, 0.02, v => nm(v)); cur(S.laue, "Plus grande longueur d'onde", "lmax", 1.05, 2.5, 0.05, v => nm(v)); cur(S.laue, "Champ du film (angle 2θ)", "ch", 20, 65, 1, v => "± " + v + "°"); cas(S.laue, "Afficher les indices (hkl)", "indices"); C.bouton(C.boutons(S.laue), "Réaligner le cristal", orienter);
+sec("tournant", "Rayons X"); cur(S.tournant, "Longueur d'onde λ", "lamT", 0.7, 2.3, 0.01, v => nm(v)); cas(S.tournant, "Afficher les strates", "strates"); C.bouton(C.boutons(S.tournant), "Nouveau film", () => { MO.vu = null; });
+sec("poudre", "Poudre et rayons X"); sel(S.poudre, Object.entries(LAMP).map(([k, l]) => [k, l[0] + " (λ = " + nm(l[1], 4) + ")"]), "lamP"); cur(S.poudre, "Nombre de grains", "grains", 0, 5, 0.1, v => v < 0.05 ? "1 cristal" : Math.round(Math.pow(10, v)).toLocaleString("fr-FR")); cur(S.poudre, "Taille des grains", "taille", 3, 100, 1, v => v + " nm"); cas(S.poudre, "Comparer les structures cubiques", "comp"); C.note(S.poudre, "Cliquer sur une raie pour voir les plans correspondants dans la maille.");
+sec("ewald", "Construction d'Ewald"); rad(S.ewald, [["tournant", "Cristal qui tourne, λ fixe"], ["laue", "Cristal fixe, rayons X « blancs » (Laue)"], ["poudre", "Poudre (toutes les orientations)"]], "mode", majPan); cur(S.ewald, "Longueur d'onde λ", "lamE", 0.4, 2.5, 0.02, v => nm(v)); cur(S.ewald, "Orientation du cristal", "phi", 0, 360, 0.2, v => fr(v, 1) + "°", () => REG.anim(false));
+sec("quasi", "Arrangement des atomes"); sel(S.quasi, Object.entries(PAV), "pav", majPan); cur(S.quasi, "Exposition", "expQ", 0.5, 5, 0.1, v => "×" + fr(Math.pow(10, v - 0.5), v < 1.5 ? 1 : 0));
+sec("adn", "Molécule"); const adnS = () => { ADN.sale = true; }; const FORMES = { B: { pas: 34, N: 10, ray: 9.4, off: 0.375, sig: 5 }, A: { pas: 28.2, N: 11, ray: 8.9, off: 0.31, sig: 1.6 } };
+rad(S.adn, [["B", "Forme B (fibre humide)"], ["A", "Forme A (fibre sèche, cristallisée)"], ["libre", "Molécule modifiée"]], "forme", () => { if (FORMES[P.forme]) regler(FORMES[P.forme]); adnS(); majPan(); }); el("div", { class: "note", text: "Construire la molécule par étapes:" }, S.adn); rad(S.adn, [["fil", "a. une hélice continue"], ["brin", "b. un brin d'atomes régulièrement espacés"], ["double", "c. deux brins décalés"], ["complet", "d. avec les paires de bases"]], "etape", () => { adnS(); majPan(); });
+const libre = () => { if (P.forme !== "libre") REG.forme("libre"); adnS(); }; cur(S.adn, "Pas de l'hélice P", "pas", 20, 50, 0.2, v => nm(v, 2), libre); cur(S.adn, "Paires de bases par tour N", "N", 7, 14, 0.5, v => fr(v, 1), libre); cur(S.adn, "Rayon de l'hélice", "ray", 5, 14, 0.1, v => nm(v, 2), libre); cur(S.adn, "Décalage entre les brins", "off", 0.2, 0.5, 0.005, v => fr(v, 3) + " P", libre);
+sec("adn2", "Fibre et cliché"); cur(S.adn2, "Désordre d'orientation", "sig", 0.8, 15, 0.1, v => "± " + fr(v, 1) + "°", adnS); cur(S.adn2, "Exposition", "expA", 0, 3, 0.05, v => "×" + fr(Math.pow(10, v - 1), 1)); cas(S.adn2, "Numéros des lignes", "couches"); const cCr = cas(S.adn2, "Molécules empilées en cristal", "cristA", adnS);
+sec("ressort", "Objet et laser"); const rsS = () => { RS.sale = true; }, lon = v => { const x = v * ech(); return x < 0.5 && ech() < 1 ? fr(x * 1000, 0) + " µm" : fr(x, 2) + " mm"; };
+sel(S.ressort, Object.entries(OBJ).map(([k, o]) => [k, o.nom]), "rO", () => { const { nom, u, ...o } = OBJ[P.rO]; regler(o); rsS(); }); cur(S.ressort, "Pas P", "rP", 0.6, 6, 0.05, lon, rsS); cur(S.ressort, "Diamètre du ressort", "rD", 1.5, 8, 0.1, lon, rsS); cur(S.ressort, "Diamètre du fil", "rE", 0.1, 0.8, 0.01, lon, rsS); cur(S.ressort, "Largeur du faisceau", "rB", 2, 12, 0.1, lon, rsS); cur(S.ressort, "Longueur d'onde", "rL", 405, 650, 1, v => v + " nm"); cur(S.ressort, "Distance de l'écran D", "rZ", 1, 15, 0.5, v => fr(v, 1) + " m"); cur(S.ressort, "Exposition", "expR", 1, 5, 0.1, v => "×" + fr(Math.pow(10, v - 1), 0));
+const sA = C.section("Affichage"); const lAn = cas(sA, "Mouvement automatique", "anim"); cas(sA, "Négatif photographique", "neg");
+C.temps(() => { orienter(); ADN.rot = 0; REG.phi(0); });
+const EXP = {
+  bragg: () => "Deux plans voisins réfléchissent l'onde avec une différence de marche <b>2d sin θ</b> (en jaune). Si elle vaut un nombre entier de longueurs d'onde, tous les plans s'ajoutent. Avec de nombreux plans, la réflexion n'a lieu qu'à des <b>angles très précis</b>.",
+  laue: () => "Le cristal est fixe et reçoit un mélange de longueurs d'onde. Chaque famille de plans <b>choisit la sienne</b> et donne une tache (couleur: longueur d'onde sélectionnée). Le cliché a la symétrie du cristal vu dans la direction du faisceau: faisceau selon [001], [110] ou [111]. " + (ST[P.st].hexa ? "Un cristal hexagonal vu selon [001] donne une symétrie d'ordre 6." : "Un cristal cubique vu selon [111] donne une symétrie d'ordre 3."),
+  tournant: () => "Une seule longueur d'onde: à un instant donné, presque aucun plan n'est bien orienté. On fait tourner le cristal, et les taches <b>s'allument une à une</b> (éclairs roses). Elles s'alignent sur des <b>strates</b>, dont l'écart donne la période du cristal le long de l'axe de rotation.",
+  poudre: () => P.comp ? "La liste des raies présentes suffit à reconnaître le type de réseau. Pour le <b>cubique centré</b>, h + k + l est pair. Pour le <b>cfc</b>, h, k, l ont la même parité. KCl <b>imite</b> un cubique simple de maille moitié: seules restent les raies de N multiple de 4." : "Une poudre contient des cristaux dans toutes les orientations: chaque famille de plans donne un <b>cône</b>, donc un anneau. " + ST[P.st].regle + (P.taille < 15 ? " Avec des grains aussi petits, les raies <b>s'élargissent</b> (formule de Scherrer)." : ""),
+  ewald: () => P.mode === "tournant" ? "La sphère a pour rayon 1/λ et passe par l'origine O* du réseau réciproque. Quand un nœud (rose) touche la sphère, la condition de Bragg est réalisée: le faisceau diffracté part de C <b>vers ce nœud</b> (jaune)." : P.mode === "laue" ? "À chaque longueur d'onde correspond une sphère. Entre la plus petite et la plus grande, <b>tous les nœuds de la zone violette</b> (jaunes) diffractent, sans bouger le cristal." : "Avec toutes les orientations, chaque nœud décrit une sphère centrée en O* (cercles roses). Elle coupe la sphère d'Ewald selon un <b>cercle</b>: vu depuis C, c'est un cône de Debye-Scherrer.",
+  quasi: () => P.pav === "penrose" ? "Deux losanges pavent le plan sans jamais se répéter périodiquement. Il y a pourtant un ordre à longue distance: les taches sont <b>nettes</b>, avec une symétrie d'ordre 10 interdite aux cristaux périodiques. Shechtman l'observa en 1982 avec des électrons dans un alliage aluminium-manganèse." : "Un motif périodique ne peut avoir qu'une symétrie d'ordre 2, 3, 4 ou 6. Sa figure de diffraction est elle aussi un réseau périodique.",
+  adn: () => P.etape === "fil" ? "Vue de côté, une hélice est une sinusoïde: deux familles de segments inclinés en sens contraires, qui donnent les deux branches d'une <b>croix</b>. Les lignes horizontales sont espacées de <b>1/P</b>." : P.etape === "brin" ? "Les atomes sont espacés de p selon l'axe. La croix se répète alors autour des points situés à la hauteur <b>1/p</b> au-dessus et au-dessous du centre: des <b>losanges</b> apparaissent." : P.etape === "double" ? "Le second brin est décalé de 3/8 de pas. Sur la <b>quatrième ligne</b>, les ondes des deux brins sont en opposition de phase: elle disparaît." : P.forme === "A" ? "Fibre sèche: l'hélice est plus large et plus serrée, et ses paires de bases sont inclinées de 20°. Les molécules s'empilent en petits cristaux: les lignes se découpent en <b>taches</b>. Plus riche en détails, ce cliché est aussi bien plus difficile à interpréter." : "La <b>croix</b> révèle l'hélice; l'écart entre les lignes donne son pas, <b>3,4 nm</b>; les grandes taches du haut et du bas viennent des bases empilées tous les <b>0,34 nm</b>; il y a donc 10 paires par tour. La quatrième ligne manque: il y a deux brins.",
+  ressort: () => "Le même phénomène à notre échelle, <b>un million de fois plus gros</b>: un ressort de stylo étiré, éclairé par un laser, donne la croix de l'hélice. Les lignes sont espacées de λD/P. Un ressort serré donne des branches presque verticales: il faut l'étirer pour bien ouvrir la croix.",
+};
+function majPan() {
+  const v = P.vue, m = (e, b) => e.classList.toggle("cache", !b); for (const k in S) m(S[k], k === v || (k === "st" && ["laue", "tournant", "poudre", "ewald"].includes(v)) || (k === "adn2" && v === "adn")); m(bAxe, v === "laue" || v === "tournant"); nAxe.textContent = v === "laue" ? "Direction du cristal parallèle au faisceau:" : "Axe de rotation:"; m(cCr.closest("label"), P.forme === "A"); if (v === "poudre") m(S.st, !P.comp); explic.innerHTML = EXP[v]();
+}
+let clePan = ""; setInterval(() => { const c = [P.vue, P.st, P.comp, P.taille < 15, P.mode, P.pav, P.etape, P.forme].join(); if (c !== clePan) { clePan = c; majPan(); } }, 150);
+
+// pointeur
+let prise = null, avant = null;
+function glisse(X, Y) {
+  souris = [X, Y];
+  if (prise === "cristal") { MO.m = mul(mul(rotY((X - avant[0]) * 0.006), rotX((Y - avant[1]) * 0.006)), MO.m); avant = [X, Y]; }
+  if (prise === "bragg" && zones.bragg) { REG.anim(false); REG.th(clamp(2 + 78 * (X - zones.bragg[0]) / zones.bragg[2], 3, 80)); }
+}
+C.pointeur({ bas: (X, Y) => { souris = [X, Y]; avant = [X, Y]; prise = P.vue === "laue" ? "cristal" : dans("bragg", X, Y) ? "bragg" : null; if (P.vue === "laue" && dans("film", X, Y)) prise = "cristal";
+  if (P.vue === "poudre" && !P.comp && zones.diag && zones.film) { let t = null, b = 2; if (dans("diag", X, Y)) t = 8 + (X - zones.diag[0]) / zones.diag[2] * (T2 - 8); else if (dans("film", X, Y)) { const [x, y, s] = zones.film; t = Math.atan(Math.hypot(X - x - s / 2, Y - y - s / 2) / (s / 2) * Math.tan(58 * RAD)) / RAD; } if (t != null) { choisi = null; for (const r of raies(P.st, LAMP[P.lamP][1], T2)) if (Math.abs(r.t2 - t) < b) { b = Math.abs(r.t2 - t); choisi = r; } } }
+  glisse(X, Y); }, glisse, survol: (X, Y) => { souris = [X, Y]; }, haut: () => { prise = null; } });
+C.canvas.addEventListener("pointerleave", () => { souris = null; });
+
+// ================================================================ visite guidée
+const DEF = { th: 12, d: 2.8, lam: 1.54, np: 8, st: "nacl", axe: "001", lmin: 0.4, lmax: 1.8, ch: 45, lamT: 1.54, lamP: "cu", grains: 5, taille: 60, comp: false, mode: "tournant", lamE: 1.7, phi: 0, pav: "penrose", forme: "B", ...FORMES.B, etape: "complet", expA: 1.6, neg: false, anim: true };
+const choix = hkl => { clePic = P.st + P.lamP; choisi = raies(P.st, LAMP[P.lamP][1], T2).find(r => r.h === hkl[0] && r.k === hkl[1] && r.l === hkl[2]) || null; };
+const ETAPES = [
+  { t: "Des ondes à l'échelle des atomes", r: { vue: "bragg", np: 3 }, d: 18, a: u => REG.th(6 + 32 * lisse(0.05, 0.95, u)), x: "Un cristal est un empilement de plans d'atomes, distants de quelques dixièmes de nanomètre. Chaque plan renvoie un peu de l'onde. On tourne le cristal: les ondes renvoyées ne sont en phase que si <b>2d sin θ = nλ</b>. C'est la loi de Bragg (1913)." },
+  { t: "Pourquoi des angles si précis?", r: { vue: "bragg", th: 15.96 }, d: 14, a: u => REG.np(Math.round(2 + 38 * lisse(0.1, 0.9, u))), x: "Avec deux plans, l'intensité varie doucement. On en ajoute: le moindre écart d'angle suffit à mettre les plans lointains en opposition de phase. Un vrai cristal a des milliers de plans: les pics deviennent <b>très fins</b>." },
+  { t: "Le cliché de Laue", r: { vue: "laue", axe: "001" }, d: 14, x: "En 1912, Laue, Friedrich et Knipping envoient des rayons X sur un cristal immobile et obtiennent des taches. Ils prouvent d'un coup que les rayons X sont des <b>ondes</b> et que les cristaux sont <b>périodiques</b>. Vu selon [001], un cristal cubique donne une figure de symétrie d'ordre 4." },
+  { t: "Changer de point de vue", r: { vue: "laue", axe: "111" }, d: 14, x: "On tourne le même cristal pour que le faisceau suive la diagonale du cube. La figure prend une symétrie d'<b>ordre 3</b>. On oriente ainsi un cristal avant de le découper, par exemple le silicium des puces électroniques." },
+  { t: "Le cristal tournant", r: { vue: "tournant", st: "nacl", axe: "001" }, d: 20, x: "Avec une seule longueur d'onde, il faut faire tourner le cristal pour que chaque plan passe à son tour en position de Bragg. Les taches se rangent en <b>strates</b> horizontales. C'est le principe des appareils qui déterminent les structures des protéines." },
+  { t: "Du cristal à la poudre", r: { vue: "poudre", st: "cfc", grains: 0 }, d: 20, a: u => REG.grains(Math.round(50 * lisse(0.1, 0.9, u)) / 10), x: "On broie le cristal: au lieu d'un seul, on éclaire des milliers de grains orientés au hasard. Les taches se multiplient sur des cercles, puis se rejoignent: ce sont les <b>anneaux de Debye-Scherrer</b> (1916)." },
+  { t: "Des raies qui manquent", r: { vue: "poudre", comp: true }, d: 18, x: "Toutes les raies ne sont pas là. Dans un cubique centré, l'atome du centre détruit une raie sur deux. Chaque type de réseau a sa <b>signature</b>: la liste des raies présentes suffit à le reconnaître." },
+  { t: "NaCl et KCl", r: { vue: "poudre", st: "nacl" }, d: 16, f: () => choix([1, 1, 1]), a: u => { const s = u > 0.5 ? "kcl" : "nacl"; if (P.st !== s) { REG.st(s); choix([1, 1, 1]); } }, x: "Même structure, mais la raie (111) disparaît presque de l'un à l'autre. Les rayons X voient les <b>électrons</b>: K⁺ et Cl⁻ en ont autant, 18, et leurs ondes se compensent. C'est ainsi que les Bragg ont compris que le sel est fait d'ions alternés." },
+  { t: "La sphère d'Ewald", r: { vue: "ewald", mode: "tournant", st: "cs", lamE: 1.7 }, d: 24, x: "Une construction qui résume tout. À gauche, le cristal; à droite, son <b>réseau réciproque</b>, où chaque point représente une famille de plans. On trace une sphère de rayon 1/λ. Un point la traverse: les plans correspondants réfléchissent, dans la direction indiquée." },
+  { t: "Ewald et les trois méthodes", r: { vue: "ewald", mode: "laue", st: "cs", phi: 8, lamE: 1.7 }, d: 20, a: u => { const k = u > 0.5 ? "poudre" : "laue"; if (P.mode !== k) REG.mode(k); }, x: "Pour qu'un point touche la sphère, trois solutions: tourner le cristal, <b>varier λ</b> (Laue: la zone entre deux sphères), ou prendre <b>toutes les orientations</b> à la fois (poudre: les points deviennent des cercles)." },
+  { t: "Une symétrie interdite", r: { vue: "quasi", pav: "hexa" }, d: 18, a: u => { const k = u > 0.45 ? "penrose" : "hexa"; if (P.pav !== k) REG.pav(k); }, x: "Un cristal périodique ne peut pas avoir de symétrie d'ordre 5 ou 10. En 1982, Dan Shechtman en observe une! Ses atomes sont ordonnés mais <b>jamais périodiques</b>, comme ce pavage de Penrose. On ne le croit pas pendant des années; il reçoit le prix Nobel en 2011." },
+  { t: "Une hélice donne une croix", r: { vue: "adn", etape: "fil" }, d: 14, x: "Passons à une molécule. Un simple fil enroulé en hélice donne une figure en <b>croix</b>, faite de lignes horizontales. Plus l'hélice est allongée, plus la croix est aplatie." },
+  { t: "Des atomes, puis deux brins", r: { vue: "adn", etape: "brin" }, d: 20, a: u => { const k = u > 0.5 ? "double" : "brin"; if (P.etape !== k) { REG.etape(k); ADN.sale = true; } }, x: "Des atomes régulièrement espacés répètent la croix plus haut et plus bas. Puis on ajoute un second brin, décalé: la <b>quatrième ligne</b> s'éteint. Son absence, sur les vrais clichés, trahit la double hélice." },
+  { t: "Le cliché 51", r: { vue: "adn", etape: "complet", neg: true }, d: 18, x: "En mai 1952, Rosalind Franklin et Raymond Gosling obtiennent un cliché très semblable à celui-ci, le « cliché 51 ». Pas: 3,4 nm; bases tous les 0,34 nm; diamètre: 2 nm. Montré à Watson sans que Franklin le sache, il confirme l'hélice et guide le modèle de <b>Watson et Crick</b> (1953)." },
+  { t: "La forme A", r: { vue: "adn", forme: "A", ...FORMES.A, etape: "complet" }, d: 14, x: "Fibre moins humide: la molécule se tasse, 11 paires par tour, et cristallise. Le cliché est couvert de taches nettes, mais la croix est bien moins visible. Franklin a longtemps travaillé sur cette forme, plus précise mais <b>plus difficile</b> à lire." },
+  { t: "À refaire en classe", r: { vue: "ressort", rO: "etire", rP: 3.6, rD: 3, rE: 0.35, rB: 7, rL: 650, rZ: 10, expR: 3.2 }, d: 14, x: "Un ressort de stylo étiré, un laser, un mur à quelques mètres: on retrouve la croix. La longueur d'onde est 4000 fois plus grande, l'hélice <b>un million de fois</b> plus grosse, mais la physique est la même." },
+];
+function appliquer(e) { regler(DEF); regler(e.r); orienter(); ADN.sale = true; RS.sale = true; choisi = null; clePic = P.st + P.lamP; if (e.f) e.f(); majPan(); C.lecture = true; C.majLecture(); }
+V = Visite(C, ETAPES, appliquer); secVisite.appendChild(V.bouton());
+
+// ================================================================ comprendre
+const q = Comprendre(C);
+q("La loi de Bragg", "Les atomes d'un plan réticulaire se comportent comme un miroir partiel. Entre deux plans distants de d, la différence de marche est la somme de deux segments:<span class='fbloc'>δ = 2d sin θ = nλ</span>θ est l'angle avec les <b>plans</b>, et non avec leur normale. Le faisceau est dévié de <b>2θ</b>. Comme sin θ ≤ 1, il faut λ ≤ 2d: la lumière visible (500 nm) ne peut pas être diffractée ainsi par un cristal (d ≈ 0,3 nm). L'ordre n des plans (hkl) est noté comme l'ordre 1 des plans (nh, nk, nl), de distance d/n.");
+q("Les plans (hkl)", "Les plans (hkl) coupent les arêtes de la maille en a/h, b/k et c/l. Pour un cristal cubique de paramètre a:<span class='fbloc'>d = a / √(h² + k² + l²)</span>Avec la loi de Bragg: sin²θ = (λ²/4a²)(h² + k² + l²). Mesurer les angles d'un diagramme de poudre donne donc la suite des entiers h² + k² + l², puis a. Une barre au-dessus d'un indice signifie qu'il est négatif.");
+q("Pourquoi certaines raies manquent-elles?", "L'amplitude diffractée par une maille est la somme des ondes diffusées par ses atomes, avec leurs déphasages:<span class='fbloc'>F = Σ<sub>j</sub> f<sub>j</sub> e<sup>i2π(hx<sub>j</sub> + ky<sub>j</sub> + lz<sub>j</sub>)</sup></span>f<sub>j</sub> est le <b>facteur de diffusion</b>, égal au nombre d'électrons aux petits angles.<br>• <b>Cubique centré</b>: F = f[1 + (−1)<sup>h+k+l</sup>], nul si h + k + l est impair.<br>• <b>Cfc</b>: F = 4f si h, k, l ont la même parité, 0 sinon.<br>• <b>NaCl</b>: F = 4(f<sub>Cl</sub> ± f<sub>Na</sub>).<br>• <b>Diamant</b>: extinctions du cfc, et aussi quand h + k + l = 4n + 2.");
+q("Trois méthodes pour une même condition", "• <b>Laue</b>: cristal fixe, λ variable. On lit la symétrie et l'orientation, mais les distances sont difficiles à obtenir, car on ignore la longueur d'onde de chaque tache.<br>• <b>Cristal tournant</b>: λ fixe, θ variable. On mesure toutes les réflexions une à une, donc la structure complète.<br>• <b>Poudre</b>: λ fixe, toutes les orientations. Il est facile de préparer l'échantillon: c'est la méthode courante pour identifier un minéral, un médicament ou un alliage.");
+q("La taille des grains", "Un grain contenant peu de plans ne peut pas donner un pic fin, tout comme un réseau de quelques fentes. La largeur à mi-hauteur d'une raie est donnée par la formule de <b>Scherrer</b>:<span class='fbloc'>Δ(2θ) ≈ 0,9 λ / (L cos θ)</span>Pour L = 10 nm et λ = 0,154 nm, on trouve environ 0,8°. On mesure ainsi la taille de nanoparticules. Une largeur instrumentale de 0,12° est ajoutée ici.");
+q("La sphère d'Ewald", "Le <b>réseau réciproque</b> est l'ensemble des vecteurs G = ha* + kb* + lc*. Le vecteur G est perpendiculaire aux plans (hkl) et sa longueur vaut 1/d. L'onde incidente a pour vecteur k₀, de longueur 1/λ; l'onde diffractée k a la même longueur, car la diffusion est élastique. Tous les atomes diffusent en phase si<span class='fbloc'>k − k₀ = G</span>Géométriquement: on place k₀ avec son extrémité en O*. La condition signifie que l'extrémité de G est sur la sphère de centre C et de rayon 1/λ. Dans le triangle isocèle (C, O*, G), G/2 = (1/λ) sin θ, donc 1/d = (2/λ) sin θ: c'est la <b>loi de Bragg</b>.<br>Seuls les nœuds à moins de 2/λ de O* peuvent être atteints. Plus λ est petite, plus on obtient de réflexions, et plus les détails sont fins.<br>Ici, on montre la section plane l = 0; l'affichage admet une petite tolérance, sinon les éclairs seraient invisibles.");
+q("Les quasi-cristaux", "Une rotation d'ordre 5 est incompatible avec une périodicité: on ne peut pas paver le plan avec des pentagones réguliers. Mais un ordre à longue distance peut exister <b>sans période</b>. Le pavage de Penrose est construit avec deux losanges, d'angles 72° et 36°, dont les nombres sont dans le rapport du nombre d'or. Sa figure de diffraction est faite de taches nettes, de symétrie 10 (5 pour le pavage, doublée car I(−G) = I(G)). Le vrai quasi-cristal de Shechtman est icosaédrique, donc non périodique dans les trois directions; ce pavage décrit plutôt une couche d'un quasi-cristal décagonal, comme certains alliages Al-Ni-Co.");
+q("La diffraction par une hélice", "Cochran, Crick et Vand (1952) ont calculé la figure d'une hélice de rayon r et de pas P. Elle est faite de <b>lignes</b> à la hauteur z = l/P. Sur la ligne l, à la distance ρ de l'axe:<span class='fbloc'>I ∝ J<sub>l</sub>²(2πρr)</span>Le premier maximum de la fonction de Bessel J<sub>l</sub> s'éloigne quand l augmente: d'où la croix.<br>• Si les atomes sont espacés de p, les ordres n vérifient z = n/P + m/p, m entier: la croix se répète autour de z = 1/p.<br>• Deux brins identiques décalés de 3P/8: facteur 4 cos²(3πl/8), nul pour <b>l = 4</b>. La première ligne est aussi très affaiblie.<br>Pour une hélice allongée, l'angle β des branches avec l'axe vertical est donné par tan β ≈ P/(2πr).");
+q("L'histoire du cliché 51", "Au King's College de Londres, Rosalind Franklin met au point la préparation de fibres d'ADN très fines et le contrôle de leur humidité. Elle découvre qu'il existe deux formes, A et B. Le cliché 51 (forme B) est pris en mai 1952 avec son étudiant Raymond Gosling, après une soixantaine d'heures de pose. En janvier 1953, Maurice Wilkins le montre à James Watson, sans l'accord de Franklin. Avec d'autres données de Franklin contenues dans un rapport, il aide Watson et Crick à bâtir leur modèle, publié en avril 1953. Franklin meurt en 1958. Watson, Crick et Wilkins reçoivent le prix Nobel en 1962.<br>Le cliché de cette applet n'est pas une copie: il est <b>calculé</b> à partir du modèle.");
+q("L'expérience du ressort", "Les branches de la croix font avec l'axe un angle β tel que tan β ≈ P/(πD<sub>r</sub>), D<sub>r</sub> étant le diamètre du ressort. Au repos (P ≈ 1 mm), elles sont presque verticales. Étiré jusqu'à P ≈ 3,6 mm, le ressort a les <b>proportions de l'ADN</b>, mais les lignes ne sont espacées que de λD/P ≈ 2 mm à 10 m: il faut une salle sombre et un mur éloigné. Le faisceau doit couvrir plusieurs spires et toute la largeur du ressort: on l'élargit avec deux lentilles (montage afocal). Le filament spiralé d'une ampoule halogène, au pas de l'ordre de 0,1 mm, donne une figure bien plus étalée, visible de loin.<br><b>Sécurité</b>: utiliser un laser de classe 2 (moins de 1 mW), ne jamais regarder le faisceau et se méfier des reflets sur le métal.");
+q("Ce qui est calculé, ce qui est simplifié", "Les intensités des cristaux utilisent les facteurs de diffusion atomiques tabulés, l'agitation thermique et le facteur de Lorentz-polarisation. L'absorption et l'extinction sont négligées. Les clichés compriment les écarts d'intensité, comme une pose longue.<br>Pour l'ADN, chaque brin est réduit à deux masses par nucléotide (phosphate, sucre) et chaque paire de bases à une petite plaque: les positions des lignes sont exactes, les intensités approchées. Le désordre des fibres est ajouté ensuite. L'empilement cristallin de la forme A est simplifié.<br>Les couleurs sont conventionnelles: les rayons X sont invisibles.");
+orienter(); majPan();
+C.ajuster();
+C.demarrer(pas, dessiner);
+</script>
+<script src="mobile.js"></script>
+</body>
+</html>
