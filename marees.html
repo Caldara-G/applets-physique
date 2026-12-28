@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="fr" data-domaine="complements">
+<html lang="fr" data-domaine="meca">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -21,7 +21,7 @@
      a_marée(P) = G M [ (r_astre − r_P)/|r_astre − r_P|³ − r_astre/|r_astre|³ ]  ≈  (G M R / D³) (3 cos²θ u_astre... )
    Marée d'équilibre (dans le plan de l'équateur, sans déclinaison) :  h(φ) = A (3 cos²(φ − φ_astre) − 1)/2,
    A_Lune = 0,36 m, A_Soleil = 0,16 m (rapport (M_S/M_L)(D_L/D_S)³ ≈ 0,46). Vue depuis le dessus du pôle Nord. */
-const C = Cadre("Les marées", "Marées");
+const C = Cadre("Les marées", "Marées", { domaine: "meca", href: "cours.html#m2", retour: "← Cours" });
 const ctx = C.ctx, el = C.el, fr = C.fr;
 const P = { vue: "lune", exag: 1, soleil: false, vecteurs: true, differentiel: true, retard: 0, vitJ: 1 };
 const JSID = 23.934, TLUNE = 27.32 * 24, TAN = 365.25 * 24;   // heures

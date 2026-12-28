@@ -27,11 +27,11 @@ html[data-domaine] a.retour { color: #f9a8ff; }
 .section:last-child { border-bottom: none; }
 .titre { font-weight: 600; margin-bottom: 4px; color: #ff8cf0; }
 .choix { display: flex; align-items: center; gap: 6px; padding: 2px 0; cursor: pointer; user-select: none; }
-.choix input { margin: 0 2px 0 0; accent-color: #ff2bd6; }
+.choix input { margin: 0 2px 0 0; accent-color: var(--dom-vif, #ff2bd6); }
 .curseur { margin: 7px 0; }
 .curseur .tete { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
 .curseur .valeur { color: #7ff9ff; font-variant-numeric: tabular-nums; white-space: nowrap; }
-input[type=range] { width: 100%; margin: 3px 0 0; accent-color: #ff2bd6; }
+input[type=range] { width: 100%; margin: 3px 0 0; accent-color: var(--dom-vif, #ff2bd6); }
 select { font: inherit; background: #1a1528; color: #fff; border: 1px solid #3d3360; border-radius: 4px; padding: 3px 5px; width: 100%; }
 .boutons { display: flex; gap: 6px; flex-wrap: wrap; margin: 8px 0; }
 button.b { padding: 5px 10px; border: 1px solid #4a3d73; background: #1a1528; color: #fff;

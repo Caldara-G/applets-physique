@@ -3,8 +3,10 @@
    de commandes, et fournit les petits outils d'interface et la boucle d'animation.
    Usage :  const C = Cadre("Titre", "Nom court");  ...  C.demarrer(pas, dessiner); */
 "use strict";
-function Cadre(titre, nomCourt) {
-  document.documentElement.setAttribute("data-domaine", "complements");
+function Cadre(titre, nomCourt, page) {
+  // page (facultatif) : { domaine, href, retour } pour une applet rangée ailleurs que dans Compléments
+  page = Object.assign({ domaine: "complements", href: "complements.html", retour: "← Compléments" }, page);
+  document.documentElement.setAttribute("data-domaine", page.domaine);
   function el(tag, at, parent) {
     const e = document.createElement(tag);
     if (at) for (const k in at) {
@@ -25,7 +27,7 @@ function Cadre(titre, nomCourt) {
   el("div", { class: "filigrane", text: "MP* Malherbe" }, zone);
   const pan = el("div", { id: "panneau" }, app);
   const haut = el("div", { class: "haut" }, pan);
-  el("a", { class: "retour", href: "complements.html", text: "← Compléments" }, haut);
+  el("a", { class: "retour", href: page.href, text: page.retour }, haut);
   el("span", { class: "etiquette", text: "MP* Malherbe" }, haut);
   el("h1", { text: titre }, pan);
   document.title = titre + " — MP* Malherbe";
