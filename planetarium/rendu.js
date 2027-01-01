@@ -5,7 +5,7 @@
 const RENDU = (function () {
   const D = Math.PI / 180, tex = {};
   function charger(nom, url) {
-    const t = tex[nom] = { ok: false, w: 0, h: 0, d: null }, im = new Image();
+    const im = new Image(), t = tex[nom] = { ok: false, w: 0, h: 0, d: null, im };
     im.onload = () => {
       try { const c = document.createElement("canvas"); c.width = im.naturalWidth; c.height = im.naturalHeight; const x = c.getContext("2d", { willReadFrequently: true }); x.drawImage(im, 0, 0);
         t.d = x.getImageData(0, 0, c.width, c.height).data; t.w = c.width; t.h = c.height; t.ok = true; } catch (e) { t.ok = false; }
@@ -15,10 +15,62 @@ const RENDU = (function () {
   for (const n of ["voie_lactee", "lune", "jupiter", "saturne", "mars", "venus", "mercure", "uranus", "neptune"]) charger(n, "planetarium/" + n + ".jpg");
 
   // ------------------------------------------------------------ Voie lactée: rééchantillonnage pixel par pixel
+  // version WebGL (calcul par la carte graphique); à défaut, calcul pixel par pixel ci-dessous
+  let GL = null;
+  function initGL() {
+    GL = { ok: false };
+    try {
+      const c = document.createElement("canvas"), g = c.getContext("webgl", { alpha: false, antialias: false, depth: false }); if (!g) return;
+      const prog = g.createProgram(), sh = (t, src) => { const s = g.createShader(t); g.shaderSource(s, src); g.compileShader(s); g.attachShader(prog, s); };
+      sh(g.VERTEX_SHADER, "attribute vec2 p; varying vec2 q; void main(){ q = p; gl_Position = vec4(p, 0., 1.); }");
+      sh(g.FRAGMENT_SHADER, `precision highp float; varying vec2 q; uniform sampler2D T; uniform vec2 D; uniform vec3 f, r, u; uniform mat3 M; uniform float e, sol;
+        void main(){ vec2 X = q * D; float r2 = dot(X, X) / 4., c = (1. - r2) / (1. + r2), s = (1. + c) / 2.;
+          vec3 v = f * c + (r * X.x + u * X.y) * s; if (sol > .5 && v.z < -.03) { gl_FragColor = vec4(0., 0., 0., 1.); return; }
+          vec3 w = M * v; float tx = fract(.25 - atan(w.y, w.x) / 6.283185307), ty = .5 - asin(clamp(w.z, -1., 1.)) / 3.14159265;
+          vec3 t = texture2D(T, vec2(tx, ty)).rgb; float m = (t.r + t.g + t.b) / 3., k = e * (sol > .5 ? clamp(v.z * 5. + .15, 0., 1.) : 1.);
+          gl_FragColor = vec4((m + (t - m) * vec3(.6, .6, .55)) * k, 1.); }`);
+      g.linkProgram(prog); if (!g.getProgramParameter(prog, g.LINK_STATUS)) return; g.useProgram(prog);
+      g.bindBuffer(g.ARRAY_BUFFER, g.createBuffer()); g.bufferData(g.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), g.STATIC_DRAW);
+      const a = g.getAttribLocation(prog, "p"); g.enableVertexAttribArray(a); g.vertexAttribPointer(a, 2, g.FLOAT, false, 0, 0);
+      g.bindTexture(g.TEXTURE_2D, g.createTexture()); g.texImage2D(g.TEXTURE_2D, 0, g.RGB, g.RGB, g.UNSIGNED_BYTE, tex.voie_lactee.im);
+      for (const [n, v] of [[g.TEXTURE_MIN_FILTER, g.LINEAR], [g.TEXTURE_MAG_FILTER, g.LINEAR], [g.TEXTURE_WRAP_S, g.CLAMP_TO_EDGE], [g.TEXTURE_WRAP_T, g.CLAMP_TO_EDGE]]) g.texParameteri(g.TEXTURE_2D, n, v);
+      const U = {}; for (const n of ["D", "f", "r", "u", "M", "e", "sol"]) U[n] = g.getUniformLocation(prog, n);
+      c.addEventListener("webglcontextlost", () => { GL.ok = false; });
+      GL = { ok: g.getError() === 0, c, g, U };
+    } catch (x) { GL = { ok: false }; }
+  }
+  function voieLacteeGL(ctx, W, H, cam, M, e, sol) {
+    const { c, g, U } = GL, k = Math.min(1, 600 / Math.max(W, H)), w = Math.round(W * k), h = Math.round(H * k);
+    if (c.width !== w || c.height !== h) { c.width = w; c.height = h; } g.viewport(0, 0, w, h);
+    g.uniform2f(U.D, W / 2 / cam.k, H / 2 / cam.k); g.uniform3fv(U.f, cam.f); g.uniform3fv(U.r, cam.r); g.uniform3fv(U.u, cam.u);
+    g.uniformMatrix3fv(U.M, false, [].concat(...[0, 1, 2].map(i => [M[i][0], M[i][1], M[i][2]])));   // colonnes = lignes de M: matrice transposée (horizontal → J2000)
+    g.uniform1f(U.e, e); g.uniform1f(U.sol, sol ? 1 : 0); g.drawArrays(g.TRIANGLES, 0, 3);
+    ctx.save(); ctx.globalCompositeOperation = "lighter"; ctx.imageSmoothingEnabled = true; ctx.drawImage(c, 0, 0, W, H); ctx.restore();
+  }
+  // ------------------------------------------------------------ photographies des objets de Messier, à leur place dans le ciel
+  const PH = {}, MERE = { M32: "M31", M110: "M31", M43: "M42" }, RD = Math.PI / 180;
+  const dirJ = ([a, b]) => [Math.cos(b * RD) * Math.cos(a * RD), Math.cos(b * RD) * Math.sin(a * RD), Math.sin(b * RD)];
+  /** taille: diamètre de l'objet en pixels; nuit: 0..1; P: direction J2000 → écran. Renvoie true si la photographie remplace le dessin. */
+  function photo(ctx, id, taille, nuit, P, W, H) {
+    if (MERE[id] && PH[MERE[id]] && PH[MERE[id]].ok) return taille > 3;
+    const d = PHOTOS[id]; if (!d || taille < 7) return false;
+    let t = PH[id]; if (!t) { t = PH[id] = { im: new Image(), ok: false, v: d.c.map(dirJ) }; t.im.onload = () => { t.ok = true; t.t0 = performance.now(); }; t.im.src = "planetarium/messier/" + id.toLowerCase() + ".jpg"; }
+    if (!t.ok) return false;
+    const q = t.v.map(P); if (q.some(x => !x)) return false;
+    if (Math.max(...q.map(x => x[0])) < 0 || Math.min(...q.map(x => x[0])) > W || Math.max(...q.map(x => x[1])) < 0 || Math.min(...q.map(x => x[1])) > H) return true;
+    const w = t.im.naturalWidth, h = t.im.naturalHeight, [a, b, , c] = q;
+    ctx.save(); ctx.globalCompositeOperation = "lighter"; ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = "high";
+    ctx.globalAlpha = nuit * Math.min(1, (taille - 5) / 25) * Math.min(1, (performance.now() - t.t0) / 500);
+    ctx.transform((b[0] - a[0]) / w, (b[1] - a[1]) / w, (c[0] - a[0]) / h, (c[1] - a[1]) / h, a[0], a[1]); ctx.drawImage(t.im, 0, 0); ctx.restore();
+    return true;
+  }
+
   const cv = document.createElement("canvas"), cx = cv.getContext("2d"); let img = null, cle = "";
   /** Dessine la Voie lactée sur ctx. cam = {f, r, u, k}; M: matrice J2000 → horizontal; a: intensité; sol: ne pas dessiner sous l'horizon. */
   function voieLactee(ctx, W, H, cam, M, a, fov, sol) {
     const t = tex.voie_lactee; if (!t.ok || a <= 0.01) return;
+    if (!GL) initGL();
+    if (GL.ok) { voieLacteeGL(ctx, W, H, cam, M, a * Math.min(1, Math.max(0.25, fov / 40)), sol); return; }
     const pas = Math.max(3, Math.sqrt(W * H / 130000)), w = Math.max(8, Math.round(W / pas)), h = Math.max(8, Math.round(H / pas));
     const c2 = [w, h, cam.f[0].toFixed(5), cam.f[1].toFixed(5), cam.f[2].toFixed(5), cam.k.toFixed(2), M[0][0].toFixed(5), M[1][1].toFixed(5), M[2][0].toFixed(5), a.toFixed(3), sol].join();
     if (c2 !== cle) {
@@ -96,5 +148,5 @@ const RENDU = (function () {
     return mul([[cw, sw, 0], [-sw, cw, 0], [0, 0, 1]], mul([[1, 0, 0], [0, cI, -sI], [0, sI, cI]], mul([[cO, sO, 0], [-sO, cO, 0], [0, 0, 1]], [[1, 0, 0], [0, Math.cos(e), Math.sin(e)], [0, -Math.sin(e), Math.cos(e)]])));
   }
   const transp = M => [0, 1, 2].map(i => [M[0][i], M[1][i], M[2][i]]);
-  return { tex, charger, voieLactee, sphere, orientation, orientationLune, POLES, mul, transp };
+  return { tex, charger, voieLactee, photo, gl: () => GL, sphere, orientation, orientationLune, POLES, mul, transp };
 })();

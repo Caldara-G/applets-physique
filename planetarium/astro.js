@@ -115,7 +115,9 @@ const ASTRO = (function () {
   function infoPlanete(nom, J) {
     const g = geoPlanete(nom, J), p = g.helioEcl, r = Math.hypot(p[0], p[1], p[2]), d = Math.hypot(g.eq[0], g.eq[1], g.eq[2]), R = Math.hypot(g.terre[0], g.terre[1], g.terre[2]);
     const cosa = (r * r + d * d - R * R) / (2 * r * d), alpha = Math.acos(Math.max(-1, Math.min(1, cosa))) * R2D;
-    const m = MAG[nom][0] + 5 * Math.log10(r * d) + MAG[nom][1](alpha);
+    let an = 0;
+    if (nom === "saturne") { const q = radec(40.59, 83.54), sB = Math.abs(q[0] * g.eq[0] + q[1] * g.eq[1] + q[2] * g.eq[2]) / d; an = -2.6 * sB + 1.25 * sB * sB; }   // éclat des anneaux selon leur ouverture B (Meeus, ch. 41)
+    const m = an + MAG[nom][0] + 5 * Math.log10(r * d) + MAG[nom][1](alpha);
     return { eq: g.eq, h: eclVersEq(p), r, d, phase: (1 + Math.cos(alpha * D2R)) / 2, alpha, mag: m };
   }
   const RAYONS = { soleil: 696000, lune: 1737.4, mercure: 2439.7, venus: 6051.8, mars: 3389.5, jupiter: 69911, saturne: 58232, uranus: 25362, neptune: 24622 };
@@ -154,10 +156,10 @@ const ASTRO = (function () {
     const axe = J => { const l = lune(J).eq, s = soleil(J).eq.map(x => x * UA), v = [l[0] - s[0], l[1] - s[1], l[2] - s[2]], D = Math.hypot(v[0], v[1], v[2]), u = v.map(x => x / D), z = -(l[0] * u[0] + l[1] * u[1] + l[2] * u[2]);
       return { g: Math.hypot(l[0] + z * u[0], l[1] + z * u[1], l[2] + z * u[2]) / 6378.14, z, D }; };
     let a = Jn - 0.15, b = Jn + 0.15; for (let k = 0; k < 40; k++) { const m1 = a + (b - a) / 3, m2 = b - (b - a) / 3; if (axe(m1).g < axe(m2).g) b = m2; else a = m1; }
-    const x = axe((a + b) / 2); if (x.g > 0.9972) return "partielle";
+    const Jg = (a + b) / 2, x = axe(Jg); if (x.g > 0.9972) return { J: Jg, type: "partielle" };
     const sf = (RAYONS.soleil - RAYONS.lune) / x.D, tf = sf / Math.sqrt(1 - sf * sf), rayon = z => RAYONS.lune / Math.sqrt(1 - sf * sf) - z * tf;
     const pres = rayon(x.z - 6378.14 * Math.sqrt(1 - x.g * x.g)), loin = rayon(x.z);
-    return pres < 0 ? "annulaire" : loin < 0 ? "hybride" : "totale";
+    return { J: Jg, type: pres < 0 ? "annulaire" : loin < 0 ? "hybride" : "totale" };
   }
   /** Éclipse de Soleil autour de la nouvelle lune Jn: vue de Caen (séparation topocentrique) et globale. */
   function eclipseSoleil(Jn) {
@@ -171,8 +173,9 @@ const ASTRO = (function () {
     const hS = Math.asin(x.sh[2]) * R2D;
     const visible = x.s < sS + sM && hS > -0.8;
     const mag = Math.max(0, (sS + sM - x.s) / (2 * sS));
-    const typeG = typeGlobal(Jn);
-    return { J, visible, mag: visible ? Math.min(mag, 1) : 0, hSoleil: hS, typeG, totaleIci: visible && x.s < Math.abs(sM - sS) && sM > sS };
+    const glob = typeGlobal(Jn), typeG = glob.type;
+    // éclipse non visible du lieu: on donne l'instant du maximum pour l'ensemble de la Terre
+    return { J: visible ? J : glob.J, visible, mag: visible ? Math.min(mag, 1) : 0, hSoleil: hS, typeG, totaleIci: visible && x.s < Math.abs(sM - sS) && sM > sS };
   }
   function evenements(J0, nMois) {
     const L = [];

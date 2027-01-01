@@ -49,6 +49,7 @@ ul.evts li { cursor: pointer; } ul.evts li:hover { color: #ffe27a; }
 <script src="planetarium/astro.js"></script>
 <script src="planetarium/musique.js"></script>
 <script src="planetarium/rendu.js"></script>
+<script src="planetarium/photos.js"></script>
 <script>
 "use strict";
 const C = Cadre("Planétarium de Caen", "Planétarium");
@@ -60,8 +61,8 @@ const S = {
   date: new Date(), vitesse: 1, vue: "sol",
   az: 180, alt: 30, fov: 100,
   atmos: true, sol: true, lieu: "campagne", refr: true,
-  lignes: true, nomsCons: true, limites: false, nomsEt: true, messier: true, nomsMes: true, planetes: true, voieLactee: true,
-  gEq: false, gHz: false, ecl: false, eqC: false, meridien: false, cardinaux: true, trainees: false, luneGrande: false,
+  lignes: true, nomsCons: true, limites: false, nomsEt: true, messier: true, nomsMes: true, photos: true, planetes: true, voieLactee: true,
+  gEq: false, gHz: false, ecl: false, eqC: false, meridien: false, cardinaux: true, trainees: false, luneGrande: false, pointe: null,
   sel: null, suivre: false, prec: null, analemme: false, filantes: true, multEF: 30,
   intVL: 0.8, orbYaw: -35, orbPitch: 22, orbZoom: 1, cielTourne: true, musique: false, volMusique: 0.5
 };
@@ -98,7 +99,7 @@ for (let k = 0; k < 8; k++) {
   g.addColorStop(0, "rgba(255,255,255,1)"); g.addColorStop(0.18, `rgba(${c[0]},${c[1]},${c[2]},0.95)`); g.addColorStop(0.45, `rgba(${c[0]},${c[1]},${c[2]},0.28)`); g.addColorStop(1, "rgba(0,0,0,0)");
   x.fillStyle = g; x.fillRect(0, 0, 64, 64); SPRITES.push(cv);
 }
-const CONS = {}; for (const k in DATA.cons) { const [fr, la, gen, ra, dec, rank] = DATA.cons[k]; CONS[k] = { fr, la, gen, v: A.radec(ra, dec), rank }; }
+const CONS = {}; for (const k in DATA.cons) { const [fr, la, gen, ra, dec, rank] = DATA.cons[k]; CONS[k] = { fr: fr.replace(/[\u2000-\u200a\u202f\u00a0]/g, " "), la, gen, v: A.radec(ra, dec), rank }; }
 const LIGNES = []; for (const k in DATA.lines) for (const seg of DATA.lines[k]) LIGNES.push({ c: k, pts: seg.map(([ra, dec]) => A.radec(ra, dec)) });
 const LIMITES = DATA.borders.map(seg => seg.map(([ra, dec]) => A.radec(ra, dec)));
 const MESSIER_FR = {
@@ -145,6 +146,7 @@ const V3 = { dot: (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], cross: (a, 
 const dirAzAlt = (az, alt) => [Math.cos(alt * D2R) * Math.sin(az * D2R), Math.cos(alt * D2R) * Math.cos(az * D2R), Math.sin(alt * D2R)];
 let CAM = null;
 function camera() {
+  if (S.pointe) { const q = S.pointe; CAM = { f: q.f, r: q.r, u: q.u, k: (Math.min(C.W, C.H) * 0.5 + Math.max(C.W, C.H) * 0.5) / 2 / (2 * Math.tan(S.fov / 4 * D2R)) }; return; }
   const f = dirAzAlt(S.az, S.alt);
   let r = V3.cross(f, [0, 0, 1]); if (Math.hypot(...r) < 1e-6) r = [1, 0, 0]; r = A.norm(r);
   const u = V3.cross(r, f), k = (Math.min(C.W, C.H) * 0.5 + Math.max(C.W, C.H) * 0.5) / 2 / (2 * Math.tan(S.fov / 4 * D2R));
@@ -181,12 +183,13 @@ function magLimite() {
   return m + 2.5 * Math.log10(Math.max(1, 60 / S.fov));   // la lunette (zoom) montre des étoiles plus faibles
 }
 function luminositeCiel() { if (!S.atmos) return 0; const h = SC.hSol; return h > 0 ? 1 : h > -18 ? Math.pow((h + 18) / 18, 3) : 0; }
-const ciel = document.createElement("canvas"); ciel.width = 96; ciel.height = 64; const cx = ciel.getContext("2d"), imgCiel = cx.createImageData(96, 64);
+const ciel = document.createElement("canvas"); ciel.width = 96; ciel.height = 64; const cx = ciel.getContext("2d"), imgCiel = cx.createImageData(96, 64); let cleCiel = "";
 function filtreSolaire() { return S.fov < 8 && A.anglEntre(SC.sol, CAM.f) < S.fov && SC.hSol > -1; }
 function dessinerFondCiel() {
   const hs = SC.hSol, s = SC.sol;
   if (filtreSolaire()) { ctx.fillStyle = "#020203"; ctx.fillRect(0, 0, C.W, C.H); return; }
-  for (let j = 0; j < 64; j++) for (let i = 0; i < 96; i++) {
+  const cle = [S.atmos, S.lieu, C.W, C.H, S.fov.toFixed(2), hs.toFixed(2), hs > -19 ? s[0].toFixed(3) + s[1].toFixed(3) : "", CAM.f.map(x => x.toFixed(4)), CAM.u.map(x => x.toFixed(4))].join();
+  if (cle !== cleCiel) { cleCiel = cle; for (let j = 0; j < 64; j++) for (let i = 0; i < 96; i++) {
     const d = deproj((i + 0.5) / 96 * C.W, (j + 0.5) / 64 * C.H), el = Math.max(d[2], -0.05), k = (j * 96 + i) * 4;
     let r = 3, g = 5, b = 14;
     if (S.atmos) {
@@ -212,7 +215,7 @@ function dessinerFondCiel() {
     }
     imgCiel.data[k] = Math.min(255, r); imgCiel.data[k + 1] = Math.min(255, g); imgCiel.data[k + 2] = Math.min(255, b); imgCiel.data[k + 3] = 255;
   }
-  cx.putImageData(imgCiel, 0, 0);
+  cx.putImageData(imgCiel, 0, 0); }
   ctx.imageSmoothingEnabled = true; ctx.drawImage(ciel, 0, 0, C.W, C.H);
 }
 // paysage (horizon et bosquets, procédural; les monuments de Caen sont dessinés par PLUS.monuments)
@@ -250,6 +253,28 @@ function trace(pts, coul, ep, tirets) {
 function texte(t, x, y, coul, al, taille, gras) {
   ctx.font = (gras ? "600 " : "") + (taille || 12) + "px system-ui, sans-serif"; ctx.textAlign = al || "left"; ctx.textBaseline = "middle";
   ctx.lineWidth = 3; ctx.strokeStyle = "rgba(0,0,0,0.75)"; ctx.strokeText(t, x, y); ctx.fillStyle = coul; ctx.fillText(t, x, y);
+}
+// étiquettes: collectées pendant le dessin, puis placées par ordre de priorité sans chevauchement
+let ETIQ = [], occupe = []; const LARG = new Map(), POSE = new Map();
+/** o: {t, x, y, r (rayon de l'astre), coul, taille, gras, prio, a (opacité), centre (texte centré sur le point), force} */
+function etiquette(o) { if (o.x > -60 && o.x < C.W + 60 && o.y > -30 && o.y < C.H + 30) ETIQ.push(o); }
+function poserEtiquettes() {
+  const h = C.hud; occupe = h.offsetHeight ? [[h.offsetLeft, h.offsetTop, h.offsetLeft + h.offsetWidth, h.offsetTop + h.offsetHeight]] : [];
+  ETIQ.sort((a, b) => b.prio - a.prio);
+  for (const o of ETIQ) {
+    const police = (o.gras ? "600 " : "") + o.taille + "px system-ui, sans-serif", cle = police + o.t; let w = LARG.get(cle);
+    if (!w) { ctx.font = police; w = ctx.measureText(o.t).width; LARG.set(cle, w); }
+    const q = o.taille * 0.62, g = (o.r || 0) + 5, v = (o.r || 0) * 0.7 + q + 1;
+    const P = o.centre ? [[-w / 2, 0], [-w / 2, -q * 2.4], [-w / 2, q * 2.4]] : [[g, -v * 0.75], [g, v * 0.75], [-g - w, -v * 0.75], [-g - w, v * 0.75], [-w / 2, -(o.r || 0) - q - 5], [-w / 2, (o.r || 0) + q + 5]];
+    const nom = o.cle || o.t, der = POSE.get(nom) || 0; let mis = -1;
+    for (let k = -1; k < P.length && mis < 0; k++) {
+      const i = k < 0 ? der : k; if (!P[i]) continue; const x = o.x + P[i][0], y = o.y + P[i][1], b = [x - 3, y - q - 1, x + w + 3, y + q + 1];
+      if (!occupe.some(c => b[0] < c[2] && b[2] > c[0] && b[1] < c[3] && b[3] > c[1])) { mis = i; occupe.push(b); }
+    }
+    if (mis < 0) { if (!o.force) continue; mis = 0; }
+    POSE.set(nom, mis); ctx.globalAlpha = o.a == null ? 1 : o.a; texte(o.t, o.x + P[mis][0], o.y + P[mis][1], o.coul, "left", o.taille, o.gras);
+  }
+  ctx.globalAlpha = 1; ETIQ = [];
 }
 // grands cercles (vecteurs J2000 → horizontal)
 function cercleJ2000(pole, coul, ep, tir, nb) {
@@ -298,8 +323,10 @@ function dessinerSolVue() {
   // étoiles
   ctx.save(); ctx.globalCompositeOperation = "lighter";
   const zoomFact = Math.min(2.2, Math.max(0.8, Math.pow(90 / S.fov, 0.25)));
+  const M = SC.R.M, F = [0, 1, 2].map(j => M[0][j] * CAM.f[0] + M[1][j] * CAM.f[1] + M[2][j] * CAM.f[2]), RE = Math.hypot(C.W, C.H) / 2 / CAM.k / 2, cMin = (1 - RE * RE) / (1 + RE * RE) - 0.03;   // demi-angle de l'écran (coin)
   for (const e of ETOILES) {
     if (e.mag > mlim + 0.5) break;
+    if (e.v[0] * F[0] + e.v[1] * F[1] + e.v[2] * F[2] < cMin) continue;
     const d = SC.H(e.v); if (S.sol && d[2] < -0.01) continue;
     // extinction atmosphérique
     let m = e.mag; if (S.atmos && d[2] > 0) { const X = 1 / (d[2] + 0.025); m += 0.25 * (X - 1); }
@@ -313,12 +340,12 @@ function dessinerSolVue() {
   ctx.restore(); ctx.globalAlpha = 1;
   // noms des constellations
   const fondu = Math.max(0, 1 - 1.4 * lumC); ctx.globalAlpha = fondu;
-  if (S.nomsCons) for (const k in CONS) { const c = CONS[k]; if (c.rank > (S.fov > 120 ? 1 : S.fov > 70 ? 2 : 3)) continue; const d = SC.H(c.v); if (S.sol && d[2] < 0) continue; const p = proj(d); if (p) { texte(c.fr.toUpperCase(), p[0], p[1], S.sel && S.sel.genre === "cons" && S.sel.k === k ? "#ffe27a" : "rgba(150,185,255,0.85)", "center", 10.5 + (S.fov < 50 ? 2 : 0)); cibles.push({ x: p[0], y: p[1], r: 22, o: { genre: "cons", k }, prio: 0 }); } }
+  if (S.nomsCons) for (const k in CONS) { const c = CONS[k]; if (c.rank > (S.fov > 120 ? 1 : S.fov > 70 ? 2 : 3)) continue; const d = SC.H(c.v); if (S.sol && d[2] < 0) continue; const p = proj(d); if (p) { { const ch = S.sel && S.sel.genre === "cons" && S.sel.k === k; etiquette({ t: c.fr.toUpperCase(), x: p[0], y: p[1], coul: ch ? "#ffe27a" : "rgba(150,185,255,0.85)", taille: 10.5 + (S.fov < 50 ? 2 : 0), centre: true, prio: ch ? 90 : 40 - 5 * c.rank, a: fondu }); } cibles.push({ x: p[0], y: p[1], r: 22, o: { genre: "cons", k }, prio: 0 }); } }
   // noms des étoiles
   if (S.nomsEt && fondu > 0) for (const e of ETOILES) {
     if (e.mag > 1.6 + 2.5 * Math.log10(Math.max(1, 100 / S.fov))) break;
     if (!e.nom || !e.nom[0]) continue;
-    const d = SC.H(e.v); if (S.sol && d[2] < 0) continue; const p = proj(d, true); if (p) texte(e.nom[0], p[0] + 7, p[1] - 7, "rgba(255,240,205,0.9)", "left", 11.5);
+    const d = SC.H(e.v); if (S.sol && d[2] < 0) continue; const p = proj(d, true); if (p) etiquette({ t: e.nom[0], x: p[0], y: p[1], r: 2, coul: "rgba(255,240,205,0.9)", taille: 11.5, prio: S.sel && S.sel.e === e ? 90 : 60 - 4 * e.mag, a: fondu });
   }
   ctx.globalAlpha = 1;
   // objets de Messier
@@ -326,14 +353,15 @@ function dessinerSolVue() {
     const lim = mlim + 2.5;
     if (o.mag > lim && !(o.fr && S.fov < 80)) continue;
     const d = SC.H(o.v); if (S.sol && d[2] < 0) continue; const p = proj(d, true); if (!p) continue;
-    const t = o.type, galaxie = /^(g|gg|s|s0|sd|i|e)/.test(t) && t !== "gc", amas = t === "oc" || t === "gc";
+    const t = o.type, galaxie = /^(g|gg|s|s0|sd|i|e)$/.test(t), amas = t === "oc" || t === "gc";
     const taille = Math.max(5, Math.min(40, parseFloat(o.dim) / 60 * ppd || 5));
     const tReel = (parseFloat(o.dim) || 3) / 60 * ppd, nuitF = Math.max(0, 1 - lumC * 3) * (S.lieu === "campagne" ? 1 : S.lieu === "banlieue" ? 0.5 : 0.15);
-    if (tReel > 5 && nuitF > 0) {
+    const photo = S.photos && nuitF > 0 && !filtreSolaire() && RENDU.photo(ctx, o.id, tReel, nuitF, v => proj(SC.H(v), true), C.W, C.H);
+    if (!photo && tReel > 5 && nuitF > 0) {
       const nebu = /^(en|bn|sfr|snr)$/.test(t), plan = t === "pn", amasG = t === "gc", coul = galaxie ? "255,236,205" : nebu ? "255,105,140" : plan ? "110,235,215" : amasG ? "255,232,190" : o.id === "M45" ? "140,180,255" : null;
       if (coul) {
         const R = tReel * (amasG ? 0.35 : 0.5), al = Math.min(0.55, Math.max(0.12, 0.09 * (11.5 - o.mag))) * nuitF;
-        ctx.save(); ctx.globalCompositeOperation = "lighter"; ctx.translate(p[0], p[1]); ctx.rotate(galaxie ? -0.6 : 0); ctx.scale(1, galaxie ? 0.38 : 1);
+        ctx.save(); ctx.globalCompositeOperation = "lighter"; ctx.translate(p[0], p[1]); ctx.rotate(galaxie ? -0.6 : 0); { const q = String(o.dim).split("x").map(Number); ctx.scale(1, galaxie ? (q[1] > 0 ? Math.max(0.25, q[1] / q[0]) : 1) : 1); }
         const g = ctx.createRadialGradient(0, 0, 0, 0, 0, R);
         g.addColorStop(0, "rgba(" + coul + "," + al + ")"); g.addColorStop(galaxie ? 0.12 : 0.35, "rgba(" + coul + "," + al * 0.45 + ")"); g.addColorStop(1, "rgba(" + coul + ",0)");
         ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 0, R, 0, 7); ctx.fill();
@@ -341,14 +369,14 @@ function dessinerSolVue() {
         ctx.restore();
       }
     }
-    ctx.globalAlpha = tReel > 30 ? 0.35 : 1;
+    ctx.globalAlpha = photo && tReel > 24 ? 0 : tReel > 30 ? 0.35 : 1;
     ctx.strokeStyle = galaxie ? "rgba(255,140,170,0.85)" : amas ? "rgba(255,230,130,0.85)" : "rgba(120,255,200,0.85)"; ctx.lineWidth = 1.2;
     if (galaxie) { ctx.beginPath(); ctx.ellipse(p[0], p[1], taille, taille * 0.45, -0.5, 0, 2 * Math.PI); ctx.stroke(); }
     else if (t === "gc") { ctx.beginPath(); ctx.arc(p[0], p[1], taille * 0.6, 0, 2 * Math.PI); ctx.moveTo(p[0] - taille * 0.6, p[1]); ctx.lineTo(p[0] + taille * 0.6, p[1]); ctx.moveTo(p[0], p[1] - taille * 0.6); ctx.lineTo(p[0], p[1] + taille * 0.6); ctx.stroke(); }
     else if (t === "oc") { ctx.setLineDash([2, 2]); ctx.beginPath(); ctx.arc(p[0], p[1], taille * 0.6, 0, 2 * Math.PI); ctx.stroke(); ctx.setLineDash([]); }
     else { ctx.strokeRect(p[0] - taille * 0.5, p[1] - taille * 0.5, taille, taille); }
     ctx.globalAlpha = 1;
-    if (S.nomsMes && (o.fr || S.fov < 60)) texte(o.id + (o.fr && S.fov < 120 ? " " + o.fr[0] : ""), p[0] + taille * 0.6 + 3, p[1] + 9, "rgba(255,200,215,0.85)", "left", 10.5);
+    if (S.nomsMes && (o.fr || S.fov < 60)) etiquette({ t: o.id + (o.fr && S.fov < 120 ? " " + o.fr[0] : ""), cle: o.id, x: p[0], y: p[1], r: Math.min(Math.max(taille * 0.6, tReel * 0.4), C.H * 0.3), coul: "rgba(255,200,215,0.85)", taille: 10.5, prio: S.sel && S.sel.o === o ? 90 : (o.fr ? 32 : 20) - o.mag });
     cibles.push({ x: p[0], y: p[1], r: Math.max(8, taille), o: { genre: "mes", o }, prio: 3 });
   }
   // planètes
@@ -366,14 +394,15 @@ function dessinerSolVue() {
     if (pl.k === "jupiter" && rReel > 0.7) PLUS.satellitesCiel(p, rReel, d);
     if (rReel > 3 && dessinerPlanete(pl, p, rReel, d)) { /* sphère texturée */ }
     else if (pl.k === "saturne" && rReel > 3) dessinerSaturne(p, rReel, d); else { ctx.fillStyle = pl.coul; ctx.beginPath(); ctx.arc(p[0], p[1], rr, 0, 2 * Math.PI); ctx.fill(); }
-    texte(pl.nom, p[0] + rr + 5, p[1] - rr - 4, pl.coul, "left", 12, true);
+    etiquette({ t: pl.nom, x: p[0], y: p[1], r: rr * (pl.k === "saturne" && rReel > 3 ? 2.3 : 1), coul: pl.coul, taille: 12, gras: true, prio: 100 - m, force: true });
     cibles.push({ x: p[0], y: p[1], r: Math.max(9, rr), o: { genre: "planete", pl }, prio: 20 });
   }
   // Soleil
   if (S.prec == null) { const d = SC.sol, p = proj(d, true); if (p && (!S.sol || d[2] > -0.02) && filtreSolaire()) { const r = 0.2665 * ppd * (SC.R ? 1 : 1); const g = ctx.createRadialGradient(p[0], p[1], 0, p[0], p[1], r); g.addColorStop(0, "#ffd27a"); g.addColorStop(0.75, "#ffb347"); g.addColorStop(1, "#d9761f"); ctx.fillStyle = g; ctx.beginPath(); ctx.arc(p[0], p[1], r, 0, 7); ctx.fill(); texte("Vue à travers un filtre solaire", 16, C.H - 22, "#ffb347", "left", 13, true); cibles.push({ x: p[0], y: p[1], r, o: { genre: "soleil" }, prio: 30 }); }
-  else if (p && (!S.sol || d[2] > -0.02)) { const r = Math.max(0.2665 * ppd, 5); ctx.save(); ctx.globalCompositeOperation = "lighter"; C.halo(p[0], p[1], r * 5, "#fff3c4", 0.6); ctx.restore(); ctx.fillStyle = "#fff8de"; ctx.beginPath(); ctx.arc(p[0], p[1], r, 0, 2 * Math.PI); ctx.fill(); texte("Soleil", p[0] + r + 6, p[1] - r - 2, "#ffe27a", "left", 12.5, true); cibles.push({ x: p[0], y: p[1], r: Math.max(10, r), o: { genre: "soleil" }, prio: 30 }); } }
+  else if (p && (!S.sol || d[2] > -0.02)) { const r = Math.max(0.2665 * ppd, 5); ctx.save(); ctx.globalCompositeOperation = "lighter"; C.halo(p[0], p[1], r * 5, "#fff3c4", 0.6); ctx.restore(); ctx.fillStyle = "#fff8de"; ctx.beginPath(); ctx.arc(p[0], p[1], r, 0, 2 * Math.PI); ctx.fill(); etiquette({ t: "Soleil", x: p[0], y: p[1], r, coul: "#ffe27a", taille: 12.5, gras: true, prio: 120, force: true }); cibles.push({ x: p[0], y: p[1], r: Math.max(10, r), o: { genre: "soleil" }, prio: 30 }); } }
   // Lune
-  if (S.prec == null) { const L = SC.lune, d = L.d, p = proj(d, true); if (p && (!S.sol || d[2] > -0.02)) { const rv = Math.atan(1737.4 / L.dist) * R2D * ppd, r = Math.max(rv * (S.luneGrande ? 4 : 1), 5); dessinerLune(p, r, d); texte("Lune", p[0] + r + 6, p[1] - r - 2, "#e8eef6", "left", 12.5, true); cibles.push({ x: p[0], y: p[1], r: Math.max(10, r), o: { genre: "lune" }, prio: 30 }); } }
+  if (S.prec == null) { const L = SC.lune, d = L.d, p = proj(d, true); if (p && (!S.sol || d[2] > -0.02)) { const rv = Math.atan(1737.4 / L.dist) * R2D * ppd, r = Math.max(rv * (S.luneGrande ? 4 : 1), 5); dessinerLune(p, r, d); if (!filtreSolaire()) etiquette({ t: "Lune", x: p[0], y: p[1], r, coul: "#e8eef6", taille: 12.5, gras: true, prio: 115, force: true }); cibles.push({ x: p[0], y: p[1], r: Math.max(10, r), o: { genre: "lune" }, prio: 30 }); } }
+  poserEtiquettes();
   PLUS.ciel();
   // sol par-dessus
   dessinerSol();
@@ -382,6 +411,7 @@ function dessinerSolVue() {
   const z = proj([0, 0, 1]); if (z && (S.gHz || S.meridien)) texte("zénith", z[0] + 6, z[1], "rgba(150,230,160,0.9)", "left", 10.5);
   // sélection
   if (S.sel) { const ds = dirSel(), p = posSel(); if (ds && ds[2] < -0.005 && S.sol) { const q = proj(dirAzAlt((Math.atan2(ds[0], ds[1]) * R2D + 360) % 360, 3)); if (q) texte("▼ " + nomSel() + " est sous l'horizon", q[0], q[1] - 6, "#ffe27a", "center", 13, true); } if (p) { ctx.strokeStyle = "#ffe27a"; ctx.lineWidth = 1.6; const r = 14 + rayonSel(); ctx.beginPath(); for (let k = 0; k < 4; k++) { const a = k * Math.PI / 2; ctx.moveTo(p[0] + (r + 2) * Math.cos(a), p[1] + (r + 2) * Math.sin(a)); ctx.lineTo(p[0] + (r + 9) * Math.cos(a), p[1] + (r + 9) * Math.sin(a)); } ctx.stroke(); } }
+  if (S.pointe && typeof SOIREE !== "undefined") SOIREE.fleche();
   // annotations de la visite
   if (VIS && VIS.dessin) VIS.dessin();
   if (SH.actif && SH.dessin) SH.dessin();
@@ -550,12 +580,15 @@ const fmtDate = d => JOURS[d.getDay()] + " " + d.getDate() + " " + MOIS[d.getMon
 const fmtHeure = d => pad(d.getHours()) + " h " + pad(d.getMinutes());
 const jdVersDate = J => new Date((J - 2440587.5) * 86400000);
 function etatCiel(h) { return h > 0 ? "jour" : h > -6 ? "crépuscule civil" : h > -12 ? "crépuscule nautique" : h > -18 ? "crépuscule astronomique" : "nuit noire"; }
+let hudLong = false; C.hud.addEventListener("click", () => { hudLong = !hudLong; majHud(); });
 function majHud() {
+  C.hud.style.pointerEvents = C.etroit() ? "auto" : "none";
   if (celPos && S.sel) { const d = dirSel(); if (d) celPos.innerHTML = horTxt(d); }
   const d = S.date, lst = SC.R.lst / 15;
   const L = SC.lune, phase = L.frac < 0.03 ? "nouvelle lune" : L.frac > 0.97 ? "pleine lune" : Math.abs(L.frac - 0.5) < 0.04 ? (L.croissante ? "premier quartier" : "dernier quartier") : (L.croissante ? (L.frac < 0.5 ? "premier croissant" : "gibbeuse croissante") : (L.frac < 0.5 ? "dernier croissant" : "gibbeuse décroissante"));
   if (S.vue !== "sol" && S.vue !== "sphere") { C.hud.innerHTML = "<b style='font-size:15px'>" + fmtDate(d) + " — " + fmtHeure(d) + "</b>" + PLUS.hud(); return; }
   if (S.prec != null) { C.hud.innerHTML = PLUS.hudPrec(); return; }
+  if (C.etroit() && !hudLong) { C.hud.innerHTML = "<b style='font-size:13px'>" + d.getDate() + " " + MOIS[d.getMonth()] + " " + d.getFullYear() + ", " + fmtHeure(d) + "</b> <span style='color:#9fb4cc'>· " + (S.vue === "sol" ? nomAz(S.az).replace(/^(le |l')/, "") + " " + Math.round(S.alt) + "° · " : "") + etatCiel(SC.hSol) + " ▾</span>"; return; }
   C.hud.innerHTML = "<b style='font-size:15px'>" + fmtDate(d) + " — " + fmtHeure(d) + "</b> <span style='color:#9fb4cc'>(heure légale)</span><br>" +
     nomLieu() + " · temps sidéral local " + Math.floor(lst) + " h " + pad(Math.floor((lst % 1) * 60)) + "<br>" +
     "Soleil: " + C.fr(SC.hSol, 1) + "° (" + etatCiel(SC.hSol) + ")<br>" +
@@ -625,7 +658,15 @@ groupe("Constellations", ["UMa", "UMi", "Cas", "Cep", "Dra", "Ori", "Tau", "Gem"
 groupe("Ciel profond", ["M31", "M33", "M42", "M45", "M44", "M35", "M13", "M92", "M57", "M27", "M1", "M8", "M16", "M20", "M51", "M81", "M82", "M101", "M104", "M87", "M97", "M64"]
   .map(id => { const o = MESSIER.find(m => m.id === id); return o ? [id + " — " + (o.fr ? o.fr[0] : o.alt || id), { genre: "mes", o }] : ["", null]; }));
 menuA.addEventListener("change", () => { const o = MENU[+menuA.value]; if (o) { if (SH.actif) finSeance(); selectionner(o); centrer(); } });
-inR.addEventListener("change", () => { const t = inR.value.toLowerCase(); const r = INDEX.find(([n]) => n.toLowerCase() === t) || INDEX.find(([n]) => n.toLowerCase().startsWith(t)); if (r) { selectionner(r[1]); centrer(); } });
+/** Minuscules, sans accents, espaces et apostrophes unifiés. */
+const simple = t => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/œ/g, "oe").replace(/[^a-z0-9]+/g, " ").trim();
+const INDEX_S = INDEX.map(([n, o]) => [simple(n), o]);
+function chercher(txt) {
+  const t = simple(txt).replace(/^(la|le|les|l|messier|constellation|galaxie|nebuleuse|amas|planete|etoile) (?=\S)/, (m, a) => a === "messier" ? "m" : a.startsWith("l") ? "" : m).replace(/^m (?=\d)/, "m"); if (!t) return null;
+  const mots = t.split(" ");
+  return INDEX_S.find(([n]) => n === t) || INDEX_S.find(([n]) => n === t + " constellation") || INDEX_S.find(([n]) => n.startsWith(t + " ")) || INDEX_S.find(([n]) => n.startsWith(t)) || INDEX_S.find(([n]) => (" " + n).includes(" " + t)) || INDEX_S.find(([n]) => mots.every(m => (" " + n).includes(" " + m))) || null;
+}
+inR.addEventListener("change", () => { const r = chercher(inR.value); if (!r && inR.value.trim()) { S.sel = null; afficherFiche(); fiche.innerHTML = "<div class='note'>Aucun astre trouvé pour cette recherche.</div>"; } if (r) { selectionner(r[1]); centrer(); } });
 
 const sF = C.section("Astre sélectionné");
 const fiche = C.el("div", {}, sF);
@@ -645,6 +686,7 @@ cc(sAff, "Noms des étoiles", "nomsEt");
 cc(sAff, "Voie lactée", "voieLactee");
 C.curseur(sAff, "Éclat de la Voie lactée", S, "intVL", 0.2, 1.8, 0.1, v => v <= 0.5 ? "œil nu" : v < 1.2 ? "ciel très noir" : "photographie");
 cc(sAff, "Objets de Messier", "messier");
+cc(sAff, "Photographies des objets de Messier (en zoomant)", "photos");
 cc(sAff, "Planètes", "planetes");
 cc(sAff, "Lune agrandie (×4)", "luneGrande");
 cc(sAff, "Points cardinaux", "cardinaux");
@@ -670,7 +712,7 @@ comp("Écliptique et saisons", "L'écliptique est le trajet annuel apparent du S
 comp("Magnitudes", "La magnitude mesure l'éclat apparent sur une échelle logarithmique inversée: 5 magnitudes de moins = 100 fois plus brillant. Sirius: −1,5; Véga: 0; Polaire: 2; étoiles les plus faibles à l'œil nu: 6 (ciel noir). Vénus atteint −4,6 et la pleine Lune −12,7.");
 comp("Couleur et température des étoiles", "La couleur d'une étoile donne la température de sa surface (loi de Wien): Bételgeuse et Antarès, rouge-orangé, ont environ 3 500 K; le Soleil, 5 800 K; Véga et Sirius, blanches, 10 000 K; Rigel, bleutée, plus de 12 000 K.");
 comp("Éclipses", "Il n'y a pas d'éclipse à chaque nouvelle ou pleine lune, car l'orbite de la Lune est inclinée de 5° sur l'écliptique: il faut que la syzygie ait lieu près d'un <b>nœud</b> (intersection des deux plans). Cela arrive deux fois par an environ (saisons d'éclipses).");
-C.note(C.pan, "Distances et types spectraux: base HYG v4.1 (D. Nash, CC BY-SA 4.0). Silhouette de Caen vue de la Prairie: angles calculés d'après des positions et des hauteurs approchées, dessin simplifié. Données: catalogue Hipparcos et tracés des constellations d'après d3-celestial (O. Frischmann, licence BSD); éléments orbitaux de E. M. Standish (JPL); théorie de la Lune de J. Meeus. Voie lactée: panorama d'Axel Mellinger (université de Potsdam), modifié; Lune: R. Kabatsayev d'après LROC/NASA (CC BY-SA 4.0); planètes: J. Hastings-Trew, O. Pluton (CC BY 4.0), JPL/NASA, d'après Stellarium. Photos et résumés: Wikipédia (Wikimedia Commons), chargés à la demande.");
+C.note(C.pan, "Photographies des objets de Messier: auteurs et licences indiqués dans chaque fiche (d'après les images du logiciel Stellarium et de NOIRLab). Distances et types spectraux: base HYG v4.1 (D. Nash, CC BY-SA 4.0). Silhouette de Caen vue de la Prairie: angles calculés d'après des positions et des hauteurs approchées, dessin simplifié. Données: catalogue Hipparcos et tracés des constellations d'après d3-celestial (O. Frischmann, licence BSD); éléments orbitaux de E. M. Standish (JPL); théorie de la Lune de J. Meeus. Voie lactée: panorama d'Axel Mellinger (université de Potsdam), modifié; Lune: R. Kabatsayev d'après LROC/NASA (CC BY-SA 4.0); planètes: J. Hastings-Trew, O. Pluton (CC BY 4.0), JPL/NASA, d'après Stellarium. Photos et résumés: Wikipédia (Wikimedia Commons), chargés à la demande.");
 
 // =================================================================== sélection et fiche
 function selectionner(o) { S.sel = o; S.suivre = false; afficherFiche(); }
@@ -683,7 +725,7 @@ function telescope() {
   const o = S.sel; if (!o) { S.sel = { genre: "lune" }; afficherFiche(); return telescope(); }
   calculer(); let f = 5;
   if (o.genre === "planete") { const i = A.infoPlanete(o.pl.k, SC.J); f = Math.max(FOV_MIN, 2 * Math.atan(A.RAYONS[o.pl.k] / (i.d * A.UA)) * R2D * (o.pl.k === "jupiter" ? 22 : o.pl.k === "saturne" ? 6 : 4)); }
-  else if (o.genre === "lune" || o.genre === "soleil") f = 0.9; else if (o.genre === "mes") f = Math.max(0.5, Math.min(8, parseFloat(o.o.dim) / 60 * 2.5 || 3)); else if (o.genre === "cons") f = 45;
+  else if (o.genre === "lune" || o.genre === "soleil") f = 0.9; else if (o.genre === "mes") { const q = PHOTOS[o.o.id]; f = q ? Math.max(0.06, Math.min(8, 1.2 * A.anglEntre(A.radec(...q.c[0]), A.radec(...q.c[3])))) : Math.max(0.5, Math.min(8, parseFloat(o.o.dim) / 60 * 2.5 || 3)); } else if (o.genre === "cons") f = 45;
   const d = dirSel(), h = hVue(d); S.vue = "sol"; rVue.fixer("sol"); vol({ az: azDe(d), alt: h, fov: f }, 3); S.suivre = true;
 }
 function fmtDist(al) { return al >= 1e6 ? C.fr(al / 1e6, 1) + " millions d'années-lumière" : al >= 1e4 ? Math.round(al).toLocaleString("fr-FR") + " années-lumière" : C.fr(al, al < 100 && Math.abs(al - Math.round(al)) > 0.05 ? 1 : 0) + " années-lumière"; }
@@ -751,6 +793,7 @@ function afficherFiche() {
   lignes.forEach(([a, b]) => { const tr = C.el("tr", {}, tb); C.el("td", { html: a }, tr); const td = C.el("td", { html: b }, tr); if (a === "Position actuelle") celPos = td; });
   const bb = C.boutons(f); C.bouton(bb, "Centrer", centrer); C.bouton(bb, "🔭 Télescope", telescope); if (o.genre === "etoile") C.bouton(bb, "Diagramme HR", () => PLUS.aller("hr")); if (o.genre === "planete") C.bouton(bb, "Vue de dessus", () => PLUS.aller("dessus")); if (o.genre === "planete" && o.pl.k === "jupiter") C.bouton(bb, "Satellites", () => PLUS.aller("jup"));
   C.bouton(bb, "Suivre", () => { S.suivre = !S.suivre; centrer(); });
+  if (o.genre === "mes" && PHOTOS[o.o.id]) C.el("div", { class: "credit", text: "Photographie dans le ciel: " + PHOTOS[o.o.id].cr + " (recadrée). Pose longue: à l'œil, dans un petit télescope, on ne voit qu'une tache grise." }, f);
   const w = C.el("div", { class: "wiki" }, f), cr = C.el("div", { class: "credit" }, f);
   if (wiki) chargerWiki(wiki, img, w, cr);
 }
@@ -801,10 +844,11 @@ const FOV_MIN = 0.02;
 function zoomer(f) { const v = PLUS.vues[S.vue]; if (v) { if (v.zoom) v.zoom(f); return; } if (S.vue === "sol") { VOL = null; S.fov = Math.max(FOV_MIN, Math.min(180, S.fov * f)); } else S.orbZoom = Math.max(0.6, Math.min(3, S.orbZoom / f)); }
 C.pointeur({
   survol: (x, y) => { const v = PLUS.vues[S.vue]; if (v && v.survol) v.survol(x, y); },
-  bas: (x, y, e) => { const v = PLUS.vues[S.vue]; if (v) { if (v.bas) v.bas(x, y); return; } glisse = { x, y, az: S.az, alt: S.alt, yaw: S.orbYaw, pit: S.orbPitch, bouge: false }; },
+  bas: (x, y, e) => { if (S.pointe) SOIREE.debutGlisse(); const v = PLUS.vues[S.vue]; if (v) { if (v.bas) v.bas(x, y); return; } glisse = { x, y, az: S.az, alt: S.alt, yaw: S.orbYaw, pit: S.orbPitch, bouge: false }; },
   glisse: (x, y) => {
     const v = PLUS.vues[S.vue]; if (v) { if (v.glisse) v.glisse(x, y); return; }
     if (!glisse) return; const dx = x - glisse.x, dy = y - glisse.y; if (Math.hypot(dx, dy) > 3) glisse.bouge = true;
+    if (S.pointe) { SOIREE.decaler(-dx / pixParDeg(), glisse); return; }
     if (S.vue === "sol") { VOL = null; const k = 1 / pixParDeg(); S.az = (glisse.az - dx * k / Math.max(0.12, Math.cos(glisse.alt * D2R)) + 720) % 360; S.alt = Math.max(-89, Math.min(89.9, glisse.alt + dy * k)); S.suivre = false; }
     else { S.orbYaw = glisse.yaw - dx * 0.4; S.orbPitch = Math.max(-80, Math.min(85, glisse.pit + dy * 0.4)); }
   },
@@ -958,7 +1002,7 @@ const FONDU = { a: 0, cible: 0, ensuite: null };
 // annotations
 function ligneFleche(p, q, coul) { ctx.strokeStyle = coul; ctx.fillStyle = coul; ctx.lineWidth = 2; ctx.setLineDash([7, 5]); ctx.beginPath(); ctx.moveTo(p[0], p[1]); ctx.lineTo(q[0], q[1]); ctx.stroke(); ctx.setLineDash([]); const a = Math.atan2(q[1] - p[1], q[0] - p[0]); ctx.beginPath(); ctx.moveTo(q[0], q[1]); ctx.lineTo(q[0] - 12 * Math.cos(a - 0.4), q[1] - 12 * Math.sin(a - 0.4)); ctx.lineTo(q[0] - 12 * Math.cos(a + 0.4), q[1] - 12 * Math.sin(a + 0.4)); ctx.fill(); }
 function polygone(noms, ferme, coul) { const n = noms.map(x => typeof x === "number" ? dirHip(x) : etDir(x)).filter(Boolean).map(d => proj(d, true)).filter(Boolean); if (n.length < 2) return; ctx.strokeStyle = coul || "rgba(255,226,122,0.85)"; ctx.lineWidth = 2; ctx.setLineDash([6, 5]); ctx.beginPath(); n.forEach((p, i) => i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1])); if (ferme) ctx.closePath(); ctx.stroke(); ctx.setLineDash([]); }
-const reinit = { vue: "sol", atmos: true, sol: true, refr: true, lieu: "campagne", lignes: true, nomsCons: true, limites: false, nomsEt: true, messier: true, nomsMes: true, planetes: true, voieLactee: true,
+const reinit = { vue: "sol", atmos: true, sol: true, refr: true, lieu: "campagne", lignes: true, nomsCons: true, limites: false, nomsEt: true, messier: true, nomsMes: true, photos: true, planetes: true, voieLactee: true,
   gEq: false, gHz: false, ecl: false, eqC: false, meridien: false, cardinaux: true, trainees: false, luneGrande: false, suivre: false };
 let SOIR = null;
 const SEANCE = [
@@ -1184,9 +1228,9 @@ C.demarrer(null, (dt) => {
   const t = performance.now(), dtr = Math.min((t - tMur) / 1000, 0.5); tMur = t;
   if (SAUTS[S.vitesse]) { tSaut += dtr; if (tSaut > 0.3) { tSaut = 0; S.date = new Date(S.date.getTime() + SAUTS[S.vitesse]); } }
   else if (S.vitesse) S.date = new Date(S.date.getTime() + dtr * 1000 * S.vitesse);
-  majVol(dtr); majSeance(dtr);
+  if (S.pointe) { VOL = null; SOIREE.orienter(dtr); } majVol(dtr); majSeance(dtr);
   calculer();
-  if (S.suivre && !VOL && S.sel && S.vue === "sol") { const d = dirSel(); if (d) { S.az = (Math.atan2(d[0], d[1]) * R2D + 360) % 360; S.alt = Math.max(hVue(d), S.sol && S.fov > 10 ? S.fov / 4 - 8 : -90); } }
+  if (S.suivre && !S.pointe && !VOL && S.sel && S.vue === "sol") { const d = dirSel(); if (d) { S.az = (Math.atan2(d[0], d[1]) * R2D + 360) % 360; S.alt = Math.max(hVue(d), S.sol && S.fov > 10 ? S.fov / 4 - 8 : -90); } }
   if (S.vue === "sol") dessinerSolVue(); else if (S.vue === "sphere") dessinerSphere(); else PLUS.vues[S.vue].dessiner(dtr);
   if (FONDU.cible || FONDU.a > 0) {
     FONDU.a += (FONDU.cible ? 1 : -1) * dtr * 1.6; FONDU.a = Math.max(0, Math.min(1, FONDU.a));
@@ -1198,6 +1242,7 @@ C.demarrer(null, (dt) => {
 majEvenements();
 </script>
 <script src="planetarium/plus.js"></script>
+<script src="planetarium/soir.js"></script>
 <script src="mobile.js"></script>
 </body>
 </html>
